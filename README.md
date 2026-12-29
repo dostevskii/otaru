@@ -159,6 +159,12 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
 - Folders at a network address (`\\server\folder`) are not supported yet; use a mapped drive letter
 - HEIC can be opened but not exported
 
+## Support
+
+OTARU is free and open source. If a photo you developed with it made you happy, you can buy its maker a coffee.
+
+**[♡ Sponsor on GitHub](https://github.com/sponsors/dostevskii)**
+
 ## License
 
 OTARU is licensed under the GNU General Public License v3.0 only (GPL-3.0-only); see [LICENSE](LICENSE). Code ported from
@@ -323,6 +329,12 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
   옮기지 않습니다
 - 네트워크 주소(`\\서버\폴더`)로 된 폴더는 아직 지원하지 않습니다. 드라이브 문자로 연결해 쓰십시오
 - HEIC는 열 수 있지만 HEIC로 내보내지는 못합니다
+
+## 후원
+
+OTARU는 무료 오픈소스입니다. OTARU로 현상한 사진이 마음에 드셨다면 만든 사람에게 커피 한 잔을 후원해 주세요.
+
+**[♡ GitHub에서 후원하기](https://github.com/sponsors/dostevskii)**
 
 ## 라이선스
 
