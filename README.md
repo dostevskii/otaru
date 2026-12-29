@@ -7,7 +7,7 @@
 Develops RAW photographs through a physical simulation of film, enlarger and paper,<br>
 with a photo library and an editor around it.
 
-**[▶ Download for Windows — Releases](https://github.com/dostevskii/otaru/releases)**
+**[▶ Download for Windows — Releases](https://github.com/frwks-studio/otaru/releases)**
 
 </div>
 
@@ -127,7 +127,7 @@ docs/         # screenshots, how to register the MCP server (Korean)
 
 ## Getting started
 
-Download `OTARU-0.1.1-setup.exe` from [Releases](https://github.com/dostevskii/otaru/releases) and run it. OTARU needs
+Download `OTARU-0.1.1-setup.exe` from [Releases](https://github.com/frwks-studio/otaru/releases) and run it. OTARU needs
 64-bit Windows 10 (1809) or later and a graphics card whose driver has Vulkan 1.3. The installer is not signed yet, so Windows may
 show "Windows protected your PC": choose **More info**, then **Run anyway**. The `.sha256` file beside it lets you check the download. Uninstalling leaves your
 catalogs, presets and settings in place.
@@ -163,7 +163,7 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
 
 OTARU is free and open source. If a photo you developed with it made you happy, you can buy its maker a coffee.
 
-**[♡ Sponsor on GitHub](https://github.com/sponsors/dostevskii)**
+**[♡ Sponsor on GitHub](https://github.com/sponsors/frwks-studio)**
 
 ## License
 
@@ -300,7 +300,7 @@ docs/         # 화면 그림, MCP 서버 등록하는 법
 
 ## 시작하기
 
-[Releases](https://github.com/dostevskii/otaru/releases)에서 `OTARU-0.1.1-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
+[Releases](https://github.com/frwks-studio/otaru/releases)에서 `OTARU-0.1.1-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
 드라이버가 Vulkan 1.3을 지원하는 그래픽카드가 필요합니다. 설치 파일에 아직 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수
 있습니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오. 옆에 있는 `.sha256` 파일로 받은 파일을 확인할 수 있습니다. 제거해도 카탈로그, 프리셋, 설정은 그대로 남습니다.
 
@@ -334,7 +334,7 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
 
 OTARU는 무료 오픈소스입니다. OTARU로 현상한 사진이 마음에 드셨다면 만든 사람에게 커피 한 잔을 후원해 주세요.
 
-**[♡ GitHub에서 후원하기](https://github.com/sponsors/dostevskii)**
+**[♡ GitHub에서 후원하기](https://github.com/sponsors/frwks-studio)**
 
 ## 라이선스
 
