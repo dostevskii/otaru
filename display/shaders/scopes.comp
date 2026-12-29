@@ -1,0 +1,53 @@
+#version 450
+// Scopes pass (P8-R15): the shown Encoded picture (float H*W*3) counted for the scopes card. clear = 1: the first n
+// counts zeroed (64 groups of 256 walking them). Else one invocation per sample, pixel (i*stride, j*stride) for i < sw,
+// j < sh: c = clamp(rgb, 0, 1), y = clamp(Rec.709 luma of c, 0, 1). Histogram (pass 1): rows R, G, B, Y of 256 bins.
+// Vector (4): counts[vbin(cr)*128 + vbin(cb)], cb = (c.b - y)/1.8556, cr = (c.r - y)/1.5748.
+// Waveform: column i*256/sw, 128 levels, planes of 128*256; WaveLuma (2) y, WaveRgb (3) R, G, B. Every index is bounded
+// by its min(), so a NaN still lands inside the counts.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer Src { float src[]; };
+layout(std430, binding = 1) buffer Counts { uint counts[]; };
+layout(push_constant) uniform P {
+    uint w, h, stride, sw, sh;
+    uint pass;    // 1 Histogram, 2 WaveLuma, 3 WaveRgb, 4 Vector
+    uint clear;   // 1: zero counts[0 .. n)
+    uint n;
+} p;
+
+uint bin(float v) { return min(uint(v * 255.0 + 0.5), 255u); }
+uint level(float v) { return min(uint(v * 127.0 + 0.5), 127u); }
+uint vbin(float v) { return min(uint(max((v + 0.5) * 128.0, 0.0)), 127u); }   // v in -0.5..0.5 (P15-R9)
+
+void main() {
+    if (p.clear != 0u) {
+        const uint all = gl_NumWorkGroups.x * 256u;
+        for (uint i = gl_WorkGroupID.x * 256u + gl_LocalInvocationIndex; i < p.n; i += all) counts[i] = 0u;
+        return;
+    }
+    const uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.sw || g.y >= p.sh) return;
+    const uint at = ((g.y * p.stride) * p.w + g.x * p.stride) * 3u;
+    const vec3 c = clamp(vec3(src[at], src[at + 1u], src[at + 2u]), 0.0, 1.0);
+    const float y = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    if (p.pass == 1u) {
+        atomicAdd(counts[bin(c.r)], 1u);
+        atomicAdd(counts[256u + bin(c.g)], 1u);
+        atomicAdd(counts[512u + bin(c.b)], 1u);
+        atomicAdd(counts[768u + bin(y)], 1u);
+        return;
+    }
+    if (p.pass == 4u) {   // Vector: 128 x 128 chroma bins, cr_bin * 128 + cb_bin
+        // the luma of the differences from G, so a gray (r = g = b) has cb = cr = 0 exactly (its bin 64, 64)
+        const vec2 d = c.rb - c.g;
+        const float yd = 0.2126 * d.x + 0.0722 * d.y;
+        atomicAdd(counts[vbin((d.x - yd) / 1.5748) * 128u + vbin((d.y - yd) / 1.8556)], 1u);
+        return;
+    }
+    const uint column = g.x * 256u / p.sw;
+    if (p.pass == 2u) {
+        atomicAdd(counts[level(y) * 256u + column], 1u);
+        return;
+    }
+    for (uint plane = 0u; plane < 3u; ++plane) atomicAdd(counts[(plane * 128u + level(c[plane])) * 256u + column], 1u);
+}

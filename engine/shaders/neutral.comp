@@ -1,0 +1,32 @@
+#version 450
+// Film None (film-none plan, P-N6): rgb = M . aces, M = ACES2065-1 -> linear output RGB with the white balance and the
+// scene gain, then the default tone curve (engine/neutral_curve.hpp) on each channel from a table of n entries over
+// [0, w] (entry i = tone(i w / (n - 1)), linear between two entries): x <= 0 -> 0, x >= w -> 1, the result in [0, 1].
+// out (the identity for a RAW) takes a picture file's own RGB, where its curve is, to the output's; the result in [0, 1].
+// encode.comp then applies the output space's OETF.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float t[]; };
+layout(push_constant) uniform P {
+    vec4 m[3];   // rows of M, w unused
+    vec4 o[3];   // rows of out, w unused
+    uint width, height, n;
+    float scale;   // (n - 1) / w
+} p;
+
+float tone(float x) {
+    float s = clamp(x * p.scale, 0.0, float(p.n - 1u));
+    uint i = min(uint(s), p.n - 2u);
+    float f = s - float(i);
+    return clamp(t[i] + (t[i + 1u] - t[i]) * f, 0.0, 1.0);
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 rgb = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 v = vec3(tone(dot(p.m[0].xyz, rgb)), tone(dot(p.m[1].xyz, rgb)), tone(dot(p.m[2].xyz, rgb)));
+    for (uint c = 0u; c < 3u; ++c) dst[k + c] = clamp(dot(p.o[c].xyz, v), 0.0, 1.0);
+}

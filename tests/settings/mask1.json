@@ -1,0 +1,241 @@
+{
+ "masks": [
+  {
+   "id": 1,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 30,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 30,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 1,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "MzPMTF41BE2KNzxNtTlzTeE7q00MPuJNN0AaTmNCUU6ORIlOuUbATuVI+E4QSy9PPE1nT2dPnk+SUdZPvlMOUOlVRVAUWH1QQFq0UGtc7FCXXiNRwmBbUe1iklEZZcpRRGcBUnBpOVKba3BSxm2oUvJv4FIdchdTSHRPU3R2hlOfeL5Ty3r1U/Z8LVQhf2RUTYGcVHiD01SjhQtVz4dCVfqJelUmjLJVUY7pVXyQIVaoklhW05SQVv+Wx1Yqmf9WVZs2V4Gdblesn6VX16HdVwOkFFgupkxYWqiEWIWqu1iwrPNY3K4qWQexYlkys5lZ"
+      },
+      {
+       "r": 0.08,
+       "feather": 70,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "MzMAgNI0RoFxNoOCDziug645v4RNO6+F7Dx2hoo+D4cpQHaHyEGph2dDpYcGRWqHpEb7hkNIW4biSY2FgUuYhB9Ng4O+TlSCXVAVgfxRzn+bU4l+OVVOfdhWJnx3WBl7FlowerRbb3lTXd148l5+eJFgVHgwYmB4zmOieG1lGXkMZ8B5q2iUeklqj3voa6l8h23afSZvG3/FcGKAY3KmgQJ034KhdQOEQHcLhd5474V9eqmGHHw0h7t9i4daf62H+ICZh5eCToc2hNCG1YUhhnOHR4USiUiEsYoqg1CM9YHvjbOAjY9sfyyRKX7LkvJ8apTSewiWz3qnl/F5Rpk+eeWau3iEnGt4Ip5ReMGfbnhgocF4/6JGeZ2k/Hk8ptx626fhe3qpAn0Zqzl+t6x9f1auxID1rwaClLE6gzKzVoQ="
+      },
+      {
+       "r": 0.03,
+       "feather": 50,
+       "flow": 60,
+       "density": 80,
+       "erase": false,
+       "pts": "zEwys8VOirK9UOKxtVI6sa1UkrClVuqvnVhCr5Vamq6NXPKthl5KrX5goqx2YvqrbmRSq2ZmqqpeaAKqVmpaqU5ssqhGbgqoP3BipzdyuqYvdBKmJ3ZqpR94wqQXehqkD3xyowd+yqIAgCKi+IF5ofCD0aDohSmg4IeBn9iJ2Z7QizGeyI2JncCP4Zy5kTmcsZORm6mV6Zqhl0GamZmZmQ=="
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9
+     ],
+     "b": [
+      0.5,
+      0.6
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  }
+ ]
+}

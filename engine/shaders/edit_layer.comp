@@ -1,0 +1,143 @@
+#version 450
+// From SpektraLab https://github.com/JamesQiu2005/SpektraLab 87de3b6, GPL-3.0-or-later; modified 2026-11-26 (NOTICE).
+// The edit layer's pointwise pass (plan 12, P12-R3, P12-R4) in place on rgb_out, the encoded values: Sources/Engine/
+// Layer2Kernel.swift l2Tone (172-222: contrast about mid grey, brightness, shadows and highlights on the tone position,
+// black and white point, saturation, then vibrance, HSL and the colour balance) and l2Vibrance (135-140), l2Hsl (143-167).
+// A zero adjustment is not run (Layer2Kernel.swift:12-15). The colour balance's zone weights and pivot (blend_exp,
+// balance_pivot) are OTARU's own (P12-R5). The result is clamped to [0, 1]. engine/edit_layer.cpp apply_edit_pointwise is
+// the CPU reference (double). The block U is EditUniforms (edit_layer.hpp); Point Color's points are the uniform block's last 96 floats (P12-R7).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Io { float v[]; };
+layout(std430, binding = 1) readonly buffer U {
+    float contrast, brightness, highlights, shadows;
+    float black_point, white_point, saturation, vibrance;
+    float mid_grey, hsl_active, grade_active, point_count;
+    float hsl_hue[8], hsl_sat[8], hsl_lum[8];
+    float wheel[16];
+    float blend_exp, balance_pivot, pad0, pad1;
+    float points[96];
+} u;
+layout(push_constant) uniform P { uint width, height; } p;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Where an encoded value sits between black and white, mid grey at 0.5 (l2TonePosition).
+float tone_position(float l, float mid) {
+    float m = clamp(mid, 0.0, 1.0);
+    if (m <= 0.0 || m >= 1.0) m = 0.5;
+    return l <= m ? 0.5 * l / m : 0.5 + 0.5 * (l - m) / (1.0 - m);
+}
+
+// A colour of luma l and chroma vector p, turned by `turn` radians, scaled by `scale` and lightened by `lift`.
+vec3 turn_scale_lift(float l, vec2 p, float chroma, float turn, float scale, float lift) {
+    float cs = cos(turn), sn = sin(turn);
+    vec2 q = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs) * scale;
+    float gb = q.y / 0.8660254;
+    float s = -2.0 * 0.2126 * q.x - (0.7152 - 0.0722) * gb;
+    vec3 c = l + vec3(q.x + 0.5 * s, 0.5 * (s + gb), 0.5 * (s - gb));
+    return c * (1.0 + 0.5 * lift * smoothstep(0.0, 0.2, chroma));   // luminance moves a colour, not a grey
+}
+
+// l2Hsl: the colour between two of the eight, turned, scaled and lightened by both.
+vec3 hsl(vec3 c) {
+    float l = luma(c);
+    vec3 d = c - l;
+    vec2 p = vec2(d.r - 0.5 * (d.g + d.b), 0.8660254 * (d.g - d.b));
+    float chroma = length(p);
+    if (chroma < 1e-6) return c;
+    float h = atan(p.y, p.x) * 57.29577951;
+    if (h < 0.0) h += 360.0;
+    const float centres[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0, 360.0);
+    uint i = 0u;
+    while (i < 7u && h >= centres[i + 1u]) i++;
+    uint j = (i + 1u) % 8u;
+    float t = clamp((h - centres[i]) / (centres[i + 1u] - centres[i]), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    float turn = mix(u.hsl_hue[i], u.hsl_hue[j], t), scale = max(1.0 + mix(u.hsl_sat[i], u.hsl_sat[j], t), 0.0);
+    float lift = mix(u.hsl_lum[i], u.hsl_lum[j], t);
+    if (turn == 0.0 && scale == 1.0 && lift == 0.0) return c;   // between bands that stay put: bit for bit
+    return turn_scale_lift(l, p, chroma, turn, scale, lift);
+}
+
+// Point Color (P12-R7): 1 - smoothstep(a, 2a, d); a = 0 leaves only d = 0.
+float axis_weight(float d, float a) { return a <= 0.0 ? (d <= 0.0 ? 1.0 : 0.0) : 1.0 - smoothstep(a, 2.0 * a, d); }
+
+// The point's weight on a colour of hue h (degrees), chroma and luma l; 0 outside 2a of any axis (and for a grey).
+float point_weight(uint i, float h, float chroma, float l) {
+    uint o = i * 12u;
+    float kh = u.points[o + 9u], kc = u.points[o + 10u], kl = u.points[o + 11u];
+    if (chroma < 1e-6 || kc < 1e-6) return 0.0;
+    float dh = abs(h - kh);
+    if (dh > 180.0) dh = 360.0 - dh;
+    return axis_weight(dh, u.points[o + 6u]) * axis_weight(abs(chroma - kc) / kc, u.points[o + 7u]) *
+           axis_weight(abs(l - kl), u.points[o + 8u]);
+}
+
+// Each point in turn on what the points before it left: the HSL turn, scale and lift, times the weight.
+vec3 point_color(vec3 c) {
+    for (uint i = 0u; i < uint(u.point_count); i++) {
+        float l = luma(c);
+        vec3 d = c - l;
+        vec2 p = vec2(d.r - 0.5 * (d.g + d.b), 0.8660254 * (d.g - d.b));
+        float chroma = length(p);
+        float h = atan(p.y, p.x) * 57.29577951;
+        if (h < 0.0) h += 360.0;
+        float w = point_weight(i, h, chroma, l);
+        if (w == 0.0) continue;
+        uint o = i * 12u;
+        float turn = u.points[o + 3u] * w, scale = max(1.0 + u.points[o + 4u] * w, 0.0), lift = u.points[o + 5u] * w;
+        if (turn == 0.0 && scale == 1.0 && lift == 0.0) continue;
+        c = turn_scale_lift(l, p, chroma, turn, scale, lift);
+    }
+    return c;
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 c = vec3(v[k], v[k + 1u], v[k + 2u]);
+    c = vec3(isnan(c.r) ? 0.0 : c.r, isnan(c.g) ? 0.0 : c.g, isnan(c.b) ? 0.0 : c.b);   // Adobe RGB's encode gives NaN below 0
+    if (u.contrast != 0.0) c = (c - u.mid_grey) * (1.0 + u.contrast * 1.2) + u.mid_grey;
+    if (u.brightness != 0.0) c = pow(max(c, vec3(0.0)), vec3(1.0 / (1.0 + u.brightness * 0.8)));
+    float l = tone_position(luma(c), u.mid_grey);
+    if (u.shadows != 0.0) c += u.shadows * 0.25 * (1.0 - l) * (1.0 - l) * (1.0 - c);
+    if (u.highlights != 0.0) c += u.highlights * 0.25 * l * l * (u.highlights > 0.0 ? 1.0 - c : c);
+    if (u.black_point != 0.0 || u.white_point != 0.0)
+        c = (c - u.black_point) / max(1.0 - u.black_point - u.white_point, 0.05);
+    float lg = luma(c);   // the luma the colour balance splits on, read again once vibrance or HSL moved the colour
+    if (u.saturation != 1.0) {
+        float y = luma(c);
+        c = y + (c - y) * u.saturation;
+    }
+    bool moved = false;
+    if (u.vibrance != 0.0) {
+        moved = true;
+        float mx = max(max(c.r, c.g), c.b), mn = min(min(c.r, c.g), c.b);
+        if (mx != mn) {   // a grey stays bit for bit
+            float s = mx > 1e-4 ? clamp((mx - mn) / mx, 0.0, 1.0) : 0.0;
+            float y = luma(c);
+            c = y + (c - y) * max(1.0 + u.vibrance * (1.0 - s), 0.0);
+        }
+    }
+    if (u.hsl_active != 0.0) {
+        c = hsl(c);
+        moved = true;
+    }
+    if (u.point_count != 0.0) {
+        c = point_color(c);
+        moved = true;
+    }
+    if (moved) lg = luma(c);
+    if (u.grade_active != 0.0) {
+        float ls = clamp(tone_position(lg, u.balance_pivot), 0.0, 1.0);
+        float wS = pow(1.0 - ls, u.blend_exp), wH = pow(ls, u.blend_exp), wM = max(1.0 - wS - wH, 0.0);
+        c += vec3(u.wheel[0], u.wheel[1], u.wheel[2]) + vec3(u.wheel[4], u.wheel[5], u.wheel[6]) * wS +
+             vec3(u.wheel[8], u.wheel[9], u.wheel[10]) * wM + vec3(u.wheel[12], u.wheel[13], u.wheel[14]) * wH;
+        c *= 1.0 + u.wheel[3] + u.wheel[7] * wS + u.wheel[11] * wM + u.wheel[15] * wH;
+    }
+    c = clamp(c, 0.0, 1.0);
+    v[k] = c.r;
+    v[k + 1u] = c.g;
+    v[k + 2u] = c.b;
+}

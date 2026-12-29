@@ -1,0 +1,10 @@
+data/spektrafilm/** -text
+data/baked/** -text
+third_party/martian-mono/LICENSE.txt -text
+LICENSE -text
+third_party/icc-licenses/saucecontrol-LICENSE.txt -text
+data/fotufilm/** -text
+data/spektralab/** -text
+data/negs/** -text
+data/otaru/** -text
+tools/films/factory/** -text

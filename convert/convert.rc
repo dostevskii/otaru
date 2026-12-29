@@ -1,0 +1,9 @@
+// 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST
+1 24 "convert.manifest"
+
+// The app's own icon (as app/app.rc).
+IDI_ICON1 ICON "../app/otaru.ico"
+
+#define OTARU_FILE "otaru-convert.exe"
+#define OTARU_WHAT "OTARU Catalog Converter"
+#include "../app/version.rci"

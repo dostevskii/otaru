@@ -1,0 +1,55 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Film grain, sub-layer particle model (research B.2-B.4, E.2, E.6), per pixel and layer (channel c, sub-layer l,
+// slot s = 3c + l): d = layer density + dmin_l, p = clip(d / dmax_l, 1e-6, 1 - 1e-6), sat = 1 - p u_c (1 - 1e-6),
+// K ~ Poisson(n p / sat) (Philox counter (y W + x, s, 0, 0), key (seed, 0)) or the injected count,
+// g = (K od) sat. `direct` has bit s set for the layers without dye-cloud blur (FIR radius 0); its bit 9 (a BW film's
+// three equal lanes, P13-R2) makes every channel draw with the counter of channel 0, slot l.
+// layer == 3: out[c] = sum of the direct layers' g of channel c, in l order (0 if none).
+// layer == 0..2: out[c] = g of sub-layer `layer` for the channels whose layer is not direct, 0 for the others.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };    // cmy_pre_grain
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // layer_interp_table(), then u {3}, dmin_l {9}, dmax_l {9} (slot order)
+layout(std430, binding = 3) readonly buffer Counts { uint counts[]; };   // inject: uint16 [y][x][l][c], two per uint (low half first)
+layout(push_constant) uniform P {
+    float n[9], od[9];   // particles per pixel, density per particle (slot order)
+    uint width, height, seed, layer, direct, inject;
+} p;
+#include "rng.glsl"
+#include "layer_interp.glsl"
+
+const uint U = 1u + 3u * LI_BLOCK, DMIN = U + 3u, DMAX = DMIN + 9u;
+
+float layer_grain(uint pix, uint c, uint l, float density) {
+    uint s = 3u * c + l;
+    float d = density + tab[DMIN + s];
+    float pr = clamp(d / tab[DMAX + s], 1e-6, 1.0 - 1e-6);
+    float sat = 1.0 - pr * tab[U + c] * (1.0 - 1e-6);
+    uint k;
+    if (p.inject != 0u) {
+        uint j = pix * 9u + 3u * l + c;
+        k = (counts[j >> 1u] >> (16u * (j & 1u))) & 0xFFFFu;
+    } else {
+        uint slot = (p.direct & (1u << 9u)) != 0u ? l : s;
+        k = poisson(p.n[s] * pr / sat, uvec4(pix, slot, 0u, 0u), uvec2(p.seed, 0u));
+    }
+    return float(k) * p.od[s] * sat;
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint pix = g.y * p.width + g.x;
+    for (uint c = 0u; c < 3u; ++c) {
+        vec3 dl = layer_interp(src[3u * pix + c], c);
+        float acc = 0.0;
+        if (p.layer == 3u) {
+            for (uint l = 0u; l < 3u; ++l)
+                if ((p.direct & (1u << (3u * c + l))) != 0u) acc += layer_grain(pix, c, l, dl[l]);
+        } else if ((p.direct & (1u << (3u * c + p.layer))) == 0u) {
+            acc = layer_grain(pix, c, p.layer, dl[p.layer]);
+        }
+        dst[3u * pix + c] = acc;
+    }
+}

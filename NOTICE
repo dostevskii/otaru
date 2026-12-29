@@ -1,0 +1,446 @@
+OTARU — notice of code and values taken from other projects
+OTARU is licensed under GPL-3.0-only (LICENSE).
+
+SpektraLab
+  https://github.com/JamesQiu2005/SpektraLab, by Hanze Qiu, commit 87de3b6 (2.4.0), GPL-3.0-or-later.
+  OTARU is not affiliated with SpektraLab. Its name and icon are not used. Each file listed here starts with a line
+  naming SpektraLab, the commit, the licence, that it was modified, and the date. Paths are SpektraLab's, under
+  app/SpektraLab/ ("Sources/" is that folder's Sources).
+
+  app/theme.hpp (2026-11-15; the list rows, the scopes card and the grey themes 2026-11-16)
+    From: Sources/DesignSystem/Theme.swift, AppearanceTokens.swift, ValueSlider.swift, Rows.swift, Chips.swift,
+    Buttons.swift, Segmented.swift, DrawnIcons.swift, SpkIcon.swift; Sources/Mac/LibraryUI/WindowToolbar.swift,
+    MacModeSwitch.swift, MacInfoStrip.swift,
+    MainWindowLayout.swift, MacLibraryUIState.swift; Sources/Features/Develop/DevelopPanels.swift,
+    DecodeSection.swift, DevelopCanvas.swift (fitSize), HistogramPanel.swift, HistogramPlot.swift,
+    Edit/CurvePanel.swift; Sources/Model/Format.swift; design/MAC-LIBRARY-UI.md.
+    Taken: the colours of the dark and the light appearance (background, panel, wall, card, plot, rule, field, text,
+    secondary text, dim, faint, accent, selection, on-selection, selection frame, danger, switch off; Theme.swift:21-58,
+    AppearanceTokens.swift:8), the disabled and pressed
+    opacities, and the sizes of the region cards, the top bar (its round buttons and their glyph, the Export capsule,
+    the mode switch with two of its 72-point cells, the gaps of the right-hand group, the window width from which the
+    switch is centred) and the info line (its separators measured on a SpektraLab screenshot as 1.1 and 1.7 em of the
+    line's text, the exposure's " · " and the develop line's "  ·  "); the photo's inset at fit (12 Mac points on every
+    side); the right panel's section header (height, chevron and its frame, the gap
+    after it, title size, side pad, hover tint), slider row (name column, name and small-line sizes, track height, row
+    height, gaps), track (bar, rest mark and its opacity, thumb size, corners and shadow, the held scale), value box,
+    chip, the white-balance tracks' two end colours (Sources/Features/Develop/DevelopPanels.swift:935-936), and the
+    list rows (row height, text size, the chosen row's capsule corners, design/MAC-LIBRARY-UI.md:78-82; the text 8
+    inside a flat list's capsule, Sources/Mac/Settings/SettingsWindowRoot.swift:165, 177); the histogram card (its
+    corners, side margin, inner pad, margin above and below, head, plot and footer heights, the chevron and the gap
+    after it, the footer's type size, the plot's clear top, HistogramPanel.swift:34-38, 62-65, 89-90, 127,
+    HistogramPlot.swift:79-83, 111), the segmented control (height, type size, the chosen capsule's inset,
+    Segmented.swift:20-22, 34-35, 43), the curve channels' red, green and blue (Edit/CurvePanel.swift:44-51) with
+    the histogram's line and luma-fill opacities, and the fold chevron's drawing units (chevronDown in a 22 box, its
+    points and its 1.5 stroke, DrawnIcons.swift:92-94, SpkIcon.swift:182, 223-224).
+    Changed: written as C++ constants for Qt; the frame's colours made grey (R = G = B) in two themes the user picks:
+    Dark Gray, each dark value as the grey of its Rec.709 luma, rounded; Light Gray, from the light values made grey the
+    same way, the surfaces (background, panel, wall, plot, rule, field, switch off) 30 levels darker and the card 41,
+    dim and secondary text darker for small-text contrast (4.6 and 6.6 to 1 on the panel), faint keeping the light
+    value's contrast; the accent, danger and the scopes' and WB tracks' colours unchanged in both, the waveform on Dark
+    Gray's plot in both; SpektraLab's Mac points and
+    scene points converted to logical pixels (Mac point x 10/9, a bare number on a Mac-point page x 0.77 x 10/9, a
+    scene point x 0.9625, rounded half to even, type never below 11 px), as OTARU's design document, section 12.6,
+    sets out. OTARU's own values beside them: the shadow at half its alpha just outside a card (a blurred shadow's
+    edge), and 0.5 for a top-bar button that is off (measured on a SpektraLab screenshot). The list rows' capsule
+    stands on the side cards' 16-scene-point column (not 6 Mac points in), as OTARU's scroll knob is always shown;
+    the Navigator's box is a fixed well as SpektraLab's desktop edition has (desktop/src/styles/theme.css:710-723),
+    in OTARU's own 3:2. The scopes card's own values: the clipping triangles' size and inset, the segmented cells'
+    side pad (SpektraLab's cells share the width they are given), the small segmented control, the waveform's scale
+    column, one logical pixel for the R, G, B lines (SpektraLab's 1.1 point), the waveform's own plot and footer
+    heights (the footer as high as the head), the gap between Parade's three boxes and the scale lines' opacity.
+
+  app/widgets.hpp, app/widgets.cpp (2026-11-15; the info line, the History list and the scopes card 2026-11-16)
+    From: Sources/Mac/LibraryUI/WindowToolbar.swift, MacModeSwitch.swift, MainWindowLayout.swift, MacInfoStrip.swift;
+    Sources/DesignSystem/Buttons.swift, Rows.swift (FoldHeader, FoldTitle), Chips.swift (Chip), Segmented.swift
+    (SegmentedSwitch), DrawnIcons.swift (chevronDown), SpkIcon.swift; Sources/Features/Develop/HistogramPanel.swift,
+    HistogramPlot.swift; design/MAC-LIBRARY-UI.md (outline row, selected row).
+    Taken: the top bar's layout (leading controls, the mode switch centred in a window at least 1,200 Mac points wide
+    and otherwise right after them, the actions at the trailing edge), the round button (a glyph on a card disc), the
+    Export capsule in accent, the mode switch's drawing (a card capsule track, the current mode in a white capsule
+    inset as far at its sides as at its ends), a press dimming the button; the folding section header (a chevron
+    turned down while open, the title semibold in text while open and quieter while folded, the card tint under the
+    pointer); the chip (a card capsule, white with dark text when on); the info line under the canvas (a wall line on
+    top, the exposure and the develop line in secondary text, the state after a dot that is accent while developing,
+    the file name medium in text); the History list as SpektraLab's outline rows (the chosen row a white capsule
+    inset at its sides, its text in on-selection); the segmented switch (a field capsule track, the chosen cell in a
+    white capsule inset 2, its word semibold in on-selection, the others medium in secondary text); the histogram card
+    (a plot-coloured rounded card whose head, a chevron turned down while open, folds it; the chevron is SpektraLab's
+    drawn chevronDown path, (-4, -2) to (0, 2) to (4, -2) with a 1.5 stroke and round caps, scaled as its Icon scales
+    a 22-point drawing; Capture One's plot: quarter
+    and third grid lines and a base line, the luma filled in dim, red, green and blue lines with round joins
+    over it, the bins' points spread across the plot with its top left clear; under it ISO, shutter and aperture, the
+    first at the left end, the last at the right end, the others evenly between).
+    Changed: Qt widgets painted with QPainter; two modes (Library, Develop) instead of three; the panel buttons sit
+    on a disc and show their state by the glyph (a filled or empty side pane); glyphs drawn as paths in place of SF
+    Symbols; labels drawn by the font engine, cap height centred; no press scaling; Pretendard in place of SF (its
+    Regular, Medium and SemiBold for SF's regular, medium and semibold); no animation. The info line has no fill of
+    its own (it lies in the middle card), shows a message in place of the sentence (the no-photo line dim and centred,
+    as SpektraLab's), centres the name as SpektraLab when what stands before it leaves the room, draws its separators
+    as a dot centred in a box of fixed width, and has no rating, colour label or count. The History list has the
+    newest step on top, the opened state at the bottom and the undone steps in dim; its capsule and baselines on
+    whole device pixels. The scopes card holds a Histogram | Waveform switch in the title's place, adds the focal
+    length to the camera row, draws its grid and base lines one device pixel wide in field (in place of rule), adds
+    clipping triangles in the plot's top corners (Lightroom's idea; SpektraLab has none) and a waveform with its own
+    scale and mode switch (OTARU's own, after DaVinci Resolve's waveform; no Resolve code: Parade as three boxes,
+    faint scale lines), counts nothing while folded and does not keep the fold; the segmented switch has no sliding
+    animation.
+
+  app/info.hpp, app/info.cpp (2026-11-16)
+    From: Sources/Mac/Library/CatalogSourcesStore.swift:1505-1511 (exposureText), Sources/Mac/LibraryUI/
+    MacInfoStrip.swift:9-12, 140-181 (Fit).
+    Taken: the exposure's text (a time under one second as 1/n s with n rounded, else the seconds rounded to a tenth
+    with %g; f/ with the f-number rounded to a tenth; ISO n; a missing value left out); what fits on the line is kept
+    whole, the develop line before the exposure, each losing its parts from the end; the short names of the films and
+    papers OTARU ships (Resources/StockCatalog.json shortName, 28 of its 34 stocks, as Sources/Model/Stock.swift
+    pairText names them: "Portra 400", "Portra Endura").
+    Changed: written in C++ as pure functions over measured widths; the values come from the EXIF tags OTARU keeps
+    (ExposureTime, FNumber, ISO); the file name is never left off and is elided only when it alone does not fit (there
+    are no rating and colour label to keep), so nothing else is reserved before the parts; the short names as a table
+    of OTARU's stock ids. The scopes card's camera row (camera_pieces) takes Capture One's order ISO, shutter, aperture
+    from Sources/Features/Develop/HistogramPanel.swift:134-140 (shootingParts) and adds the focal length (FocalLength,
+    "%g mm" to a tenth) after them.
+
+  app/scopes.hpp, app/scopes.cpp (2026-11-16)
+    From: Sources/Features/Develop/HistogramPlot.swift:140-195 (HistogramDisplay).
+    Taken: the histogram as it is drawn: the two bins at each end left out, each line smoothed by a Gaussian of 1.2
+    bins (radius int(3 sigma) + 1, the row held at its ends, divided by the weights), the scale the tallest of each
+    channel smoothed with a sigma of 6 bins, at least 1, with a tenth of headroom, and the heights min(1, square root
+    of line / scale).
+    Changed: written in C++ over the counts OTARU's own GPU pass makes (display/scopes.*); a plain loop in double in
+    place of Accelerate's correlation. Not from SpektraLab: the clipping test (a share of the samples in the end bins)
+    and the waveform's picture (a power-curve brightness, the channels' colours added over the plot colour).
+
+  app/slider_row.hpp, app/slider_row.cpp (2026-11-15)
+    From: Sources/DesignSystem/ValueSlider.swift (ValueSlider, SliderTrack, SliderField), SliderMapping.swift;
+    Sources/DesignSystem/Theme.swift:194-201 (Color.lerp).
+    Taken: the slider row's layout (the name right-aligned in its column with a small line under it, the fixed track,
+    the value box at the right), the track's drawing (a thin bar in rule or a colour band, a hairline at the rest
+    value, a white rounded thumb with a soft shadow that grows while held), the colour band as a straight line in sRGB
+    between two colours, the value box (the number and its unit in a card box, digits of one width, a click opens it
+    for typing with the number selected, a unit after a typed number ignored, a true minus accepted, Return takes it
+    and Esc puts the number back).
+    Changed: written for Qt with QPainter and a QLineEdit; the band drawn as a two-stop gradient (SpektraLab samples
+    the same line at 11 stops); a long name steps down to 11 px, then takes two lines, then is elided (SpektraLab
+    scales it to 0.7); the drag stays OTARU's (relative from the press, Shift for a tenth, the thumb inside the track's
+    ends) with the press rule of 8 px; a typed value is clamped and put on the control's step grid (SpektraLab does not
+    snap typed values); no scrubbing on the value box, no detent at the rest value, no display-rate write pacing.
+
+  engine/curves.hpp, engine/curves.cpp (2026-11-20)
+    From: Sources/Model/CurveMath.swift (Curve.evaluate, ParametricCurve, CurveSet: evaluate, table, tables,
+    CurveChannel's row order); Sources/Model/FilmParams.swift:767 (sceneCurveSamples, 129); Sources/Engine/
+    Layer2Kernel.swift:110, 226-247 (l2Luma, l2Curve, l2Apply's curves); and, at the repository's root,
+    engine/src/shaders/scene_latitude.metal:87-142 (scene_curve_gain, spk_scene_curve).
+    Taken: the point curve (sorted points, a Fritsch-Carlson monotone cubic, flat beyond the ends, clamped to [0, 1]);
+    Lightroom's parametric curve as SpektraLab builds it (Shadows, Darks, Lights, Highlights under three splits, +-100
+    moving a region's middle by half its width, each split halfway between its two neighbours, held in the square and
+    never falling, applied before the point curve, one per channel); the five channels rgb, luma, red, green, blue as
+    table rows; the tables (entry i the curve at i / (n - 1)); the Scene Curve's gain (each value's stops about mid-grey
+    0.184 read through a row over +-8 stops, scaled by 2^(f(E) - E), the end's gain held, clamped to 2^+-30, a value
+    not positive and finite passed; the luma row as one gain on Y, then the rgb row, then each channel's own); the Tone
+    Curve's order (clamp, the luma row as a gain on Rec.709 Y above 1e-4, clamp, the rgb row, each channel's own row).
+    Changed: written in C++ in double; a segment whose two tangents equal its secant is evaluated as that straight line
+    (the same value, without the cubic's rounding, so a region the parametric curve does not reach stays exactly x); a
+    channel applying nothing gives exactly x; the Scene Curve's c (Film Exposure) is 0, as OTARU does not add the film
+    exposure to the curve's axis; the two passes as CPU reference functions (the GPU passes: the entry below); a check of
+    a curve's limits (2 to 64 points, x at least 0.01 apart, values in [0, 1], amounts within +-100, splits 0.05 apart)
+    in place of SpektraLab's clamping editor; the curves stored as OTARU's settings JSON, every key required. Not taken:
+    the editor's gestures, SpektraLab's JSON keys and its missing-key defaults.
+
+  app/curve_edit.hpp, app/curve_edit.cpp, app/curve_editor.hpp, app/curve_editor.cpp (2026-11-20)
+    From: Sources/Model/CurveMath.swift (Curve.press, drag, move, remove, hitTolerance and removalMargin, ParametricCurve's
+    splitGap and setSplit); Sources/Features/Develop/Edit/CurvePanel.swift (the channel tabs and the curve colours).
+    Taken: the press rule (the point within 22 px, else a new point on the curve within 22 px between the two ends, else
+    nothing; the offset carries the point with the pointer), the drag rule (an interior point more than 0.2 outside the
+    plot is removed, an end is kept; 0.01 between neighbours; ends move in x too), the splits held 0.05 from each other and
+    the ends, the channel tabs RGB, Luma, R, G, B with the chosen one marked, the curve in the channel's colour, the
+    square point handles.
+    Changed: written for Qt (QPainter, logical px, OTARU's theme tokens); every result is held inside what OTARU's
+    check_curves accepts (a press within 0.01 of a neighbour takes it, a 64-point cap, std::clamp replaced by min/max so
+    equal-looking limits cannot assert); a double-click removes a point (Lightroom); the Point | Parametric modes, the split
+    handles on the plot's bottom edge, the four region sliders, the readout in stops or codes, the backdrop (the scope's
+    Luma histogram, the scene distribution through the Scene Curve's CPU reference) and the reset arrow are OTARU's own.
+
+  engine/shaders/scene_curve.comp, engine/shaders/tone_curve.comp (2026-11-20)
+    From: engine/src/shaders/scene_latitude.metal:87-142 (scene_curve_gain, spk_scene_curve) at the repository's root;
+    Sources/Engine/Layer2Kernel.swift:110, 226-247 (l2Luma, l2Curve, l2Apply's curves).
+    Taken: the Scene Curve's per-pixel gain in the same order and arithmetic (the luma row on Y of max(c, 0), then the
+    rgb row, then each channel's own; a value not positive and finite passed; the end's gain held, clamped to
+    2^+-30); the Tone Curve's order (clamp, the luma row as a gain on Rec.709 Y above 1e-4, clamp, the rgb row, each
+    channel's own) and its 256-entry row read.
+    Changed: written as Vulkan GLSL compute shaders on OTARU's pixel-interleaved buffers with push constants; c (Film
+    Exposure) is 0 and not passed; the Scene Curve pass also takes the input from ACES2065-1 to ProPhoto with the scene
+    gain and white balance (one matrix) before the curve, in place of a separate node; the table read written as
+    a + (b - a) f; the Tone Curve in place at the end of OTARU's encode, the rest of l2Apply (tone, vignette, colour
+    steps) not taken.
+
+  engine/shaders/edit_layer.comp, engine/edit_layer.cpp (2026-11-26)
+    From: Sources/Engine/Layer2Kernel.swift:110-167, 172-222 (l2Luma, l2TonePosition, l2Chroma, l2FromChroma, l2Vibrance,
+    l2Hsl, l2Tone's contrast, brightness, shadows and highlights, black and white point, saturation, and the colour
+    balance with its `moved` luma); Sources/Model/Adjustments.swift:28-44, 626-651, 850-863 (the wheel offsets, the
+    slider values to the kernel's values).
+    Taken: the order and arithmetic of those steps on encoded values, a step at zero not run (Layer2Kernel.swift:12-15).
+    Changed: written as a Vulkan GLSL compute shader on OTARU's pixel-interleaved buffer in place, with a float uniform
+    block (EditUniforms) in a storage buffer, and a double CPU reference (apply_edit_pointwise); the pivot and tone
+    position use the output space's own mid grey (edit_mid_grey: 0.4614, 0.4585, 0.3857) in place of Display P3's;
+    vibrance leaves an exactly grey pixel as it is; HSL leaves a colour between bands that stay put as it is (bit for
+    bit); the colour balance's zone weights take the exponent 2^((150 - Blending) / 100) and its tone position the pivot
+    of Balance (OTARU's own; SpektraLab's are 2 and mid grey); NaN is read as 0 and the result is clamped to [0, 1]; the
+    white balance, exposure, channel mixer, curves and vignette of l2Tone and l2Apply are not taken here.
+
+  engine/white_balance.hpp, engine/white_balance.cpp (2026-12-03; neutral_target, patch_mean, pick_radius only)
+    From: Sources/Engine/NeutralPick.swift:72-134 (decodeBalance, measureEdge).
+    Taken: the decode-side eyedropper's way of solving a white balance that makes a picked patch grey: Newton's method on
+    (temperature, tint) with a Jacobian from small forward steps, the residual max(|log R/G|, |log B/G|), the "too dark to
+    have a colour" threshold (mean G <= 0.002, R or B <= 0: no pick), and a square patch of 7 x 7 at a 1600 px long edge.
+    Changed: written in C++ in double on OTARU's own white balance (a CAT02 von Kries matrix on the ACES2065-1 input,
+    P16-R10) in place of re-rendering through CIRAWFilter; a closed form (LMS_target = LMS(as_shot) o p / q) gives the
+    start and Newton only takes up Robertson's round trip, at most 4 steps while the residual is above 1e-8, a step kept
+    only when it lowers the residual; solved in (CCT, Duv), clamped to OTARU's sliders afterwards (app/controls.cpp, not
+    from SpektraLab); the patch radius scales with the picture's long side (pick_radius) and the patch repeats the edge
+    pixels where SpektraLab's square is cut at the picture's edge. Not taken: printBalance (the print side), sample.
+
+  engine/mask.hpp, engine/mask.cpp, engine/shaders/mask.glsl, engine/shaders/mask_stamp.comp, engine/shaders/mask_part.comp
+  (2026-12-16)
+    From: Sources/Engine/MaskBaker.swift (the header's formulas, dabs, the kernels mask_linear, mask_radial, mask_fold,
+    smooth_edges, dab_fragment and the brush's paint and erase blends); Sources/Model/LocalLayers.swift (the metric units,
+    BrushStroke.pack and unpack, MaskLinear, MaskRadial); Sources/Engine/Layer2Local.swift (l2MaskSample);
+    Sources/Model/MaskFrame.swift (one 3 x 3 from the output to S).
+    Taken: S normalised for points and S's long side for distances (p = (x W / L, y H / L)); the linear gradient
+    c = 1 - s(clamp(t, 0, 1)), a = b giving 0; the radial c = 1 - smoothstep(1 - f, 1, d) with d = |R(-angle)(p - centre) /
+    (rx, ry)|, equal edges a step by a branch; a dab at a stroke's first point and every 0.1 r of its length after it;
+    alpha = alpha0 (1 - smoothstep(h, 1, rho)), alpha0 = 1 - (1 - flow)^(1/20); the product joins (add m + c - mc,
+    subtract m (1 - c), intersect mc) folded from 0 in order; 16-bit points (clamped, round(v * 65535), v / 65535); the
+    bilinear sample between texel centres, 0 outside S.
+    Changed: written in C++ in double as CPU references (the brush plane in float); Density (Lightroom's): paint
+    v <- v + alpha max(D - v, 0), erase v <- v (1 - alpha D), which is SpektraLab's blend bit for bit at D = 1; hardness
+    stored as feather (h = 1 - feather / 100) and flow and density as 0..100; invert per part before its join (not a
+    layer's invert after a feather); a texel's rho in texels of the plane's long side; the frame matrix built from OTARU's
+    crop, angle, quarter turn, mirror and Transform (the inverse homography), output normalised to S normalised; on the
+    GPU a compute thread owns a texel of a float32 plane and applies a batch's dabs in order (not blended dab fragments), and
+    mask_part.comp folds one part a pass into a float m of the output's size. Not
+    taken: the 16-bit plane, the layer feather (Gaussian), found masks, the max/min joins, the Metal code, MaskStore's
+    checkpoints.
+
+  Not taken from SpektraLab: the glyphs in app/style.cpp (draw_glyph: the U-turn arrows, the framed window with a side
+  pane, the chevron) are OTARU's own path drawings, made to look like the SF Symbols SpektraLab's screens show
+  (arrow.uturn.backward / forward, rectangle.lefthalf.filled, chevron.right). No SpektraLab code and no Apple outline
+  is used; app/style.cpp carries no SpektraLab line for them.
+
+negs
+  https://github.com/noahhaasis/negs, commit 26c903b, GPL-3.0-only (negs/Cargo.toml:18, license = "GPL-3.0-only");
+  copyright lines (negs/README.md:245-248):
+    Copyright (c) Andrea Volpato (spektrafilm)
+    Copyright (c) turbasvin (spektrafilm-rs)
+    Copyright (c) 2026 Noah Haasis (Negs: the apps and the changes to the engine)
+    Copyright (c) 2026 yosoyelchris (the Prep controls, camera brightness matching and scopes)
+  Each file listed here starts with a line naming negs, the commit, the licence, that it was modified, and the date. Paths are negs's, under crates/spektrafilm-shaders/wgsl/.
+
+  engine/shaders/grain_usm.comp (2026-11-20)
+    From: grain_usm.wgsl, grain_finalize.wgsl.
+    Taken: the grain's multiplicative unsharp mask split into per-pixel passes (the density clamped at 0 before its
+    blur; D <= 0 gives 0, else max(D, eps)^(1 + amount) / max(G, eps)^amount with eps 1e-6) and the last pass that
+    multiplies each channel by sum before / sum after when that sum is above 0 and subtracts the density floor.
+    Changed: WGSL to GLSL (Vulkan compute, 16 x 16 workgroups over x, y, push constants in place of a uniform); the
+    three passes in one shader by mode (CLAMP, POWER, FINISH); FINISH skips the ratio when the amount is 0 instead of a
+    use_ratio flag; the result goes to a third buffer, which may be the source or the blur.
+
+  engine/shaders/sum_reduce.comp (2026-11-20)
+    From: grain_sum_reduce.wgsl.
+    Taken: the per-channel sums of two RGB images in one reduction, written as six sums per entry (the first image's
+    three, then the second's).
+    Changed: WGSL to GLSL; the shape of OTARU's max_reduce.comp (a fixed 256 workgroups striding over the pixels, then
+    one workgroup over their partial sums) in place of 2,048 values per workgroup and repeated levels; the second pass
+    reads the partial sums through a stride and an offset.
+
+  app/film_border.cpp (2026-12-28; its first lines name negs)
+    From: film35.rs, border.rs (under crates/spektrafilm-io/src/).
+    Taken: the drawn 35 mm strip (the film's and the perforations' sizes, the places of the edge print and its code, the
+    blur and glow of the print, the wording per film) and the rough film frame laid as a nine-patch on a paper mat.
+    Changed: Rust to C++; any aspect; letters from outlines and points; its own dust; sizes and colours measured on scans
+    of real film. The 120 film and the slide mount are not from negs.
+
+film-borders (plan 35, 2026-12-28)
+  data/borders/film.png: the film edge picture of https://github.com/romnn/film-borders, taken from negs's copy,
+  unmodified. Copyright (c) 2020 romnn, MIT: data/borders/LICENSE-film-borders.
+
+Letter shapes in the film borders (plan 35, 2026-12-28)
+  app/edge_font.inc: outlines of Barlow Condensed SemiBold, Copyright 2017 The Barlow Project Authors, SIL Open Font
+  License 1.1: third_party/runtime-licenses/OFL-BarlowCondensed.txt. app/edge_font_120.inc: outlines of Inter SemiBold,
+  Medium and Regular (see the interface fonts below). Made by tools/make_edge_font.py, curves turned into short lines.
+  app/edge_font_35.inc (tools/make_edge_font_35.py): the outlines of the letters exposed on Kodak's 35 mm film, traced from
+  scans of film; the letters not on those scans are Inter SemiBold's, widened to match.
+  The film makers' names belong to their owners; OTARU is not connected with them.
+
+Pretendard, Inter and Noto Sans KR (the interface fonts, chosen by the owner on 2026-11-15)
+  https://github.com/orioncactus/pretendard, release v1.3.9 (2023-11-05), by Kil Hyung-jin, built on Inter (Rasmus
+  Andersson), Source Han Sans (Adobe, Google, Sandoll Communications) and M PLUS 1p (UNDERFOREST DESIGN, Coji
+  Morishita). SIL Open Font License 1.1, Reserved Font Name "Pretendard".
+  third_party/pretendard/ holds Pretendard-Regular.ttf, Pretendard-Medium.ttf, Pretendard-SemiBold.ttf and
+  Pretendard-Light.ttf (the menu bar's, P9-R25), the release's TrueType files from its public/static/alternative/,
+  unmodified (SHA-256 in its README.md), with LICENSE.txt. The four files are built into otaru.exe unchanged as Qt
+  resources (:/fonts/Pretendard-*, app/CMakeLists.txt), so the program always has them; their LICENSE.txt is copied
+  beside the exe as fonts/pretendard/LICENSE.txt.
+  When Pretendard is missing, Latin text uses Inter and Hangul uses Noto Sans KR:
+  - Inter 4.1 (https://github.com/rsms/inter, release v4.1), Copyright (c) 2016 The Inter Project Authors, SIL Open
+    Font License 1.1: third_party/inter/ holds Inter-Regular.otf, Inter-Medium.otf and Inter-SemiBold.otf from
+    extras/otf/, unmodified, with LICENSE.txt and README.md (SHA-256).
+  - Noto Sans KR, the official Korean subset of Noto Sans CJK, release Sans2.004
+    (https://github.com/notofonts/noto-cjk), by Adobe and Google, SIL Open Font License 1.1: third_party/noto-sans-kr/
+    holds NotoSansKR-Regular.otf, NotoSansKR-Medium.otf and NotoSansKR-Bold.otf, unmodified, with LICENSE.txt and
+    README.md (SHA-256).
+  The build copies these two sets with their LICENSE.txt to bin/fonts/<set>/ beside the app; app/style.cpp registers
+  all three fonts at startup. No font file is altered.
+
+Martian Mono (the I info overlay's font, chosen by the owner on 2026-11-17; since P9-R25, 2026-11-18, also the
+English right panel's and Library | Develop's, as the owner's Figma app design draws them)
+  https://github.com/evilmartians/mono, by Evil Martians (Roman Shamin), "Version 1.000", Copyright 2021 The Martian
+  Mono Project Authors. SIL Open Font License 1.1 (no Reserved Font Name).
+  third_party/martian-mono/ holds MartianMono-Regular.ttf and MartianMono-Light.ttf, the static Regular and Light
+  faces of the owner's copy of the family, unmodified (SHA-256 in its README.md), with LICENSE.txt (the family's
+  OFL.txt, unmodified). The two files are built into otaru.exe unchanged as Qt resources (:/fonts/MartianMono-*.ttf,
+  app/CMakeLists.txt); its LICENSE.txt is
+  copied beside the exe as fonts/martian-mono/LICENSE.txt. Text it has no glyph for (Hangul in a file name) falls back
+  to the interface fonts above.
+
+Film swatch colours (plan 11 task 8 review, 2026-11-21)
+  app/card_strip.cpp film_swatch(): the "swatch" colour of each of the 20 films in SpektraLab's StockCatalog.json
+  (https://github.com/JamesQiu2005/SpektraLab 87de3b6, GPL-3.0-or-later), the dot of the recommended paper's card; the
+  table is those 20 values keyed by OTARU's stock ids.
+
+ICC profiles embedded in exported files (P10-R23, P10-R24, plan 10 task 7c, 2026-11-20)
+  An export in Display P3, Adobe RGB (1998) or ProPhoto RGB embeds one of these profiles, unmodified, read from
+  data/spektrafilm/icc/ (spektrafilm's vendored copies, commit 28bf883, byte for byte); sRGB exports embed OTARU's own
+  generated profile. The licence texts are in third_party/icc-licenses/ and are copied beside the exe as
+  licenses/icc/.
+  - Elle Stone's well-behaved ICC profiles, https://github.com/ellelstone/elles_icc_profiles, by Elle Stone,
+    Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0,
+    https://creativecommons.org/licenses/by-sa/3.0/). File used: ellelstone/ClayRGB-elle-V2-g22.icc (Adobe RGB
+    (1998)), unmodified, embedded in exported files. Attribution: third_party/icc-licenses/ellelstone-NOTICE.txt.
+  - Compact ICC Profiles, https://github.com/saucecontrol/Compact-ICC-Profiles, by saucecontrol.
+    Licence: CC0 1.0 Universal, the repository's licence file (third_party/icc-licenses/saucecontrol-LICENSE.txt,
+    unmodified) and each profile's own copyright tag "CC0"; spektrafilm's icc/README.md calls it MIT. Files used:
+    saucecontrol/DisplayP3-v2-micro.icc (Display P3) and saucecontrol/ProPhoto-v2-micro.icc (ProPhoto RGB; OTARU's
+    choice, not spektrafilm's ellelstone/LargeRGB-elle-V2-g18.icc: controller ruling 2026-11-20, its curve follows the
+    ROMM encoding's linear toe), unmodified, embedded in exported files.
+
+Fotufilm black-and-white profiles (via negs) (plan 13b task 1, 2026-11-27)
+  data/fotufilm/profiles/ holds five profiles unmodified: ilford_hp5_plus, ilford_fp4_plus, ilford_delta_3200,
+  kodak_tmax_100, fujifilm_acros_100_ii. Fotufilm film profiles by MUAStudio Inc. (https://fotufilm.com,
+  https://github.com/DhaliwalX/fotufilm-engine), converted for negs (https://github.com/noahhaasis/negs, commit
+  26c903b). Licence: CC BY-SA 4.0. data/fotufilm/license/FOTUFILM_LICENSE.txt is negs's file unmodified (the source,
+  the changes and the full licence text); data/fotufilm/SOURCE.txt has the commit and every file's SHA-256. Copied by
+  tools/copy-bw-data.ps1.
+
+SpektraLab data (data/spektralab) (plan 13b task 1, 2026-11-27)
+  https://github.com/JamesQiu2005/SpektraLab, commit 87de3b6, GPL-3.0-or-later. From engine/resources_product/:
+  profiles/kodak_tri_x_400.json and profiles/ilford_multigrade_iv_rc.json (built by SpektraLab from the makers' data
+  sheets) and NOTICE.md (SpektraLab's table of where each file comes from), unmodified; paper_grades.json was copied
+  unmodified and then refitted on OTARU's engine in plan 13b task 3 (modified, 2026-11-27: the file says so in
+  modified_from, and SOURCE.txt keeps SpektraLab's original values). data/spektralab/SOURCE.txt has the commit and the SHA-256s.
+  Copied by tools/copy-bw-data.ps1.
+
+negs values (plan 13b task 2, 2026-11-27)
+  https://github.com/noahhaasis/negs, commit 26c903b, GPL-3.0-only. engine/settings.cpp (kGrainStock) holds the
+  rms_granularity rows of negs's data/presets/grain.toml:113-138: ilford_delta_3200 19, ilford_hp5_plus 16,
+  ilford_fp4_plus 10, kodak_tmax_100 8, fujifilm_acros_100_ii 7 (the datasheet RMS granularity of the Fotufilm films),
+  and 17 for SpektraLab's kodak_tri_x_400, the Kodak F-4017 datasheet value negs gives its own kodak_trix400_d76_8min.
+  Changed: one value in the three lanes; the other grain keys are spektrafilm's [defaults.bw.negative].
+
+negs profiles (plan 15d, 2026-12-02)
+  data/negs/: the 54 profiles of https://github.com/noahhaasis/negs, commit 91bf26d (2026-11-30), that data/spektrafilm,
+  data/fotufilm and data/spektralab do not have, plus its filters/neutral_print_filters.json and presets/grain.toml and
+  couplers.toml, all copied unmodified (36 other profiles of the commit are byte-identical to the first two folders and
+  are not copied). Three origins, each CC BY-SA 4.0: Fotufilm profiles (c) MUAStudio Inc. (https://fotufilm.com),
+  converted by negs, with license/FOTUFILM_LICENSE.txt (source, changes, full licence text); datasheet profiles (c) Noah
+  Haasis (negs), made with the method of spektrafilm by Andrea Volpato from the manufacturers' datasheets, with measurement
+  data (c) FUJIFILM Corporation, Eastman Kodak Company, Agfa-Gevaert and Konica Minolta Photo Imaging, Inc. (the slides and
+  print films use the makers' own dye spectra, the negatives spektrafilm's generic dye spectra by Andrea Volpato; each
+  profile's maker is in license/CHANGELOG.txt), with license/SPEKTRAFILM_LICENSE.txt; the black-and-white
+  expansion profiles (c) spektrafilm-rs contributors. data/negs/SOURCE.txt has the commit, these notes and every file's
+  SHA-256; license/CHANGELOG.txt is negs's changelog. The commit's GPL-3.0-only code is not copied.
+  negs values: engine/settings.cpp (kGrainStock, kCouplersStock) holds the rows of negs's data/presets/grain.toml:115-317
+  (48 new films) and couplers.toml:86-174 (14 new rows), each row with its source in a comment; a test compares them with
+  the TOMLs. Not modified otherwise: kodak_trix400_d76_8min and ilford_mgrc_deluxe_grade2 are experimental (negs says so:
+  spectral sensitivity not measured, fixed grade 2 only); OTARU never recommends the paper by itself.
+
+Films made for OTARU from data sheets, and the tools for it (2026-12-28)
+  data/otaru/: kodak_vision2_500t, kodak_ektachrome_e100vs and fujifilm_superia_100, and their neutral print filters.
+  CC BY-SA 4.0. Made with spektrafilm by Andrea Volpato (https://github.com/andreavolpato/spektrafilm): the profile
+  factory and the runtime (GPL-3.0), its densitometer, print and spectral data and, for Superia 100, its generic dyes
+  (CC BY-SA 4.0). The numbers are read from the graphs of the makers' data sheets, which are not in this repository;
+  measurement data (c) Eastman Kodak Company and Fuji Photo Film Co., Ltd. data/otaru/SOURCE.txt says for each film
+  what is read, fitted and borrowed.
+  tools/films/factory/: the part of spektrafilm's profile factory that makes a profile, commit 9428440 (2026-03-16),
+  GPL-3.0, unmodified, with its LICENSE; SOURCE.txt there lists what is not from it.
+  tools/films/make_film.py: written for OTARU after the recipe of negs by Noah Haasis
+  (https://github.com/noahhaasis/negs, commit 91bf26d, tools/film_profiles, GPL-3.0-only).
+  tools/films/validation/: the curves of three films as spektrafilm 9428440 has them, converted to one file a film.
+
+zlib and libjpeg-turbo (inside LibRaw's DNG reader; plan 17 task 1, 2026-12-05)
+  LibRaw is built with USE_ZLIB and USE_JPEG so that floating-point deflate DNG files (it opens no integer deflate DNG), lossy-JPEG DNG files, and Kodak JPEG
+  RAWs, open. Both libraries are downloaded by tools/fetch-deps.ps1 (SHA-256 checked) and built from source by the
+  project's CMake (cmake/ZlibJpeg.cmake); they are linked statically into otaru.exe and otaru-cli.exe. They are not
+  modified.
+  - zlib 1.4 (https://zlib.net, release https://github.com/madler/zlib/releases/tag/v1.4), Copyright (C) 1995-2026
+    Jean-loup Gailly and Mark Adler, the zlib License: third_party/zlib/LICENSE.txt, copied beside the exe as
+    licenses/zlib/LICENSE.txt.
+  - libjpeg-turbo 3.2.2 (https://libjpeg-turbo.org, release https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.2),
+    the IJG License (README.ijg) for the libjpeg API library OTARU links, and the Modified BSD License; built without SIMD
+    and without the TurboJPEG API. This software is based in part on the work of the Independent JPEG Group.
+    third_party/libjpeg-turbo/ holds LICENSE.md and README.ijg unmodified, copied beside the exe as
+    licenses/libjpeg-turbo/.
+
+libjxl, highway, brotli and skcms (the saved Standard Previews as lossless JPEG XL; plan 22c task 1, 2026-12-15)
+  The saved Standard Previews (previews/standard/ of a catalog) are written and read as lossless JPEG XL. The four libraries are
+  downloaded by tools/fetch-deps.ps1 (SHA-256 checked), built from source as static libraries by the project's CMake
+  (cmake/Jxl.cmake; libjxl without its tools, tests, examples, JNI, sjpeg, OpenEXR, JPEG transcoding and boxes) and linked
+  into otaru.exe. They are not modified. Their licence texts are in third_party/libjxl/, unmodified, copied beside the exe as
+  licenses/libjxl/.
+  - libjxl 0.13.0 (https://github.com/libjxl/libjxl, release https://github.com/libjxl/libjxl/releases/tag/v0.13.0),
+    Copyright (c) the JPEG XL Project Authors, the BSD 3-Clause License (LICENSE) and Google's additional IP rights grant
+    (patents) for the JPEG XL project (PATENTS).
+  - Highway (https://github.com/google/highway, commit 457c891775a7397bdb0376bb1031e6e027af1c48 = v1.2.0; the three
+    commits are the ones libjxl 0.13.0's deps.sh names), Copyright (c) The Highway Project Authors, the Apache License 2.0
+    or the BSD 3-Clause License (LICENSE.highway, LICENSE-BSD3.highway).
+  - Brotli (https://github.com/google/brotli, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d = v1.2.1), Copyright (c) 2009, 2010,
+    2013-2016 by the Brotli Authors, the MIT License (LICENSE.brotli).
+  - skcms (https://skia.googlesource.com/skcms, GitHub mirror https://github.com/google/skcms, commit
+    96d9171c94b937a1b5f0293de7309ac16311b722), Copyright (c) 2018 Google Inc., the BSD 3-Clause License (LICENSE.skcms).
+
+LibRaw, development version a8f6488f4403ea3bd8d7ec6b16e904b2e82b89b3 of 2026-12-24 (0.23.0-Snapshot202611; three files modified: plan 17
+tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29)
+  LibRaw (https://www.libraw.org), Copyright (C) 2008-2026 LibRaw LLC, with code from Dave Coffin's dcraw.c; LGPL-2.1 or CDDL-1.0
+  (LICENSE.LGPL and LICENSE.CDDL in third_party/LibRaw-a8f6488f/, a git-ignored download of tools/fetch-deps.ps1, SHA-256 checked).
+  Copies of COPYRIGHT, LICENSE.LGPL and LICENSE.CDDL are in third_party/libraw/ and travel beside the exe in bin/licenses/libraw/.
+  OTARU builds LibRaw unmodified except three files. third_party/libraw-otaru/xtrans_demosaic.cpp is LibRaw's
+  src/demosaic/xtrans_demosaic.cpp, modified by OTARU on 2026-12-06 (its header says so, with the original's SHA-256), and
+  cmake/LibRaw.cmake builds it in place of the original. The change: xtrans_interpolate runs its tiles in a fixed order (waves that
+  respect which tiles read which tiles' pixels), so the X-Trans demosaic gives the one-thread bits on every thread count (the
+  original ran its bands in parallel and differed run to run); inside each wave the steps that only read finished arrays (CIELab,
+  derivatives, homogeneity, average) run row-parallel on every thread (plan 17 task 4d, 2026-12-06), with each tile of a wave in
+  its own buffer and one CIELab plane per direction; its include names internal/dcraw_defs.h from LibRaw's root.
+  third_party/libraw-otaru/raw2image.cpp is LibRaw's src/preprocessing/raw2image.cpp, modified by OTARU on 2026-12-08 (its header
+  says so, with the original's SHA-256), and cmake/LibRaw.cmake builds it in place of the original. The change: copy_bayer gives
+  the raw rows of one image row to one thread, in order, so a half-size decode of a Bayer or X-Trans RAW gives the one-thread bits on every thread count (with
+  half_size two raw rows fill one image row and an X-Trans 2x2 block holds one colour twice; the original ran the raw rows in
+  parallel, and the Fujifilm X-T5's half-size thumbnail differed run to run); its include names internal/libraw_cxx_defs.h from
+  LibRaw's root. The SuperCCD path (copy_fuji_uncropped, old Fujifilm S-series cameras) still has the same race and is not
+  fixed. xtrans_demosaic.cpp stays 0.22.0's: later versions changed the same
+  file for the same race (and 0.22.3's new code has CVE-2026-135176). third_party/libraw-otaru/crx.cpp is this version's
+  src/decoders/crx.cpp with one more check for damaged CR3 files, modified by OTARU on 2026-12-29.
+  The modified files stay under LibRaw's licences.
+
+Qt, the compiler's runtime and JSON for Modern C++ (release 0.1.0, 2026-12-28)
+  Qt 6.11.3 (https://www.qt.io), Copyright (C) The Qt Company Ltd. and other contributors: Qt6Core, Qt6Gui, Qt6Widgets, Qt6Network, Qt6Sql and
+  the qwindows and qsqlite plugins, as DLLs beside the programs, used under LGPL-3.0-only and built unmodified from
+  https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtbase-everywhere-src-6.11.3.tar.xz. A DLL built from changed source can
+  take the place of each one. GCC 15.2.0's libstdc++-6, libgcc_s_seh-1 and libgomp-1 (GPL-3.0 with the GCC Runtime Library Exception 3.1),
+  mingw-w64's libwinpthread-1 (MIT and BSD-3-Clause) and dlfcn-win32's libdl (MIT), unmodified, from winlibs' build. JSON for Modern C++ 3.12.0
+  (https://github.com/nlohmann/json), Copyright (c) 2013-2025 Niels Lohmann, MIT, built in. The texts are in third_party/runtime-licenses/ and
+  travel in the installed program's licenses/ folder.
+
+SQLite (inside Qt's SQL plugin sqldrivers/qsqlite.dll; plan 32, 2026-12-23)
+  SQLite 3.54.0 (https://sqlite.org), the copy that comes with Qt 6.11.3's source and is built into the plugin unmodified. SQLite's
+  authors dedicated it to the public domain (https://sqlite.org/copyright.html). Only otaru-convert.exe loads it, to read a copy of a
+  Lightroom Classic catalog; otaru.exe does not.

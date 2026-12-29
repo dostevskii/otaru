@@ -1,0 +1,5 @@
+IDI_ICON1 ICON "../app/otaru.ico"
+
+#define OTARU_FILE "otaru-mcp.exe"
+#define OTARU_WHAT "OTARU for AI programs (MCP server)"
+#include "../app/version.rci"

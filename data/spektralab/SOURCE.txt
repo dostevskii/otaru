@@ -1,0 +1,24 @@
+Source repository: https://github.com/JamesQiu2005/SpektraLab.git
+Commit: 87de3b6c837f9e21ad67924c50b169b3bacbfc5e
+Date: 2026-11-14
+Files copied unchanged (the commit's blobs, no line-ending conversion) from engine/resources_product, except
+paper_grades.json (below).
+Data © Hanze Qiu (SpektraLab), GPL-3.0-or-later; NOTICE.md is SpektraLab's own table of where each file comes from.
+SHA-256 of each file as copied (plan 13b task 3 relists paper_grades.json as modified):
+a54be071c6a055a9a49acb7072d10bf0b1bcddf9c0a459b0800a9b14bb66b1f1  profiles/kodak_tri_x_400.json
+0f776f1f26f04aca4ec438ed377dc1acf4073dc1a8ae32c51607a6cb1a02521d  profiles/ilford_multigrade_iv_rc.json
+44425f1dbf29983482087f2b439730db389866bbf19cf90159cf915b2956b96c  NOTICE.md
+
+paper_grades.json: modified by OTARU 2026-11-27 (plan 13b task 3, P13b-R8). The grade table refitted on OTARU's engine
+with tools/fit_paper_grades.cpp (the same filter packs, k = 1; each grade's print_exposure set so that the 18 % grey
+of Tri-X 400 prints at grade 2's density) and rewritten as {paper: {..., "grades"}}; the file says so in "fitted_on",
+"fitted" and "modified_from". SpektraLab's original values (grade: m_filter_neutral, y_filter_neutral, print_exposure;
+c_filter_neutral 0, enlarger TH-KG3, fitted on kodak_tri_x_400):
+  00: 0.0, 199.0, 0.5323
+  0: 0.0, 137.9, 0.6642
+  1: 0.0, 99.8, 0.8257
+  2: 0.0, 68.0, 1.0
+  3: 0.0, 34.1, 1.159
+  4: 39.1, 0.0, 1.334
+  5: 151.7, 0.0, 1.3507
+The original file's SHA-256 was a6a2f689c73b104880d965519586db7c0976027aad05b6103872537f81b76ce9.

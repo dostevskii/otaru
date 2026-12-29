@@ -1,0 +1,40 @@
+{
+ "masks": [
+  {
+   "id": 1, "name": "", "show": true, "amount": 100,
+   "edit": {"contrast": 0, "brightness": 0, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "saturation": 0, "vibrance": 0, "texture": 0, "clarity": 0,
+    "hsl_red_hue": 0, "hsl_red_saturation": 0, "hsl_red_luminance": 0, "hsl_orange_hue": 0, "hsl_orange_saturation": 0, "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0, "hsl_yellow_saturation": 0, "hsl_yellow_luminance": 0, "hsl_green_hue": 0, "hsl_green_saturation": 0, "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0, "hsl_aqua_saturation": 0, "hsl_aqua_luminance": 0, "hsl_blue_hue": 0, "hsl_blue_saturation": 0, "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0, "hsl_purple_saturation": 0, "hsl_purple_luminance": 0, "hsl_magenta_hue": 0, "hsl_magenta_saturation": 0, "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0, "grade_global_saturation": 0, "grade_global_luminance": 0, "grade_shadows_hue": 0, "grade_shadows_saturation": 0, "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0, "grade_midtones_saturation": 0, "grade_midtones_luminance": 0, "grade_highlights_hue": 0, "grade_highlights_saturation": 0, "grade_highlights_luminance": 0,
+    "blending": 50, "balance": 0, "points": []},
+   "tone_curve": {
+    "rgb": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "luma": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "red": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "green": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "blue": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]}},
+   "parts": [{"id": 1, "kind": "linear", "join": "add", "invert": false, "a": [0.1, 0.1], "b": [0.5, 0.5], "centre": [0.5, 0.5], "rx": 0.25, "ry": 0.25, "angle": 0, "feather": 0.5, "strokes": []}]
+  },
+  {
+   "id": 2, "name": "", "show": true, "amount": 100,
+   "edit": {"contrast": 0, "brightness": 0, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "saturation": 0, "vibrance": 0, "texture": 0, "clarity": 0,
+    "hsl_red_hue": 0, "hsl_red_saturation": 0, "hsl_red_luminance": 0, "hsl_orange_hue": 0, "hsl_orange_saturation": 0, "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0, "hsl_yellow_saturation": 0, "hsl_yellow_luminance": 0, "hsl_green_hue": 0, "hsl_green_saturation": 0, "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0, "hsl_aqua_saturation": 0, "hsl_aqua_luminance": 0, "hsl_blue_hue": 0, "hsl_blue_saturation": 0, "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0, "hsl_purple_saturation": 0, "hsl_purple_luminance": 0, "hsl_magenta_hue": 0, "hsl_magenta_saturation": 0, "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0, "grade_global_saturation": 0, "grade_global_luminance": 0, "grade_shadows_hue": 0, "grade_shadows_saturation": 0, "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0, "grade_midtones_saturation": 0, "grade_midtones_luminance": 0, "grade_highlights_hue": 0, "grade_highlights_saturation": 0, "grade_highlights_luminance": 0,
+    "blending": 50, "balance": 0, "points": []},
+   "tone_curve": {
+    "rgb": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "luma": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "red": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "green": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]},
+    "blue": {"points": [[0, 0], [1, 1]], "highlights": 0, "lights": 0, "darks": 0, "shadows": 0, "splits": [0.25, 0.5, 0.75]}},
+   "parts": [{"id": 2, "kind": "linear", "join": "add", "invert": false, "a": [0.9, 0.9], "b": [0.4, 0.4], "centre": [0.5, 0.5], "rx": 0.25, "ry": 0.25, "angle": 0, "feather": 0.5, "strokes": []}]
+  }
+ ]
+}

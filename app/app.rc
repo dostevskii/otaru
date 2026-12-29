@@ -1,0 +1,9 @@
+// 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST
+1 24 "app.manifest"
+
+// The exe icon; Qt's Windows plugin uses the resource named IDI_ICON1 for its window classes too.
+IDI_ICON1 ICON "otaru.ico"
+
+#define OTARU_FILE "otaru.exe"
+#define OTARU_WHAT "OTARU"
+#include "version.rci"

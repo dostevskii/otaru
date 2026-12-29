@@ -1,0 +1,19 @@
+#version 450
+// End of filming.expose (research B.1, runtime/stages/filming.py:69-70): log10(max(scale * raw, 0) + 1e-10) per
+// element of pixel-interleaved RGB, written as plan 2's expose.comp did (B/W correction 1). dst may alias src.
+// scale: the scene gain 2^(AE + exposure_ev) folded in from the expose matrix (P5-R4); 1 for the print side.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Src { float src[]; };
+layout(std430, binding = 1) buffer Dst { float dst[]; };
+layout(push_constant) uniform P { uint width, height; float scale; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 raw = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 le = log2(max(p.scale * raw, 0.0) + 1e-10) * 0.30102999566398120;   // log10
+    dst[k] = le.x;
+    dst[k + 1u] = le.y;
+    dst[k + 2u] = le.z;
+}

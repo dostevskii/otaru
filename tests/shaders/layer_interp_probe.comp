@@ -1,0 +1,20 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Test-only probe of engine/shaders/layer_interp.glsl (not part of the engine). Thread i = 3 * point + channel c:
+// o[9 * point + 3 * l + c] = layer l of x[i] ([point, l, c], the order of the layer_interp unit's ref.npy).
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) writeonly buffer O { float o[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // layer_interp_table()
+layout(push_constant) uniform P { uint n; } p;
+#include "../../engine/shaders/layer_interp.glsl"
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= p.n) return;
+    uint c = i % 3u;
+    vec3 y = layer_interp(x[i], c);
+    uint k = (i / 3u) * 9u + c;
+    o[k] = y.x;
+    o[k + 3u] = y.y;
+    o[k + 6u] = y.z;
+}

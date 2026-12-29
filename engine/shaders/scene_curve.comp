@@ -1,0 +1,45 @@
+#version 450
+// From SpektraLab https://github.com/JamesQiu2005/SpektraLab 87de3b6, GPL-3.0-or-later; modified 2026-11-20 (NOTICE).
+// The Scene Curve (plan 11, P11-R3): engine/src/shaders/scene_latitude.metal's scene_curve_gain and spk_scene_curve
+// with c = 0, on the ACES input before expose. prophoto = M aces (M = 2^(ae + exposure_ev) . aces_to_prophoto . W),
+// then each value's stops about mid-grey 0.184 read through a row over +-8 stops and the value scaled by
+// 2^(f(E) - E): the luma row as one gain on Y = y_row . max(c, 0), then the rgb row on each channel, then each
+// channel's own row. A value not > 0 or not finite passes (gain 1); the end's gain is held past the ends, clamped to
+// 2^+-30. engine/curves.cpp apply_scene_curve is the CPU reference (double); the table is read as a + (b - a) f.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };    // ACES2065-1
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };  // ProPhoto after the curve
+layout(std430, binding = 2) readonly buffer Tab { float t[]; };     // five rows of n: rgb, luma, red, green, blue
+layout(push_constant) uniform P {
+    vec4 m[3];    // rows of M, w unused
+    vec4 y_row;   // ProPhoto's RGB -> Y row, w unused
+    uint width, height, n;
+} p;
+
+const float S = 8.0, N_REF = 0.184;   // kSceneStops, kSceneMidGrey
+
+float gain(float v, uint row) {
+    if (!(v > 0.0) || isinf(v)) return 1.0;
+    float u = clamp((log2(v / N_REF) + S) / (2.0 * S), 0.0, 1.0);
+    float x = u * float(p.n - 1u);
+    uint i = min(uint(x), p.n - 2u);
+    float f = x - float(i);
+    uint b = row * p.n + i;
+    float y = t[b] + (t[b + 1u] - t[b]) * f;
+    // At the clamp, u is the end's: the gain there is held beyond it.
+    return clamp(exp2(2.0 * S * (y - u)), exp2(-30.0), exp2(30.0));
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 a = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 c = vec3(dot(p.m[0].xyz, a), dot(p.m[1].xyz, a), dot(p.m[2].xyz, a));
+    c *= gain(dot(p.y_row.xyz, max(c, 0.0)), 1u);
+    c = vec3(c.r * gain(c.r, 0u), c.g * gain(c.g, 0u), c.b * gain(c.b, 0u));
+    c = vec3(c.r * gain(c.r, 2u), c.g * gain(c.g, 3u), c.b * gain(c.b, 4u));
+    dst[k] = c.r;
+    dst[k + 1u] = c.g;
+    dst[k + 2u] = c.b;
+}

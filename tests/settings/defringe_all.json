@@ -1,0 +1,31 @@
+{
+ "film": "kodak_portra_400",
+ "scene": {
+  "shadows_tint": 20,
+  "red_hue": 30,
+  "red_saturation": 0,
+  "green_hue": 0,
+  "green_saturation": 0,
+  "blue_hue": 0,
+  "blue_saturation": 0,
+  "dehaze": 40,
+  "nr_luminance": 40,
+  "nr_luminance_detail": 50,
+  "nr_luminance_contrast": 0,
+  "nr_color": 25,
+  "nr_color_detail": 50,
+  "nr_color_smoothness": 50
+ },
+ "sharpen": {
+  "amount": 60,
+  "radius": 1.0,
+  "detail": 25,
+  "masking": 30
+ },
+ "lens": {
+  "profile": true, "ca": true, "distortion": 100, "vignetting": 100,
+  "manual_distortion": 0, "manual_vignetting": 0, "manual_midpoint": 50,
+  "defringe_purple": 8, "defringe_purple_lo": 30, "defringe_purple_hi": 70,
+  "defringe_green": 0, "defringe_green_lo": 40, "defringe_green_hi": 60
+ }
+}

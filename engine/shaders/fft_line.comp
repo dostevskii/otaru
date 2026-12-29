@@ -1,0 +1,195 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+// All the Stockham stages of the 1D complex FFTs of contiguous rows of length n in one dispatch (engine/fft.hpp, the
+// transposed path): a workgroup takes per_group = floor(6144 / n) whole rows (the last group fewer) into the shared array
+// (one contiguous copy) and runs every stage there; the last stage writes dst (scaled), so a pass reads and writes the
+// grid once. The stages are fft_stockham.comp's: radix 5, then 3, then 2 (c5, c3, c2 of them), the same table (tw[0..2] the
+// DFT roots, then per stage exp(-2 pi i k q / (ns r)) at tw_offset + k (r - 1) + q - 1, conjugated for the inverse) and
+// the same r-point DFTs; butterfly j of a row (k = j mod ns, m = n / r) reads v_q at j + q m and writes y_p at
+// (j - k) r + k + p ns. Each invocation keeps its butterflies' outputs in registers until the whole group has read (one
+// barrier), then writes (another). Invocation t takes butterflies t, t + 512, ...: its first (row, j, k) comes from a
+// float-reciprocal division corrected to the exact quotient, the next ones by stepping (step()). src is read only into
+// the shared array before the first stage (all of an invocation's loads in flight at once), so src and dst may be the
+// same buffer. 512 invocations: two groups (48 KiB each) per SM on the RTX 3080 Ti; 256 measured slower.
+layout(local_size_x = 512) in;
+layout(std430, binding = 0) readonly buffer Src { vec2 src[]; };
+layout(std430, binding = 1) writeonly buffer Dst { vec2 dst[]; };
+layout(std430, binding = 2) readonly buffer Tw { vec2 tw[]; };
+layout(push_constant) uniform P {
+    uint n;            // row length, 1 < n <= kCap
+    uint lines;        // number of rows
+    uint per_group;    // rows per workgroup, floor(kCap / n)
+    uint c5, c3, c2;   // stages of radix 5, 3 and 2, in that order
+    float scale;       // on the last stage: 1, or 1 / (nx ny) on the last inverse pass
+} p;
+
+const uint kT = 512u;     // local_size_x
+const uint kCap = 6144u;  // complex64 of the shared array (48 KiB); engine/fft.hpp kLineMax
+const uint kB2 = 6u;      // ceil(kCap / 2 / kT): radix-2 butterflies per invocation and stage
+const uint kB3 = 4u;      // ceil(kCap / 3 / kT)
+const uint kB5 = 3u;      // ceil(kCap / 5 / kT)
+
+shared vec2 s[kCap];
+
+uint base;    // the group's first element in src and dst
+uint count;   // the group's elements: its rows x n
+
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 mul_i(vec2 z) { return vec2(-z.y, z.x); }
+// a = q d + rem, 0 <= rem < d, for a < 2^24 and inv = 1 / d in float
+uint divmod(uint a, uint d, float inv, out uint rem) {
+    int q = int(float(a) * inv), r = int(a) - q * int(d);
+    if (r < 0) {
+        --q;
+        r += int(d);
+    } else if (r >= int(d)) {
+        ++q;
+        r -= int(d);
+    }
+    rem = uint(r);
+    return uint(q);
+}
+// (row, j, k) of butterfly t to that of t + kT: j by tm = kT mod m and row by tq = kT / m (one carry), k = j mod ns by
+// tk = tm mod ns (m is a multiple of ns, so the carry leaves k as it is)
+void step(inout uint row, inout uint j, inout uint k, uint m, uint ns, uint tq, uint tm, uint tk) {
+    row += tq;
+    j += tm;
+    k += tk;
+    if (k >= ns) k -= ns;
+    if (j >= m) {
+        j -= m;
+        ++row;
+    }
+}
+void store(uint i, vec2 v, bool last) {
+    if (last) dst[base + i] = v * p.scale;
+    else s[i] = v;
+}
+
+void main() {
+    uint row0 = gl_WorkGroupID.x * p.per_group;
+    base = row0 * p.n;
+    count = min(p.per_group, p.lines - row0) * p.n;
+    uint tid = gl_LocalInvocationID.x;
+    uint stages = p.c5 + p.c3 + p.c2;
+    {   // all of an invocation's loads in flight at once, then into the shared array
+        vec2 v[kCap / kT];
+        [[unroll]] for (uint b = 0u; b < kCap / kT; ++b)
+            if (tid + b * kT < count) v[b] = src[base + tid + b * kT];
+        [[unroll]] for (uint b = 0u; b < kCap / kT; ++b)
+            if (tid + b * kT < count) s[tid + b * kT] = v[b];
+    }
+    barrier();
+    uint ns = 1u, off = 3u;
+    for (uint st = 0u; st < stages; ++st) {
+        uint r = st < p.c5 ? 5u : st < p.c5 + p.c3 ? 3u : 2u;
+        bool last = st + 1u == stages;
+        uint m = p.n / r, total = count / r;   // butterflies per row and in the group
+        uint j0, k0, q0 = divmod(tid, m, 1.0 / float(m), j0);   // invocation tid's first butterfly
+        divmod(j0, ns, 1.0 / float(ns), k0);
+        uint tq = kT / m, tm = kT - tq * m, tk = tm % ns;
+        if (r == 2u) {
+            vec2 y0[kB2], y1[kB2];
+            uint row = q0, j = j0, k = k0, out0[kB2];
+            [[unroll]] for (uint b = 0u; b < kB2; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint in0 = row * p.n + j;
+                    out0[b] = row * p.n + (j - k) * 2u + k;
+                    vec2 v0 = s[in0];
+                    vec2 v1 = cmul(s[in0 + m], tw[off + k]);
+                    y0[b] = v0 + v1;
+                    y1[b] = v0 - v1;
+                }
+                step(row, j, k, m, ns, tq, tm, tk);
+            }
+            if (!last) barrier();   // every read of s is done before s is overwritten
+            [[unroll]] for (uint b = 0u; b < kB2; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint o = out0[b];
+                    store(o, y0[b], last);
+                    store(o + ns, y1[b], last);
+                }
+            }
+        } else if (r == 3u) {
+            // y1,2 = v0 + Re(w3) (v1 + v2) +- i Im(w3) (v1 - v2)
+            vec2 y0[kB3], y1[kB3], y2[kB3];
+            vec2 w3 = tw[2];
+            uint row = q0, j = j0, k = k0, out0[kB3];
+            [[unroll]] for (uint b = 0u; b < kB3; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint in0 = row * p.n + j;
+                    out0[b] = row * p.n + (j - k) * 3u + k;
+                    uint w = off + 2u * k;
+                    vec2 v0 = s[in0];
+                    vec2 v1 = cmul(s[in0 + m], tw[w]);
+                    vec2 v2 = cmul(s[in0 + 2u * m], tw[w + 1u]);
+                    vec2 sm = v1 + v2;
+                    vec2 a = v0 + w3.x * sm;
+                    vec2 c = mul_i(w3.y * (v1 - v2));
+                    y0[b] = v0 + sm;
+                    y1[b] = a + c;
+                    y2[b] = a - c;
+                }
+                step(row, j, k, m, ns, tq, tm, tk);
+            }
+            if (!last) barrier();
+            [[unroll]] for (uint b = 0u; b < kB3; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint o = out0[b];
+                    store(o, y0[b], last);
+                    store(o + ns, y1[b], last);
+                    store(o + 2u * ns, y2[b], last);
+                }
+            }
+        } else {
+            // y1,4 = v0 + Re(w1) s1 + Re(w2) s2 +- i (Im(w1) d1 + Im(w2) d2)
+            // y2,3 = v0 + Re(w2) s1 + Re(w1) s2 +- i (Im(w2) d1 - Im(w1) d2), s1,2 = v1 + v4, v2 + v3, d1,2 = v1 - v4, v2 - v3
+            vec2 y0[kB5], y1[kB5], y2[kB5], y3[kB5], y4[kB5];
+            vec2 w1 = tw[0], w2 = tw[1];
+            uint row = q0, j = j0, k = k0, out0[kB5];
+            [[unroll]] for (uint b = 0u; b < kB5; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint in0 = row * p.n + j;
+                    out0[b] = row * p.n + (j - k) * 5u + k;
+                    uint w = off + 4u * k;
+                    vec2 v0 = s[in0];
+                    vec2 v1 = cmul(s[in0 + m], tw[w]);
+                    vec2 v2 = cmul(s[in0 + 2u * m], tw[w + 1u]);
+                    vec2 v3 = cmul(s[in0 + 3u * m], tw[w + 2u]);
+                    vec2 v4 = cmul(s[in0 + 4u * m], tw[w + 3u]);
+                    vec2 s1 = v1 + v4, d1 = v1 - v4, s2 = v2 + v3, d2 = v2 - v3;
+                    vec2 a1 = v0 + w1.x * s1 + w2.x * s2;
+                    vec2 b1 = mul_i(w1.y * d1 + w2.y * d2);
+                    vec2 a2 = v0 + w2.x * s1 + w1.x * s2;
+                    vec2 b2 = mul_i(w2.y * d1 - w1.y * d2);
+                    y0[b] = v0 + s1 + s2;
+                    y1[b] = a1 + b1;
+                    y2[b] = a2 + b2;
+                    y3[b] = a2 - b2;
+                    y4[b] = a1 - b1;
+                }
+                step(row, j, k, m, ns, tq, tm, tk);
+            }
+            if (!last) barrier();
+            [[unroll]] for (uint b = 0u; b < kB5; ++b) {
+                uint t = tid + b * kT;
+                if (t < total) {
+                    uint o = out0[b];
+                    store(o, y0[b], last);
+                    store(o + ns, y1[b], last);
+                    store(o + 2u * ns, y2[b], last);
+                    store(o + 3u * ns, y3[b], last);
+                    store(o + 4u * ns, y4[b], last);
+                }
+            }
+        }
+        if (!last) barrier();   // the stage's writes to s are visible to the next stage's reads
+        off += ns * (r - 1u);
+        ns *= r;
+    }
+}

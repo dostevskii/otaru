@@ -1,0 +1,184 @@
+{
+    "agfa_print_cp30": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                55.2675,
+                65.7009
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                49.1379,
+                42.5986
+            ]
+        }
+    },
+    "fujifilm_crystal_archive_typeii": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                59.0188,
+                64.5641
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                47.9526,
+                41.8827
+            ]
+        }
+    },
+    "fujifilm_eterna_cp_3513di": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                50.4933,
+                55.9352
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                44.8041,
+                39.8121
+            ]
+        }
+    },
+    "fujifilm_eterna_cp_3514di": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                50.9134,
+                56.501
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                44.9542,
+                41.3787
+            ]
+        }
+    },
+    "fujifilm_eterna_cp_3521xd": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                50.6662,
+                56.1339
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                44.7085,
+                40.7392
+            ]
+        }
+    },
+    "fujifilm_eterna_cp_3523xd": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                50.9281,
+                56.1091
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                44.9144,
+                40.9583
+            ]
+        }
+    },
+    "kodak_2383": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                51.5003,
+                58.1458
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                48.0139,
+                45.7575
+            ]
+        }
+    },
+    "kodak_2393": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                52.0527,
+                58.2601
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                48.1179,
+                44.7885
+            ]
+        }
+    },
+    "kodak_ektacolor_edge": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                44.9012,
+                44.4946
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                36.8097,
+                26.9781
+            ]
+        }
+    },
+    "kodak_endura_premier": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                48.7599,
+                48.5276
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                43.5116,
+                33.5789
+            ]
+        }
+    },
+    "kodak_portra_endura": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                42.5061,
+                42.7431
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                34.4715,
+                23.7385
+            ]
+        }
+    },
+    "kodak_supra_endura": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                42.9024,
+                42.3509
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                34.8838,
+                23.3895
+            ]
+        }
+    },
+    "kodak_ultra_endura": {
+        "TH-KG3": {
+            "fujifilm_superia_100": [
+                0.0,
+                48.6172,
+                48.5986
+            ],
+            "kodak_vision2_500t": [
+                0.0,
+                43.2246,
+                33.5493
+            ]
+        }
+    }
+}

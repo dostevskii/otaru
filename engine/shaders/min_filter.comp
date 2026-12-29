@@ -1,0 +1,23 @@
+#version 450
+// Dehaze's dark channel window (plan 18, P18-R6): channel 0 of pixel-interleaved RGB, dst = the minimum of src over [i - r, i + r]
+// along rows (vertical 0) or columns (vertical 1), the window clamped to the picture (an index past an edge reads the edge, which
+// is inside the clamped window anyway). Rows, then columns give the (2r+1)^2 window's minimum. Channels 1 and 2 of dst are not
+// written. engine/pipeline.cpp dehaze() records the two passes.
+// ponytail: each pixel reads its whole window again (cost ~ 2r + 1 a pass); van Herk / Gil-Werman (about 3 compares a pixel) if it
+// shows in a drag. A drag with KT's key unchanged (the Dehaze amount, the exposure, the film) does not run it (P18-R13).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(push_constant) uniform P { uint width, height, vertical; int radius; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    bool v = p.vertical != 0u;
+    int i = int(v ? g.y : g.x), n = int(v ? p.height : p.width);
+    uint first = (v ? g.x : g.y * p.width) * 3u, stride = v ? p.width * 3u : 3u;
+    int lo = max(i - p.radius, 0), hi = min(i + p.radius, n - 1);
+    float m = src[first + uint(lo) * stride];
+    for (int j = lo + 1; j <= hi; ++j) m = min(m, src[first + uint(j) * stride]);
+    dst[(g.y * p.width + g.x) * 3u] = m;
+}

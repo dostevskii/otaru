@@ -1,0 +1,32 @@
+#version 450
+// scanning.scan, first half (research A.3 S1a-S1d): cmy (print, or film when scan_film) -> XYZ of the scanned medium.
+//   for l in [lo, hi]: D = sum_k cmy_k cd[l,k] + base[l]; xyz += 10^-D * w[l,:]     (w = V.cmf/N)
+//   xyz = max(xyz, 0) + 1e-10   (Python's 10**log10(...) round trip, not repeated here). The black/white correction is 1.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // cd {81,3}, base {81}, weights {81,3}
+layout(push_constant) uniform P {
+    uint width, height, lo, hi;
+} p;
+
+const float LOG2_10 = 3.32192809488736235;
+const uint CD = 0u, BASE = 243u, W = 243u + 81u;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 cmy = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 xyz = vec3(0.0);
+    for (uint l = p.lo; l <= p.hi; ++l) {
+        vec3 cd = vec3(tab[CD + l * 3u], tab[CD + l * 3u + 1u], tab[CD + l * 3u + 2u]);
+        float dens = dot(cmy, cd) + tab[BASE + l];
+        vec3 w = vec3(tab[W + l * 3u], tab[W + l * 3u + 1u], tab[W + l * 3u + 2u]);
+        xyz += exp2(-dens * LOG2_10) * w;
+    }
+    xyz = max(xyz, 0.0) + 1e-10;
+    dst[k] = xyz.x;
+    dst[k + 1u] = xyz.y;
+    dst[k + 2u] = xyz.z;
+}

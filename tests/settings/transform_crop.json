@@ -1,0 +1,5 @@
+{
+ "film": "kodak_portra_400",
+ "geometry": {"turn": 0, "mirror": false, "angle": 5, "cx": 0.5, "cy": 0.5, "w": 0.8, "h": 0.8},
+ "transform": {"upright": "off", "guides": [], "vertical": -20, "horizontal": 0, "rotate": 0, "aspect": 0, "scale": 100, "x_offset": 0, "y_offset": 0, "constrain": true}
+}

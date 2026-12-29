@@ -1,0 +1,4 @@
+{"film": "kodak_portra_400", "print": "kodak_portra_endura",
+ "marks": {"border": {"style": "black", "width": 0.05},
+           "stamp": {"active": true, "format": "yy_mm_dd", "corner": "br", "size": 1.0, "ev": 3.5},
+           "leak": {"active": true, "edge": "left", "amount": 1.0, "size": 1.0, "seed": 12345}}}

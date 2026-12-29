@@ -1,0 +1,14 @@
+#version 450
+// o = a[c] * x + b[c] * y per element of pixel-interleaved RGB. o may alias x or y, so no readonly/writeonly.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer X { float x[]; };
+layout(std430, binding = 1) buffer Y { float y[]; };
+layout(std430, binding = 2) buffer O { float o[]; };
+layout(push_constant) uniform P { float a[3]; float b[3]; uint width, height; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    for (uint c = 0u; c < 3u; ++c) o[k + c] = p.a[c] * x[k + c] + p.b[c] * y[k + c];
+}

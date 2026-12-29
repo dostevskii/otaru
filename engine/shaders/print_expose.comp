@@ -1,0 +1,39 @@
+#version 450
+// printing.expose up to the enlarger mist (research A.3 X2-X6, B.7): cmy_film -> linear raw_print.
+//   for l in [film_lo, film_hi]: D = sum_k cmy_k cd[l,k] + base[l]; raw_c += 10^-D * w[l,c]
+//   raw = raw * f_mid + preflash; x = log10(max(raw,0) + 1e-10); out = 10^x * print_exposure
+// to_log.comp then makes log_e_print = log10(max(out, 0) + 1e-10): the +1e-10 enters twice on purpose (Python does
+// the same).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // cd {81,3}, base {81}, print_weights {81,3}
+layout(push_constant) uniform P {
+    vec4 preflash;   // xyz
+    float f_mid, print_exposure;
+    uint width, height, film_lo, film_hi;
+} p;
+
+const float LOG2_10 = 3.32192809488736235;
+const float LOG10_2 = 0.30102999566398120;
+const uint CD = 0u, BASE = 243u, W = 243u + 81u;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 cmy = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 raw = vec3(0.0);
+    for (uint l = p.film_lo; l <= p.film_hi; ++l) {
+        vec3 cd = vec3(tab[CD + l * 3u], tab[CD + l * 3u + 1u], tab[CD + l * 3u + 2u]);
+        float dens = dot(cmy, cd) + tab[BASE + l];
+        vec3 w = vec3(tab[W + l * 3u], tab[W + l * 3u + 1u], tab[W + l * 3u + 2u]);
+        raw += exp2(-dens * LOG2_10) * w;
+    }
+    raw = raw * p.f_mid + p.preflash.xyz;
+    vec3 x = log2(max(raw, 0.0) + 1e-10) * LOG10_2;
+    vec3 o = exp2(x * LOG2_10) * p.print_exposure;
+    dst[k] = o.x;
+    dst[k + 1u] = o.y;
+    dst[k + 2u] = o.z;
+}

@@ -1,0 +1,5 @@
+add_library(otaru_raw STATIC raw_decode.cpp image_meta.cpp image_decode.cpp lens_read.cpp)
+target_include_directories(otaru_raw PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(otaru_raw PRIVATE libraw)
+target_link_libraries(otaru_raw PUBLIC ole32 windowscodecs uuid otaru_engine)   # otaru_engine: engine/lens (plan 20)
+otaru_warnings(otaru_raw)

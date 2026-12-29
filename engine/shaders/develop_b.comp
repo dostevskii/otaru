@@ -1,0 +1,27 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// filming.develop part 2 (research A.3 D3, B.6): out = interp(log_e_film - c, axis, dc0) with c = dir_corr_blur, or on a
+// positive (receiver != 0) c = S(dir_corr_blur) = corr (K_r + c_ref) / (K_r + corr) (couplers.py:83-98, 225-227@28bf883)
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };      // log_e_film
+layout(std430, binding = 1) readonly buffer Corr { float corr[]; };   // dir_corr_blur
+layout(std430, binding = 2) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 3) readonly buffer Tab { float tab[]; };   // axis {256}, dcn {256,3}, dc0 {256,3}
+layout(push_constant) uniform P {
+    vec4 kr, cref;   // receiver Langmuir K_r and c_ref
+    uint width, height, receiver;
+} p;
+#include "interp.glsl"
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    const uint AX = 0u, DC0 = 256u + 768u;
+    vec3 c = vec3(corr[k], corr[k + 1u], corr[k + 2u]);
+    if (p.receiver != 0u) c = c * (p.kr.xyz + p.cref.xyz) / (p.kr.xyz + c);
+    vec3 x = vec3(src[k], src[k + 1u], src[k + 2u]) - c;
+    dst[k] = interp_curve(x.x, AX, DC0, 0u);
+    dst[k + 1u] = interp_curve(x.y, AX, DC0, 1u);
+    dst[k + 2u] = interp_curve(x.z, AX, DC0, 2u);
+}

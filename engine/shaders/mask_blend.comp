@@ -1,0 +1,25 @@
+#version 450
+// A mask's blend (plan 24 task 5, P24-R5) in place on rgb_out: k = amount * m (amount = the mask's amount / 100), out <- out + (tmp
+// - out) k, tmp being out with the mask's adjustments. k <= 0 leaves out as it is and k >= 1 writes tmp, bit for bit.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Out { float v[]; };
+layout(std430, binding = 1) readonly buffer Tmp { float t[]; };
+layout(std430, binding = 2) readonly buffer M { float m[]; };
+layout(push_constant) uniform P {
+    uint width, height;
+    float amount;
+} p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint i = g.y * p.width + g.x;
+    float k = p.amount * m[i];
+    if (!(k > 0.0)) return;
+    uint b = i * 3u;
+    vec3 o = vec3(v[b], v[b + 1u], v[b + 2u]), e = vec3(t[b], t[b + 1u], t[b + 2u]);
+    vec3 r = k >= 1.0 ? e : o + (e - o) * k;
+    v[b] = r.x;
+    v[b + 1u] = r.y;
+    v[b + 2u] = r.z;
+}

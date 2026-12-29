@@ -1,0 +1,4852 @@
+{
+ "masks": [
+  {
+   "id": 1,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 1,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkpHNoeKRwaJCkcWikpHJsuKRzbMykcGzkpHFw+KRycQykc3EgpHB1OKRxdUykcnVgpHN5dKRweYykcXmgpHJ5tKRzfcikcH3gpHF99KRyggikc4IcpHCCNKRxhkikcoZcpHOGcKRwioikcYqcpHKKsKRzisSkcI7cpHGO8KRyjwSkc5MYpHCTMKRxk0SkcpdYpHOXbKRwl4SkcZuYpHA=="
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 3,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhn2KNoe9igaJPYoWin2KJsu9ijbM/YoGzn2KFw+9iicQ/Yo3Ej2KB1O9ihdU/YonVj2KN5d9igeY/YoXmj2KJ5t9ijfcvYoH3j2KF999iiggvYo4If2KCCN9ihhkvYooZf2KOGc9igiovYoYqf2KKKs9ijisfYoI7f2KGO89iijwfYo5Mb2KCTM9ihk0fYopdb2KOXb9igl4fYoZub2KA=="
+      }
+     ]
+    },
+    {
+     "id": 4,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 5,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnCNdoewjUaJMI1WinCNZsuwjXbM8I1GznCNVw+wjWcQ8I13EjCNR1OwjVdU8I1nVjCNd5dwjUeY8I1XmjCNZ5twjXfcsI1H3jCNV99wjWggsI14IfCNSCNwjVhksI1oZfCNeGcwjUiosI1YqfCNaKswjXiscI1I7fCNWO8wjWjwcI15MbCNSTMwjVk0cI1pdbCNeXbwjUl4cI1ZubCNQ=="
+      }
+     ]
+    },
+    {
+     "id": 6,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 7,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmPQtoej0IaJI9CWimPQpsuj0LbM49CGzmPQlw+j0KcQ49C3EiPQh1Oj0JdU49CnViPQt5dj0IeY49CXmiPQp5tj0Lfco9CH3iPQl99j0Kggo9C4IePQiCNj0Jhko9CoZePQuGcj0Iioo9CYqePQqKsj0LisY9CI7ePQmO8j0KjwY9C5MaPQiTMj0Jk0Y9CpdaPQuXbj0Il4Y9CZuaPQg=="
+      }
+     ]
+    },
+    {
+     "id": 8,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 9,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlcT9oeXE8aJFxPWilcT5suXE/bM1xPGzlcT1w+XE+cQ1xP3EhcTx1OXE9dU1xPnVhcT95dXE8eY1xPXmhcT55tXE/fclxPH3hcT199XE+gglxP4IdcTyCNXE9hklxPoZdcT+GcXE8iolxPYqdcT6KsXE/isVxPI7dcT2O8XE+jwVxP5MZcTyTMXE9k0VxPpdZcT+XbXE8l4VxPZuZcTw=="
+      }
+     ]
+    },
+    {
+     "id": 10,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 11,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkpXNoeKVwaJClcWikpXJsuKVzbMylcGzkpXFw+KVycQylc3EgpXB1OKVxdUylcnVgpXN5dKVweYylcXmgpXJ5tKVzfcilcH3gpXF99KVyggilc4IcpXCCNKVxhkilcoZcpXOGcKVwioilcYqcpXKKsKVzisSlcI7cpXGO8KVyjwSlc5MYpXCTMKVxk0SlcpdYpXOXbKVwl4SlcZuYpXA=="
+      }
+     ]
+    },
+    {
+     "id": 12,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 13,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhn1aNoe9WgaJPVoWin1aJsu9WjbM/VoGzn1aFw+9WicQ/Vo3Ej1aB1O9WhdU/VonVj1aN5d9WgeY/VoXmj1aJ5t9WjfcvVoH3j1aF999WiggvVo4If1aCCN9WhhkvVooZf1aOGc9WgiovVoYqf1aKKs9WjisfVoI7f1aGO89WijwfVo5Mb1aCTM9Whk0fVopdb1aOXb9Wgl4fVoZub1aA=="
+      }
+     ]
+    },
+    {
+     "id": 14,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 15,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnCddoewnUaJMJ1WinCdZsuwnXbM8J1GznCdVw+wnWcQ8J13EjCdR1OwnVdU8J1nVjCdd5dwnUeY8J1XmjCdZ5twnXfcsJ1H3jCdV99wnWggsJ14IfCdSCNwnVhksJ1oZfCdeGcwnUiosJ1YqfCdaKswnXiscJ1I7fCdWO8wnWjwcJ15MbCdSTMwnVk0cJ1pdbCdeXbwnUl4cJ1ZubCdQ=="
+      }
+     ]
+    },
+    {
+     "id": 16,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 17,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhm4HtoeuB4aJLgeWim4HpsuuB7bM7geGzm4Hlw+uB6cQ7ge3Ei4Hh1OuB5dU7genVi4Ht5duB4eY7geXmi4Hp5tuB7fcrgeH3i4Hl99uB6ggrge4Ie4HiCNuB5hkrgeoZe4HuGcuB4iorgeYqe4HqKsuB7isbgeI7e4HmO8uB6jwbge5Ma4HiTMuB5k0bgepda4HuXbuB4l4bgeZua4Hg=="
+      }
+     ]
+    },
+    {
+     "id": 18,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 19,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmFK9oehSsaJIUrWimFK5suhSvbM4UrGzmFK1w+hSucQ4Ur3EiFKx1OhStdU4UrnViFK95dhSseY4UrXmiFK55thSvfcoUrH3iFK199hSuggoUr4IeFKyCNhSthkoUroZeFK+GchSsiooUrYqeFK6KshSvisYUrI7eFK2O8hSujwYUr5MaFKyTMhStk0YUrpdaFK+XbhSsl4YUrZuaFKw=="
+      }
+     ]
+    },
+    {
+     "id": 20,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 21,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlSONoeUjgaJFI4WilSOJsuUjjbM1I4GzlSOFw+UjicQ1I43EhSOB1OUjhdU1I4nVhSON5dUjgeY1I4XmhSOJ5tUjjfclI4H3hSOF99UjigglI44IdSOCCNUjhhklI4oZdSOOGcUjgiolI4YqdSOKKsUjjisVI4I7dSOGO8UjijwVI45MZSOCTMUjhk0VI4pdZSOOXbUjgl4VI4ZuZSOA=="
+      }
+     ]
+    },
+    {
+     "id": 22,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 23,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkeRdoeHkUaJB5FWikeRZsuHkXbMx5FGzkeRVw+HkWcQx5F3EgeRR1OHkVdUx5FnVgeRd5dHkUeYx5FXmgeRZ5tHkXfch5FH3geRV99HkWggh5F4IceRSCNHkVhkh5FoZceReGcHkUioh5FYqceRaKsHkXisR5FI7ceRWO8HkWjwR5F5MYeRSTMHkVk0R5FpdYeReXbHkUl4R5FZuYeRQ=="
+      }
+     ]
+    },
+    {
+     "id": 24,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 25,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnrUdoe61EaJOtRWinrUZsu61HbM+tRGznrUVw+61GcQ+tR3EjrUR1O61FdU+tRnVjrUd5d61EeY+tRXmjrUZ5t61HfcutRH3jrUV9961GggutR4IfrUSCN61FhkutRoZfrUeGc61EioutRYqfrUaKs61HisetRI7frUWO861GjwetR5MbrUSTM61Fk0etRpdbrUeXb61El4etRZubrUQ=="
+      }
+     ]
+    },
+    {
+     "id": 26,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 27,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhm4XtoeuF4aJLheWim4XpsuuF7bM7heGzm4Xlw+uF6cQ7he3Ei4Xh1OuF5dU7henVi4Xt5duF4eY7heXmi4Xp5tuF7fcrheH3i4Xl99uF6ggrhe4Ie4XiCNuF5hkrheoZe4XuGcuF4iorheYqe4XqKsuF7isbheI7e4XmO8uF6jwbhe5Ma4XiTMuF5k0bhepda4XuXbuF4l4bheZua4Xg=="
+      }
+     ]
+    },
+    {
+     "id": 28,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 29,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmFa9oehWsaJIVrWimFa5suhWvbM4VrGzmFa1w+hWucQ4Vr3EiFax1OhWtdU4VrnViFa95dhWseY4VrXmiFa55thWvfcoVrH3iFa199hWuggoVr4IeFayCNhWthkoVroZeFa+GchWsiooVrYqeFa6KshWvisYVrI7eFa2O8hWujwYVr5MaFayTMhWtk0YVrpdaFa+XbhWsl4YVrZuaFaw=="
+      }
+     ]
+    },
+    {
+     "id": 30,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 31,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlReNoeUXgaJFF4WilReJsuUXjbM1F4GzlReFw+UXicQ1F43EhReB1OUXhdU1F4nVhReN5dUXgeY1F4XmhReJ5tUXjfclF4H3hReF99UXigglF44IdReCCNUXhhklF4oZdReOGcUXgiolF4YqdReKKsUXjisVF4I7dReGO8UXijwVF45MZReCTMUXhk0VF4pdZReOXbUXgl4VF4ZuZReA=="
+      }
+     ]
+    },
+    {
+     "id": 32,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 33,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlIIdoeSCEaJEghWilIIZsuSCHbM0ghGzlIIVw+SCGcQ0gh3EhIIR1OSCFdU0ghnVhIId5dSCEeY0ghXmhIIZ5tSCHfckghH3hIIV99SCGggkgh4IdIISCNSCFhkkghoZdIIeGcSCEiokghYqdIIaKsSCHisUghI7dIIWO8SCGjwUgh5MZIISTMSCFk0UghpdZIIeXbSCEl4UghZuZIIQ=="
+      }
+     ]
+    },
+    {
+     "id": 34,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 35,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkULtoeFC4aJBQuWikULpsuFC7bMxQuGzkULlw+FC6cQxQu3EgULh1OFC5dUxQunVgULt5dFC4eYxQuXmgULp5tFC7fchQuH3gULl99FC6gghQu4IcULiCNFC5hkhQuoZcULuGcFC4iohQuYqcULqKsFC7isRQuI7cULmO8FC6jwRQu5MYULiTMFC5k0RQupdYULuXbFC4l4RQuZuYULg=="
+      }
+     ]
+    },
+    {
+     "id": 36,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 37,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnhOtoe4ToaJOE6WinhOpsu4TrbM+E6GznhOlw+4TqcQ+E63EjhOh1O4TpdU+E6nVjhOt5d4ToeY+E6XmjhOp5t4TrfcuE6H3jhOl994TqgguE64IfhOiCN4TphkuE6oZfhOuGc4ToiouE6YqfhOqKs4TriseE6I7fhOmO84TqjweE65MbhOiTM4Tpk0eE6pdbhOuXb4Tol4eE6ZubhOg=="
+      }
+     ]
+    },
+    {
+     "id": 38,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 39,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmuR9oerkcaJK5HWimuR5surkfbM65HGzmuR1w+rkecQ65H3EiuRx1OrkddU65HnViuR95drkceY65HXmiuR55trkffcq5HH3iuR199rkeggq5H4IeuRyCNrkdhkq5HoZeuR+Gcrkcioq5HYqeuR6Ksrkfisa5HI7euR2O8rkejwa5H5MauRyTMrkdk0a5HpdauR+Xbrkcl4a5HZuauRw=="
+      }
+     ]
+    },
+    {
+     "id": 40,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 41,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhl7VNoee1QaJHtUWil7VJsue1TbM3tUGzl7VFw+e1ScQ3tU3Eh7VB1Oe1RdU3tUnVh7VN5de1QeY3tUXmh7VJ5te1TfcntUH3h7VF99e1SggntU4Id7VCCNe1RhkntUoZd7VOGce1QiontUYqd7VKKse1TisXtUI7d7VGO8e1SjwXtU5MZ7VCTMe1Rk0XtUpdZ7VOXbe1Ql4XtUZuZ7VA=="
+      }
+     ]
+    },
+    {
+     "id": 42,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 43,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlHYdoeR2EaJEdhWilHYZsuR2HbM0dhGzlHYVw+R2GcQ0dh3EhHYR1OR2FdU0dhnVhHYd5dR2EeY0dhXmhHYZ5tR2HfckdhH3hHYV99R2Gggkdh4IdHYSCNR2FhkkdhoZdHYeGcR2EiokdhYqdHYaKsR2HisUdhI7dHYWO8R2GjwUdh5MZHYSTMR2Fk0UdhpdZHYeXbR2El4UdhZuZHYQ=="
+      }
+     ]
+    },
+    {
+     "id": 44,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 45,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkUbtoeFG4aJBRuWikUbpsuFG7bMxRuGzkUblw+FG6cQxRu3EgUbh1OFG5dUxRunVgUbt5dFG4eYxRuXmgUbp5tFG7fchRuH3gUbl99FG6gghRu4IcUbiCNFG5hkhRuoZcUbuGcFG4iohRuYqcUbqKsFG7isRRuI7cUbmO8FG6jwRRu5MYUbiTMFG5k0RRupdYUbuXbFG4l4RRuZuYUbg=="
+      }
+     ]
+    },
+    {
+     "id": 46,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 47,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnhetoe4XoaJOF6Winhepsu4XrbM+F6Gznhelw+4XqcQ+F63Ejheh1O4XpdU+F6nVjhet5d4XoeY+F6Xmjhep5t4XrfcuF6H3jhel994XqgguF64IfheiCN4XphkuF6oZfheuGc4XoiouF6YqfheqKs4XriseF6I7fhemO84XqjweF65MbheiTM4Xpk0eF6pdbheuXb4Xol4eF6Zubheg=="
+      }
+     ]
+    },
+    {
+     "id": 48,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 49,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnXI9oe1yMaJNcjWinXI5su1yPbM9cjGznXI1w+1yOcQ9cj3EjXIx1O1yNdU9cjnVjXI95d1yMeY9cjXmjXI55t1yPfctcjH3jXI1991yOggtcj4IfXIyCN1yNhktcjoZfXI+Gc1yMiotcjYqfXI6Ks1yPisdcjI7fXI2O81yOjwdcj5MbXIyTM1yNk0dcjpdbXI+Xb1yMl4dcjZubXIw=="
+      }
+     ]
+    },
+    {
+     "id": 50,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 51,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmkMNoepDAaJKQwWimkMJsupDDbM6QwGzmkMFw+pDCcQ6Qw3EikMB1OpDBdU6QwnVikMN5dpDAeY6QwXmikMJ5tpDDfcqQwH3ikMF99pDCggqQw4IekMCCNpDBhkqQwoZekMOGcpDAioqQwYqekMKKspDDisaQwI7ekMGO8pDCjwaQw5MakMCTMpDBk0aQwpdakMOXbpDAl4aQwZuakMA=="
+      }
+     ]
+    },
+    {
+     "id": 52,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 53,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlwPdoecD0aJHA9WilwPZsucD3bM3A9GzlwPVw+cD2cQ3A93EhwPR1OcD1dU3A9nVhwPd5dcD0eY3A9XmhwPZ5tcD3fcnA9H3hwPV99cD2ggnA94IdwPSCNcD1hknA9oZdwPeGccD0ionA9YqdwPaKscD3isXA9I7dwPWO8cD2jwXA95MZwPSTMcD1k0XA9pdZwPeXbcD0l4XA9ZuZwPQ=="
+      }
+     ]
+    },
+    {
+     "id": 54,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 55,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhk9StoePUoaJD1KWik9SpsuPUrbMz1KGzk9Slw+PUqcQz1K3Eg9Sh1OPUpdUz1KnVg9St5dPUoeYz1KXmg9Sp5tPUrfcj1KH3g9Sl99PUqggj1K4Ic9SiCNPUphkj1KoZc9SuGcPUoioj1KYqc9SqKsPUrisT1KI7c9SmO8PUqjwT1K5MY9SiTMPUpk0T1KpdY9SuXbPUol4T1KZuY9Sg=="
+      }
+     ]
+    },
+    {
+     "id": 56,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 57,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkKV9oeClcaJApXWikKV5suClfbMwpXGzkKV1w+ClecQwpX3EgKVx1OClddUwpXnVgKV95dClceYwpXXmgKV55tClffcgpXH3gKV199ClegggpX4IcKVyCNCldhkgpXoZcKV+GcClciogpXYqcKV6KsClfisQpXI7cKV2O8ClejwQpX5MYKVyTMCldk0QpXpdYKV+XbClcl4QpXZuYKVw=="
+      }
+     ]
+    },
+    {
+     "id": 58,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 59,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnXY9oe12MaJNdjWinXY5su12PbM9djGznXY1w+12OcQ9dj3EjXYx1O12NdU9djnVjXY95d12MeY9djXmjXY55t12PfctdjH3jXY19912Oggtdj4IfXYyCN12NhktdjoZfXY+Gc12MiotdjYqfXY6Ks12PisddjI7fXY2O812Ojwddj5MbXYyTM12Nk0ddjpdbXY+Xb12Ml4ddjZubXYw=="
+      }
+     ]
+    },
+    {
+     "id": 60,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 61,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmjcNoeo3AaJKNwWimjcJsuo3DbM6NwGzmjcFw+o3CcQ6Nw3EijcB1Oo3BdU6NwnVijcN5do3AeY6NwXmijcJ5to3DfcqNwH3ijcF99o3CggqNw4IejcCCNo3BhkqNwoZejcOGco3AioqNwYqejcKKso3DisaNwI7ejcGO8o3CjwaNw5MajcCTMo3Bk0aNwpdajcOXbo3Al4aNwZuajcA=="
+      }
+     ]
+    },
+    {
+     "id": 62,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 63,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlwfdoecH0aJHB9WilwfZsucH3bM3B9GzlwfVw+cH2cQ3B93EhwfR1OcH1dU3B9nVhwfd5dcH0eY3B9XmhwfZ5tcH3fcnB9H3hwfV99cH2ggnB94IdwfSCNcH1hknB9oZdwfeGccH0ionB9YqdwfaKscH3isXB9I7dwfWO8cH2jwXB95MZwfSTMcH1k0XB9pdZwfeXbcH0l4XB9ZuZwfQ=="
+      }
+     ]
+    },
+    {
+     "id": 64,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 65,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlmJtoeZiYaJGYmWilmJpsuZibbM2YmGzlmJlw+ZiacQ2Ym3EhmJh1OZiZdU2YmnVhmJt5dZiYeY2YmXmhmJp5tZibfcmYmH3hmJl99ZiaggmYm4IdmJiCNZiZhkmYmoZdmJuGcZiYiomYmYqdmJqKsZibisWYmI7dmJmO8ZiajwWYm5MZmJiTMZiZk0WYmpdZmJuXbZiYl4WYmZuZmJg=="
+      }
+     ]
+    },
+    {
+     "id": 66,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 67,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkzM9oeMzMaJDMzWikzM5suMzPbMzMzGzkzM1w+MzOcQzMz3EgzMx1OMzNdUzMznVgzM95dMzMeYzMzXmgzM55tMzPfcjMzH3gzM199MzOggjMz4IczMyCNMzNhkjMzoZczM+GcMzMiojMzYqczM6KsMzPisTMzI7czM2O8MzOjwTMz5MYzMyTMMzNk0TMzpdYzM+XbMzMl4TMzZuYzMw=="
+      }
+     ]
+    },
+    {
+     "id": 68,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 69,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkAQNoeAEAaJABAWikAQJsuAEDbMwBAGzkAQFw+AECcQwBA3EgAQB1OAEBdUwBAnVgAQN5dAEAeYwBAXmgAQJ5tAEDfcgBAH3gAQF99AECgggBA4IcAQCCNAEBhkgBAoZcAQOGcAEAiogBAYqcAQKKsAEDisQBAI7cAQGO8AECjwQBA5MYAQCTMAEBk0QBApdYAQOXbAEAl4QBAZuYAQA=="
+      }
+     ]
+    },
+    {
+     "id": 70,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 71,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnMTNoezEwaJMxMWinMTJsuzEzbM8xMGznMTFw+zEycQ8xM3EjMTB1OzExdU8xMnVjMTN5dzEweY8xMXmjMTJ5tzEzfcsxMH3jMTF99zEyggsxM4IfMTCCNzExhksxMoZfMTOGczEwiosxMYqfMTKKszEziscxMI7fMTGO8zEyjwcxM5MbMTCTMzExk0cxMpdbMTOXbzEwl4cxMZubMTA=="
+      }
+     ]
+    },
+    {
+     "id": 72,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 73,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmZWdoemVkaJJlZWimZWZsumVnbM5lZGzmZWVw+mVmcQ5lZ3EiZWR1OmVldU5lZnViZWd5dmVkeY5lZXmiZWZ5tmVnfcplZH3iZWV99mVmggplZ4IeZWSCNmVlhkplZoZeZWeGcmVkioplZYqeZWaKsmVnisZlZI7eZWWO8mVmjwZlZ5MaZWSTMmVlk0ZlZpdaZWeXbmVkl4ZlZZuaZWQ=="
+      }
+     ]
+    },
+    {
+     "id": 74,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 75,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlmZtoeZmYaJGZmWilmZpsuZmbbM2ZmGzlmZlw+ZmacQ2Zm3EhmZh1OZmZdU2ZmnVhmZt5dZmYeY2ZmXmhmZp5tZmbfcmZmH3hmZl99ZmaggmZm4IdmZiCNZmZhkmZmoZdmZuGcZmYiomZmYqdmZqKsZmbisWZmI7dmZmO8ZmajwWZm5MZmZiTMZmZk0WZmpdZmZuXbZmYl4WZmZuZmZg=="
+      }
+     ]
+    },
+    {
+     "id": 76,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 77,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkzc9oeM3MaJDNzWikzc5suM3PbMzNzGzkzc1w+M3OcQzNz3Egzcx1OM3NdUzNznVgzc95dM3MeYzNzXmgzc55tM3PfcjNzH3gzc199M3OggjNz4IczcyCNM3NhkjNzoZczc+GcM3MiojNzYqczc6KsM3PisTNzI7czc2O8M3OjwTNz5MYzcyTMM3Nk0TNzpdYzc+XbM3Ml4TNzZuYzcw=="
+      }
+     ]
+    },
+    {
+     "id": 78,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 79,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkAgNoeAIAaJACAWikAgJsuAIDbMwCAGzkAgFw+AICcQwCA3EgAgB1OAIBdUwCAnVgAgN5dAIAeYwCAXmgAgJ5tAIDfcgCAH3gAgF99AICgggCA4IcAgCCNAIBhkgCAoZcAgOGcAIAiogCAYqcAgKKsAIDisQCAI7cAgGO8AICjwQCA5MYAgCTMAIBk0QCApdYAgOXbAIAl4QCAZuYAgA=="
+      }
+     ]
+    },
+    {
+     "id": 80,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 81,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhn2KNoe9igaJPYoWin2KJsu9ijbM/YoGzn2KFw+9iicQ/Yo3Ej2KB1O9ihdU/YonVj2KN5d9igeY/YoXmj2KJ5t9ijfcvYoH3j2KF999iiggvYo4If2KCCN9ihhkvYooZf2KOGc9igiovYoYqf2KKKs9ijisfYoI7f2KGO89iijwfYo5Mb2KCTM9ihk0fYopdb2KOXb9igl4fYoZub2KA=="
+      }
+     ]
+    },
+    {
+     "id": 82,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 83,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnCNdoewjUaJMI1WinCNZsuwjXbM8I1GznCNVw+wjWcQ8I13EjCNR1OwjVdU8I1nVjCNd5dwjUeY8I1XmjCNZ5twjXfcsI1H3jCNV99wjWggsI14IfCNSCNwjVhksI1oZfCNeGcwjUiosI1YqfCNaKswjXiscI1I7fCNWO8wjWjwcI15MbCNSTMwjVk0cI1pdbCNeXbwjUl4cI1ZubCNQ=="
+      }
+     ]
+    },
+    {
+     "id": 84,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 85,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmPQtoej0IaJI9CWimPQpsuj0LbM49CGzmPQlw+j0KcQ49C3EiPQh1Oj0JdU49CnViPQt5dj0IeY49CXmiPQp5tj0Lfco9CH3iPQl99j0Kggo9C4IePQiCNj0Jhko9CoZePQuGcj0Iioo9CYqePQqKsj0LisY9CI7ePQmO8j0KjwY9C5MaPQiTMj0Jk0Y9CpdaPQuXbj0Il4Y9CZuaPQg=="
+      }
+     ]
+    },
+    {
+     "id": 86,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 87,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlcT9oeXE8aJFxPWilcT5suXE/bM1xPGzlcT1w+XE+cQ1xP3EhcTx1OXE9dU1xPnVhcT95dXE8eY1xPXmhcT55tXE/fclxPH3hcT199XE+gglxP4IdcTyCNXE9hklxPoZdcT+GcXE8iolxPYqdcT6KsXE/isVxPI7dcT2O8XE+jwVxP5MZcTyTMXE9k0VxPpdZcT+XbXE8l4VxPZuZcTw=="
+      }
+     ]
+    },
+    {
+     "id": 88,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 89,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkpXNoeKVwaJClcWikpXJsuKVzbMylcGzkpXFw+KVycQylc3EgpXB1OKVxdUylcnVgpXN5dKVweYylcXmgpXJ5tKVzfcilcH3gpXF99KVyggilc4IcpXCCNKVxhkilcoZcpXOGcKVwioilcYqcpXKKsKVzisSlcI7cpXGO8KVyjwSlc5MYpXCTMKVxk0SlcpdYpXOXbKVwl4SlcZuYpXA=="
+      }
+     ]
+    },
+    {
+     "id": 90,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 91,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhn1aNoe9WgaJPVoWin1aJsu9WjbM/VoGzn1aFw+9WicQ/Vo3Ej1aB1O9WhdU/VonVj1aN5d9WgeY/VoXmj1aJ5t9WjfcvVoH3j1aF999WiggvVo4If1aCCN9WhhkvVooZf1aOGc9WgiovVoYqf1aKKs9WjisfVoI7f1aGO89WijwfVo5Mb1aCTM9Whk0fVopdb1aOXb9Wgl4fVoZub1aA=="
+      }
+     ]
+    },
+    {
+     "id": 92,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 93,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnCddoewnUaJMJ1WinCdZsuwnXbM8J1GznCdVw+wnWcQ8J13EjCdR1OwnVdU8J1nVjCdd5dwnUeY8J1XmjCdZ5twnXfcsJ1H3jCdV99wnWggsJ14IfCdSCNwnVhksJ1oZfCdeGcwnUiosJ1YqfCdaKswnXiscJ1I7fCdWO8wnWjwcJ15MbCdSTMwnVk0cJ1pdbCdeXbwnUl4cJ1ZubCdQ=="
+      }
+     ]
+    },
+    {
+     "id": 94,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 95,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmPgtoej4IaJI+CWimPgpsuj4LbM4+CGzmPglw+j4KcQ4+C3EiPgh1Oj4JdU4+CnViPgt5dj4IeY4+CXmiPgp5tj4Lfco+CH3iPgl99j4Kggo+C4IePgiCNj4Jhko+CoZePguGcj4Iioo+CYqePgqKsj4LisY+CI7ePgmO8j4KjwY+C5MaPgiTMj4Jk0Y+CpdaPguXbj4Il4Y+CZuaPgg=="
+      }
+     ]
+    },
+    {
+     "id": 96,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 97,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmFK9oehSsaJIUrWimFK5suhSvbM4UrGzmFK1w+hSucQ4Ur3EiFKx1OhStdU4UrnViFK95dhSseY4UrXmiFK55thSvfcoUrH3iFK199hSuggoUr4IeFKyCNhSthkoUroZeFK+GchSsiooUrYqeFK6KshSvisYUrI7eFK2O8hSujwYUr5MaFKyTMhStk0YUrpdaFK+XbhSsl4YUrZuaFKw=="
+      }
+     ]
+    },
+    {
+     "id": 98,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 99,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlSONoeUjgaJFI4WilSOJsuUjjbM1I4GzlSOFw+UjicQ1I43EhSOB1OUjhdU1I4nVhSON5dUjgeY1I4XmhSOJ5tUjjfclI4H3hSOF99UjigglI44IdSOCCNUjhhklI4oZdSOOGcUjgiolI4YqdSOKKsUjjisVI4I7dSOGO8UjijwVI45MZSOCTMUjhk0VI4pdZSOOXbUjgl4VI4ZuZSOA=="
+      }
+     ]
+    },
+    {
+     "id": 100,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 101,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkeRdoeHkUaJB5FWikeRZsuHkXbMx5FGzkeRVw+HkWcQx5F3EgeRR1OHkVdUx5FnVgeRd5dHkUeYx5FXmgeRZ5tHkXfch5FH3geRV99HkWggh5F4IceRSCNHkVhkh5FoZceReGcHkUioh5FYqceRaKsHkXisR5FI7ceRWO8HkWjwR5F5MYeRSTMHkVk0R5FpdYeReXbHkUl4R5FZuYeRQ=="
+      }
+     ]
+    },
+    {
+     "id": 102,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 103,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnrUdoe61EaJOtRWinrUZsu61HbM+tRGznrUVw+61GcQ+tR3EjrUR1O61FdU+tRnVjrUd5d61EeY+tRXmjrUZ5t61HfcutRH3jrUV9961GggutR4IfrUSCN61FhkutRoZfrUeGc61EioutRYqfrUaKs61HisetRI7frUWO861GjwetR5MbrUSTM61Fk0etRpdbrUeXb61El4etRZubrUQ=="
+      }
+     ]
+    },
+    {
+     "id": 104,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 105,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhm4XtoeuF4aJLheWim4XpsuuF7bM7heGzm4Xlw+uF6cQ7he3Ei4Xh1OuF5dU7henVi4Xt5duF4eY7heXmi4Xp5tuF7fcrheH3i4Xl99uF6ggrhe4Ie4XiCNuF5hkrheoZe4XuGcuF4iorheYqe4XqKsuF7isbheI7e4XmO8uF6jwbhe5Ma4XiTMuF5k0bhepda4XuXbuF4l4bheZua4Xg=="
+      }
+     ]
+    },
+    {
+     "id": 106,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 107,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmFa9oehWsaJIVrWimFa5suhWvbM4VrGzmFa1w+hWucQ4Vr3EiFax1OhWtdU4VrnViFa95dhWseY4VrXmiFa55thWvfcoVrH3iFa199hWuggoVr4IeFayCNhWthkoVroZeFa+GchWsiooVrYqeFa6KshWvisYVrI7eFa2O8hWujwYVr5MaFayTMhWtk0YVrpdaFa+XbhWsl4YVrZuaFaw=="
+      }
+     ]
+    },
+    {
+     "id": 108,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 109,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlReNoeUXgaJFF4WilReJsuUXjbM1F4GzlReFw+UXicQ1F43EhReB1OUXhdU1F4nVhReN5dUXgeY1F4XmhReJ5tUXjfclF4H3hReF99UXigglF44IdReCCNUXhhklF4oZdReOGcUXgiolF4YqdReKKsUXjisVF4I7dReGO8UXijwVF45MZReCTMUXhk0VF4pdZReOXbUXgl4VF4ZuZReA=="
+      }
+     ]
+    },
+    {
+     "id": 110,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 111,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkehdoeHoUaJB6FWikehZsuHoXbMx6FGzkehVw+HoWcQx6F3EgehR1OHoVdUx6FnVgehd5dHoUeYx6FXmgehZ5tHoXfch6FH3gehV99HoWggh6F4IcehSCNHoVhkh6FoZceheGcHoUioh6FYqcehaKsHoXisR6FI7cehWO8HoWjwR6F5MYehSTMHoVk0R6FpdYeheXbHoUl4R6FZuYehQ=="
+      }
+     ]
+    },
+    {
+     "id": 112,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "",
+   "show": true,
+   "amount": 100,
+   "edit": {
+    "contrast": 10,
+    "brightness": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "saturation": 0,
+    "vibrance": 0,
+    "texture": 0,
+    "clarity": 0,
+    "hsl_red_hue": 0,
+    "hsl_red_saturation": 0,
+    "hsl_red_luminance": 0,
+    "hsl_orange_hue": 0,
+    "hsl_orange_saturation": 0,
+    "hsl_orange_luminance": 0,
+    "hsl_yellow_hue": 0,
+    "hsl_yellow_saturation": 0,
+    "hsl_yellow_luminance": 0,
+    "hsl_green_hue": 0,
+    "hsl_green_saturation": 0,
+    "hsl_green_luminance": 0,
+    "hsl_aqua_hue": 0,
+    "hsl_aqua_saturation": 0,
+    "hsl_aqua_luminance": 0,
+    "hsl_blue_hue": 0,
+    "hsl_blue_saturation": 0,
+    "hsl_blue_luminance": 0,
+    "hsl_purple_hue": 0,
+    "hsl_purple_saturation": 0,
+    "hsl_purple_luminance": 0,
+    "hsl_magenta_hue": 0,
+    "hsl_magenta_saturation": 0,
+    "hsl_magenta_luminance": 0,
+    "grade_global_hue": 0,
+    "grade_global_saturation": 0,
+    "grade_global_luminance": 0,
+    "grade_shadows_hue": 0,
+    "grade_shadows_saturation": 0,
+    "grade_shadows_luminance": 0,
+    "grade_midtones_hue": 0,
+    "grade_midtones_saturation": 0,
+    "grade_midtones_luminance": 0,
+    "grade_highlights_hue": 0,
+    "grade_highlights_saturation": 0,
+    "grade_highlights_luminance": 0,
+    "blending": 50,
+    "balance": 0,
+    "points": []
+   },
+   "tone_curve": {
+    "rgb": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "luma": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "red": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "green": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    },
+    "blue": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "highlights": 0,
+     "lights": 0,
+     "darks": 0,
+     "shadows": 0,
+     "splits": [
+      0.25,
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "parts": [
+    {
+     "id": 113,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkULtoeFC4aJBQuWikULpsuFC7bMxQuGzkULlw+FC6cQxQu3EgULh1OFC5dUxQunVgULt5dFC4eYxQuXmgULp5tFC7fchQuH3gULl99FC6gghQu4IcULiCNFC5hkhQuoZcULuGcFC4iohQuYqcULqKsFC7isRQuI7cULmO8FC6jwRQu5MYULiTMFC5k0RQupdYULuXbFC4l4RQuZuYULg=="
+      }
+     ]
+    },
+    {
+     "id": 114,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.30000000000000004
+     ],
+     "b": [
+      0.5,
+      0.4
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 115,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnhOtoe4ToaJOE6WinhOpsu4TrbM+E6GznhOlw+4TqcQ+E63EjhOh1O4TpdU+E6nVjhOt5d4ToeY+E6XmjhOp5t4TrfcuE6H3jhOl994TqgguE64IfhOiCN4TphkuE6oZfhOuGc4ToiouE6YqfhOqKs4TriseE6I7fhOmO84TqjweE65MbhOiTM4Tpk0eE6pdbhOuXb4Tol4eE6ZubhOg=="
+      }
+     ]
+    },
+    {
+     "id": 116,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.4
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 117,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmuR9oerkcaJK5HWimuR5surkfbM65HGzmuR1w+rkecQ65H3EiuRx1OrkddU65HnViuR95drkceY65HXmiuR55trkffcq5HH3iuR199rkeggq5H4IeuRyCNrkdhkq5HoZeuR+Gcrkcioq5HYqeuR6Ksrkfisa5HI7euR2O8rkejwa5H5MauRyTMrkdk0a5HpdauR+Xbrkcl4a5HZuauRw=="
+      }
+     ]
+    },
+    {
+     "id": 118,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.6000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 119,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhl7VNoee1QaJHtUWil7VJsue1TbM3tUGzl7VFw+e1ScQ3tU3Eh7VB1Oe1RdU3tUnVh7VN5de1QeY3tUXmh7VJ5te1TfcntUH3h7VF99e1SggntU4Id7VCCNe1RhkntUoZd7VOGce1QiontUYqd7VKKse1TisXtUI7d7VGO8e1SjwXtU5MZ7VCTMe1Rk0XtUpdZ7VOXbe1Ql4XtUZuZ7VA=="
+      }
+     ]
+    },
+    {
+     "id": 120,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.6000000000000001
+     ],
+     "b": [
+      0.5,
+      0.7
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 121,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhlHYdoeR2EaJEdhWilHYZsuR2HbM0dhGzlHYVw+R2GcQ0dh3EhHYR1OR2FdU0dhnVhHYd5dR2EeY0dhXmhHYZ5tR2HfckdhH3hHYV99R2Gggkdh4IdHYSCNR2FhkkdhoZdHYeGcR2EiokdhYqdHYaKsR2HisUdhI7dHYWO8R2GjwUdh5MZHYSTMR2Fk0UdhpdZHYeXbR2El4UdhZuZHYQ=="
+      }
+     ]
+    },
+    {
+     "id": 122,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.7
+     ],
+     "b": [
+      0.5,
+      0.8
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 123,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhkUbtoeFG4aJBRuWikUbpsuFG7bMxRuGzkUblw+FG6cQxRu3EgUbh1OFG5dUxRunVgUbt5dFG4eYxRuXmgUbp5tFG7fchRuH3gUbl99FG6gghRu4IcUbiCNFG5hkhRuoZcUbuGcFG4iohRuYqcUbqKsFG7isRRuI7cUbmO8FG6jwRRu5MYUbiTMFG5k0RRupdYUbuXbFG4l4RRuZuYUbg=="
+      }
+     ]
+    },
+    {
+     "id": 124,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.8
+     ],
+     "b": [
+      0.5,
+      0.9000000000000001
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 125,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhnhetoe4XoaJOF6Winhepsu4XrbM+F6Gznhelw+4XqcQ+F63Ejheh1O4XpdU+F6nVjhet5d4XoeY+F6Xmjhep5t4XrfcuF6H3jhel994XqgguF64IfheiCN4XphkuF6oZfheuGc4XoiouF6YqfheqKs4XriseF6I7fhemO84XqjweF65MbheiTM4Xpk0eF6pdbheuXb4Xol4eF6Zubheg=="
+      }
+     ]
+    },
+    {
+     "id": 126,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.9000000000000001
+     ],
+     "b": [
+      0.5,
+      1.0
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    },
+    {
+     "id": 127,
+     "kind": "brush",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      0.5
+     ],
+     "b": [
+      0.5,
+      0.5
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": [
+      {
+       "r": 0.05,
+       "feather": 50,
+       "flow": 100,
+       "density": 100,
+       "erase": false,
+       "pts": "mhmuh9oerocaJK6HWimuh5surofbM66HGzmuh1w+roecQ66H3Eiuhx1OroddU66HnViuh95droceY66HXmiuh55troffcq6HH3iuh199roeggq6H4IeuhyCNrodhkq6HoZeuh+Gcrocioq6HYqeuh6Ksrofisa6HI7euh2O8roejwa6H5MauhyTMrodk0a6Hpdauh+Xbrocl4a6HZuauhw=="
+      }
+     ]
+    },
+    {
+     "id": 128,
+     "kind": "linear",
+     "join": "add",
+     "invert": false,
+     "a": [
+      0.5,
+      1.0
+     ],
+     "b": [
+      0.5,
+      1.1
+     ],
+     "centre": [
+      0.5,
+      0.5
+     ],
+     "rx": 0.25,
+     "ry": 0.25,
+     "angle": 0,
+     "feather": 0.5,
+     "strokes": []
+    }
+   ]
+  }
+ ]
+}

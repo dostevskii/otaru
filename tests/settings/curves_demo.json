@@ -1,0 +1,232 @@
+{
+ "scene_curve": {
+  "rgb": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.5,
+     0.56
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "luma": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "red": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "green": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "blue": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  }
+ },
+ "tone_curve": {
+  "rgb": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.25,
+     0.2
+    ],
+    [
+     0.5,
+     0.5
+    ],
+    [
+     0.75,
+     0.8
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": -30,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "luma": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "red": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "green": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  },
+  "blue": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "highlights": 0,
+   "lights": 0,
+   "darks": 0,
+   "shadows": 0,
+   "splits": [
+    0.25,
+    0.5,
+    0.75
+   ]
+  }
+ }
+}

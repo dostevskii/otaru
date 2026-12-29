@@ -1,0 +1,49 @@
+#version 450
+// From SpektraLab https://github.com/JamesQiu2005/SpektraLab 87de3b6, GPL-3.0-or-later; modified 2026-12-16 (NOTICE).
+// Brush plane stamping (plan 24 task 4, P24-R6): one thread a texel of the rectangle (x0, y0, rw, rh) of a w-wide plane; it
+// applies dabs first .. first + count - 1 in order (mask.glsl's mask_dab), reading and writing the plane once. clear = 1 writes
+// 0 first. A dab's centre is split into an integer texel (ci, cj) and o = 0.5 - its fraction, so the texel centre's offset
+// (i - ci) + o is exact in float on any plane size.
+// Plan 29 task 5: the texel's c of the stroke being stamped lives in the scratch (tag: that stroke's, c); a dab of another tag
+// starts its stroke at c = 0. clear = 2 writes tag 0 over the rectangle of the scratch and leaves the plane alone.
+#include "mask.glsl"
+layout(local_size_x = 16, local_size_y = 16) in;
+struct Dab {
+    int ci, cj;
+    float ox, oy;
+    float rt;   // radius in texels
+    float flow, hard, density;
+    uint erase, tag;
+};
+struct Cov {
+    uint tag;
+    float c;
+};
+layout(std430, binding = 0) readonly buffer Dabs { Dab dabs[]; };
+layout(std430, binding = 1) buffer Plane { float v[]; };
+layout(std430, binding = 2) buffer Scratch { Cov cov[]; };
+layout(push_constant) uniform P {
+    int x0, y0;
+    uint rw, rh, w, first, count, clear;
+} p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.rw || g.y >= p.rh) return;
+    int i = p.x0 + int(g.x), j = p.y0 + int(g.y);
+    uint k = uint(j) * p.w + uint(i);
+    if (p.clear == 2u) {
+        cov[k] = Cov(0u, 0.0);
+        return;
+    }
+    float x = p.clear != 0u ? 0.0 : v[k];
+    Cov s = cov[k];
+    for (uint n = p.first; n < p.first + p.count; ++n) {
+        Dab d = dabs[n];
+        if (d.tag != s.tag) s = Cov(d.tag, 0.0);
+        float dx = float(i - d.ci) + d.ox, dy = float(j - d.cj) + d.oy;
+        mask_dab(x, s.c, length(vec2(dx, dy)) / d.rt, d.flow, d.hard, d.density, d.erase != 0u);
+    }
+    v[k] = x;
+    cov[k] = s;
+}

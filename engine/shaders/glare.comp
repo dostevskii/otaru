@@ -1,0 +1,37 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Print glare (research B.7), two passes over the same push constants.
+// mode 0: fld[3 pix] = L, the lognormal field exp(mu + sigma z) (Philox counter (y W + x, 9, 0, 0), key (seed, 0), words
+//         0 and 1) or the injected value; the other two channels are 0 (the blur of the field runs on 3 channels).
+// mode 1: xyz += fld[3 pix] / 100 * illuminant_xyz   (fld holds the blurred field).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Xyz { float xyz[]; };
+layout(std430, binding = 1) buffer Fld { float fld[]; };
+layout(std430, binding = 2) readonly buffer Inj { float inj[]; };   // injected L, one per pixel (inject != 0)
+layout(push_constant) uniform P {
+    float illum[3];
+    float mu, sigma;
+    uint width, height, seed, mode, inject;
+} p;
+#include "rng.glsl"
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint pix = g.y * p.width + g.x;
+    if (p.mode == 0u) {
+        float l;
+        if (p.inject != 0u) {
+            l = inj[pix];
+        } else {
+            uvec4 w = philox4x32_10(uvec4(pix, 9u, 0u, 0u), uvec2(p.seed, 0u));
+            l = lognormal(p.mu, p.sigma, w.x, w.y);
+        }
+        fld[3u * pix] = l;
+        fld[3u * pix + 1u] = 0.0;
+        fld[3u * pix + 2u] = 0.0;
+    } else {
+        float a = fld[3u * pix] / 100.0;
+        for (uint c = 0u; c < 3u; ++c) xyz[3u * pix + c] += a * p.illum[c];
+    }
+}

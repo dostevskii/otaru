@@ -1,0 +1,34 @@
+#version 450
+// Texture and Clarity (plan 12, P12-R6; OTARU's own maths) in place on rgb_out, the encoded values, after the pointwise
+// pass and before the Tone Curve. b holds the same picture blurred by Blur::gaussian; with Y the Rec.709 luma,
+// d = Y - Y_B and each channel c -> c * (Y + amount * d * w) / Y (Y > 1e-4, else unchanged), then clamped to [0, 1].
+// mode 0: NaN -> 0 and clamp only (the pointwise pass's end, run first when that pass is not); 1: Texture (w = 1);
+// 2: Clarity (w = 4 Y (1 - Y)). engine/edit_layer.cpp apply_edit_detail_cpu is the CPU reference (double).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Io { float v[]; };
+layout(std430, binding = 1) readonly buffer Blurred { float b[]; };
+layout(push_constant) uniform P { uint width, height, mode; float amount; } p;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint i = (g.y * p.width + g.x) * 3u;
+    vec3 c = vec3(v[i], v[i + 1u], v[i + 2u]);
+    if (p.mode == 0u) {
+        for (int k = 0; k < 3; ++k)
+            if (isnan(c[k])) c[k] = 0.0;
+    } else {
+        float y = luma(c);
+        if (y > 1e-4) {
+            float d = y - luma(vec3(b[i], b[i + 1u], b[i + 2u]));
+            float w = p.mode == 2u ? 4.0 * y * (1.0 - y) : 1.0;
+            c *= (y + p.amount * d * w) / y;
+        }
+    }
+    c = clamp(c, 0.0, 1.0);
+    v[i] = c.r;
+    v[i + 1u] = c.g;
+    v[i + 2u] = c.b;
+}

@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// filming.develop part 1 (research A.3 D1-D2, B.6): log_e_film -> dir_corr.
+//   d = interp(le, axis, dcn); silver = d (negative) | dmax - d (positive)
+//   donor = silver (K + D_ref) / (K + silver) when donor != 0 (negative, Langmuir, couplers.py:33-47@28bf883), else silver
+//   corr_m = sum_k donor_k * M_dir[k][m]
+// develop_b.comp subtracts the (diffused, on a positive receiver-saturated) correction and applies dc0.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // axis {256}, dcn {256,3}, dc0 {256,3} (dc0 is used by develop_b)
+layout(push_constant) uniform P {
+    vec4 m0, m1, m2;   // rows of M_dir (row = donor layer)
+    vec4 dmax;
+    vec4 k, dref;      // donor Langmuir K and D_ref
+    uint width, height, positive, donor;
+} p;
+#include "interp.glsl"
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 le = vec3(src[k], src[k + 1u], src[k + 2u]);
+    const uint AX = 0u, DCN = 256u;
+    vec3 d = vec3(interp_curve(le.x, AX, DCN, 0u), interp_curve(le.y, AX, DCN, 1u), interp_curve(le.z, AX, DCN, 2u));
+    vec3 silver = p.positive != 0u ? p.dmax.xyz - d : d;
+    vec3 donor = p.donor != 0u ? silver * (p.k.xyz + p.dref.xyz) / (p.k.xyz + silver) : silver;
+    vec3 corr = donor.x * p.m0.xyz + donor.y * p.m1.xyz + donor.z * p.m2.xyz;
+    dst[k] = corr.x;
+    dst[k + 1u] = corr.y;
+    dst[k + 2u] = corr.z;
+}

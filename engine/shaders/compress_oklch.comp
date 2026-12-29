@@ -1,0 +1,70 @@
+#version 450
+// Output gamut compression, oklch (P10-R2; spektrafilm compress_rgb_oklch_chroma, utils/gamut_compression.py:887-964
+// @28bf883, with OutputGamutCompressSpec's defaults :228-236): rgb_lin -> rgb_compressed.
+//   lms = m_fwd rgb (RGB_to_XYZ, then OkLab's M1); Lab = M2 spow(lms, 1/3) (colour XYZ_to_Oklab)
+//   L = knee(L, 0.95, 1, 1.6) (_compress_lightness, one-sided, L_white 1); C = hypot(a, b), h = atan2(b, a)
+//   C_max = bilinear table lookup (L, h); C = knee(C / max(C_max, 1e-9), 0.95, 1, 1.6) max(C_max, 1e-9)
+//   rgb = m_inv spow(M2^-1 (L, C cos h, C sin h), 3) (colour Oklab_to_XYZ, then XYZ_to_RGB)
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer K {
+    vec4 m_fwd[3];    // rows: output RGB -> OkLab LMS
+    vec4 m_inv[3];    // rows: OkLab LMS -> output RGB
+    vec4 m2[3];       // rows: LMS' -> Lab (colour MATRIX_2_LMS_TO_LAB)
+    vec4 m2_inv[3];   // rows: Lab -> LMS' (MATRIX_2_LAB_TO_LMS)
+    float L0, L1;     // C_max lightness grid: first, last node (CMAX_NL nodes)
+    float h0, h_step;   // C_max hue grid: first node, step (CMAX_NH nodes, wraps)
+    float cmax[];     // {CMAX_NL, CMAX_NH}
+} k;
+layout(push_constant) uniform P { uint width, height; } p;
+
+const int CMAX_NL = 64, CMAX_NH = 720;
+
+// Reinhard knee (spektrafilm reinhard_knee :306): identity for d <= t, else t + (l-t) x / (1 + x^p)^(1/p), x = (d-t)/(l-t)
+float knee(float d, float t, float l, float pw) {
+    if (!(d > t)) return d;
+    float x = (d - t) / (l - t);
+    return t + (l - t) * (x / pow(1.0 + pow(x, pw), 1.0 / pw));
+}
+
+float atan2_safe(float y, float x) { return x == 0.0 && y == 0.0 ? 0.0 : atan(y, x); }   // GLSL leaves (0, 0) undefined
+
+// spektrafilm _c_max_lookup (:525): L clipped to the grid, hue index wrapped, lower lightness node clamped to [0, NL-2].
+// Both hue indices stay in [0, NH-1] even for a NaN hue (int(NaN) is undefined; no robustBufferAccess).
+float cmax_lookup(float L, float h) {
+    L = clamp(L, k.L0, k.L1);
+    float hi = (h - k.h0) / k.h_step;
+    float hf = floor(hi);
+    int h_lo = clamp(int(hf - float(CMAX_NH) * floor(hf / float(CMAX_NH))), 0, CMAX_NH - 1);   // Python floor % NH
+    int h_hi = (h_lo + 1) % CMAX_NH;
+    float h_frac = hi - hf;
+    float Li = (L - k.L0) / (k.L1 - k.L0) * float(CMAX_NL - 1);
+    int L_lo = clamp(int(floor(Li)), 0, CMAX_NL - 2);
+    float L_frac = Li - float(L_lo);
+    float v00 = k.cmax[L_lo * CMAX_NH + h_lo], v01 = k.cmax[L_lo * CMAX_NH + h_hi];
+    float v10 = k.cmax[(L_lo + 1) * CMAX_NH + h_lo], v11 = k.cmax[(L_lo + 1) * CMAX_NH + h_hi];
+    return v00 * (1.0 - L_frac) * (1.0 - h_frac) + v01 * (1.0 - L_frac) * h_frac + v10 * L_frac * (1.0 - h_frac) +
+           v11 * L_frac * h_frac;
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint i = (g.y * p.width + g.x) * 3u;
+    vec3 rgb = vec3(src[i], src[i + 1u], src[i + 2u]);
+    vec3 lms = vec3(dot(k.m_fwd[0].xyz, rgb), dot(k.m_fwd[1].xyz, rgb), dot(k.m_fwd[2].xyz, rgb));
+    vec3 lp = sign(lms) * pow(abs(lms), vec3(1.0 / 3.0));   // colour spow: sign kept, pow(0, 1/3) = 0
+    vec3 lab = vec3(dot(k.m2[0].xyz, lp), dot(k.m2[1].xyz, lp), dot(k.m2[2].xyz, lp));
+    float L = knee(lab.x, 0.95, 1.0, 1.6);
+    float C = length(lab.yz);
+    float h = atan2_safe(lab.z, lab.y);
+    float cm = max(cmax_lookup(L, h), 1e-9);
+    float Cn = knee(C / cm, 0.95, 1.0, 1.6) * cm;
+    vec3 lab2 = vec3(L, Cn * cos(h), Cn * sin(h));
+    vec3 q = vec3(dot(k.m2_inv[0].xyz, lab2), dot(k.m2_inv[1].xyz, lab2), dot(k.m2_inv[2].xyz, lab2));
+    vec3 lms2 = q * q * q;   // spow(q, 3)
+    dst[i] = dot(k.m_inv[0].xyz, lms2);
+    dst[i + 1u] = dot(k.m_inv[1].xyz, lms2);
+    dst[i + 2u] = dot(k.m_inv[2].xyz, lms2);
+}

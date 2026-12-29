@@ -1,0 +1,33 @@
+#version 450
+// Ported from negs https://github.com/noahhaasis/negs crates/spektrafilm-shaders/wgsl/grain_usm.wgsl and grain_finalize.wgsl @26c903b, GPL-3.0-only, modified 2026-11-20
+// Film grain, the last steps (plan 10 P10-R16): the mass-conserving multiplicative unsharp mask
+// (model/diffusion.py:24-58@28bf883) and the density floor (model/grain.py:288@28bf883).
+//   mode 0 CLAMP : dst = max(src, 0)
+//   mode 1 POWER : d = src (clamped), g = aux (d blurred); dst = d <= 0 ? 0 : max(d, eps)^(1 + amount) / max(g, eps)^amount
+//   mode 2 FINISH: dst = src * scale_c - dmin_c, scale_c = sums[c] / sums[3 + c] when amount > 0 and sums[3 + c] > 0,
+//                  else 1 (amount 0: the unsharp mask is off)
+// sums (sum_reduce.comp): the per-channel sums of d, then of POWER's result. dst may alias src or aux, so those three
+// are neither readonly nor writeonly.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Src { float src[]; };
+layout(std430, binding = 1) buffer Aux { float aux[]; };
+layout(std430, binding = 2) buffer Dst { float dst[]; };
+layout(std430, binding = 3) readonly buffer Sums { float sums[]; };
+layout(push_constant) uniform P { uint mode, width, height; float amount, eps; float dmin[3]; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    for (uint c = 0u; c < 3u; ++c) {
+        float s = src[k + c];
+        if (p.mode == 0u) {
+            dst[k + c] = max(s, 0.0);
+        } else if (p.mode == 1u) {
+            dst[k + c] = s <= 0.0 ? 0.0 : pow(max(s, p.eps), 1.0 + p.amount) / pow(max(aux[k + c], p.eps), p.amount);
+        } else {
+            float scale = p.amount > 0.0 && sums[3u + c] > 0.0 ? sums[c] / sums[3u + c] : 1.0;
+            dst[k + c] = s * scale - p.dmin[c];
+        }
+    }
+}

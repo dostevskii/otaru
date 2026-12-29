@@ -1,0 +1,46 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Test-only probe of engine/shaders/rng.glsl (not part of the engine). Thread i uses counter (base + i, c1, c2, c3).
+//   mode 0: out[4i..4i+3] = raw Philox block          mode 1: out[0] = u01(0), out[1] = u01(0xffffffff) (float bits)
+//   mode 2: out[i] = poisson(mu)                     mode 3: out[i] = lognormal(mu_ln, sigma_ln) (float bits)
+//   mode 5: stall sweep, thread i: mu = (i/2 + 1) * 0.01, u = 1.0 (i even) or 1 - 2^-23 (i odd); out[2i] = K, out[2i+1] = stall flag
+//   mode 6: out[i] = std_normal(a_i, 0) (float bits), a = {0xFFFFFFFF, 0xFFFFFE00, 0xFFFFFA00, 0}
+//   mode 4: out[0] = atomicMax of poisson(mu), out[1] += 1 per sample above 30 (out starts zeroed)
+#define RNG_DEBUG_STALL
+#include "../../engine/shaders/rng.glsl"
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) buffer Out { uint o[]; };
+layout(push_constant) uniform P {
+    uint mode, n, base, c1, c2, c3, key0, key1;
+    float mu, mu_ln, sigma_ln;
+} p;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uvec4 ctr = uvec4(p.base + i, p.c1, p.c2, p.c3);
+    uvec2 key = uvec2(p.key0, p.key1);
+    if (p.mode == 1u) {
+        if (i == 0u) { o[0] = floatBitsToUint(u01(0u)); o[1] = floatBitsToUint(u01(0xffffffffu)); }
+        return;
+    }
+    if (i >= p.n) return;
+    if (p.mode == 5u) {
+        float u = ((i & 1u) == 0u) ? 1.0 : 1.0 - 1.1920928955078125e-7;
+        o[2u * i] = poisson_inv(float(i / 2u + 1u) * 0.01, u);
+        o[2u * i + 1u] = rng_stalled ? 1u : 0u;
+    } else if (p.mode == 6u) {
+        uint a[4] = uint[4](0xFFFFFFFFu, 0xFFFFFE00u, 0xFFFFFA00u, 0u);
+        o[i] = floatBitsToUint(std_normal(a[i & 3u], 0u));
+    } else if (p.mode == 0u) {
+        uvec4 w = philox4x32_10(ctr, key);
+        o[4u * i] = w.x; o[4u * i + 1u] = w.y; o[4u * i + 2u] = w.z; o[4u * i + 3u] = w.w;
+    } else if (p.mode == 2u) {
+        o[i] = poisson(p.mu, ctr, key);
+    } else if (p.mode == 3u) {
+        uvec4 w = philox4x32_10(ctr, key);
+        o[i] = floatBitsToUint(lognormal(p.mu_ln, p.sigma_ln, w.x, w.y));
+    } else {
+        uint k = poisson(p.mu, ctr, key);
+        atomicMax(o[0], k);
+        if (k > 30u) atomicAdd(o[1], 1u);
+    }
+}

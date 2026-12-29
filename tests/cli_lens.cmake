@@ -1,0 +1,46 @@
+# cmake -DCLI=... -DSONY=<CC0 Sony ARW> -DNONE=<CC0 RAW without a profile> -DOUTDIR=... -P cli_lens.cmake
+# cli_lens (plan 20 task 3, P20-R13): `otaru-cli decode IN OUT --lens` writes the lens-corrected floats when the photo has a profile,
+# else the same bytes as `decode IN OUT`. NONE: a.npy and b.npy (with --lens) are equal; SONY: they differ. --lens with --codes is a
+# usage error (exit 2). OUTDIR is emptied first and removed at the end (the decodes are hundreds of MB).
+foreach(v CLI SONY NONE OUTDIR)
+    if(NOT DEFINED ${v})
+        message(FATAL_ERROR "missing -D${v}")
+    endif()
+endforeach()
+file(REMOVE_RECURSE ${OUTDIR})
+file(MAKE_DIRECTORY ${OUTDIR})
+
+function(decode in out)   # extra arguments: decode's own
+    execute_process(COMMAND ${CLI} decode ${in} ${out} ${ARGN} RESULT_VARIABLE rc OUTPUT_VARIABLE o ERROR_VARIABLE e)
+    message(STATUS "otaru-cli decode ${in} ${out} ${ARGN}: ${o}${e}")
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "otaru-cli decode failed (exit ${rc})")
+    endif()
+endfunction()
+
+foreach(case NONE SONY)
+    decode(${${case}} ${OUTDIR}/a.npy)
+    decode(${${case}} ${OUTDIR}/b.npy --lens)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUTDIR}/a.npy ${OUTDIR}/b.npy RESULT_VARIABLE differ)
+    if(case STREQUAL "NONE" AND NOT differ EQUAL 0)
+        message(FATAL_ERROR "decode --lens of a photo with no profile is not the plain decode's bytes")
+    endif()
+    if(case STREQUAL "SONY" AND differ EQUAL 0)
+        message(FATAL_ERROR "decode --lens of the CC0 Sony (a profile) is the plain decode's bytes")
+    endif()
+    message(STATUS "${case}: --lens bytes ${differ} (0: the same)")
+    file(REMOVE ${OUTDIR}/a.npy ${OUTDIR}/b.npy)
+endforeach()
+
+execute_process(COMMAND ${CLI} decode ${SONY} ${OUTDIR}/c.npy --lens --codes ${OUTDIR}/d.npy RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+if(NOT rc EQUAL 2)
+    message(FATAL_ERROR "decode --lens --codes: exit ${rc}, not the usage error 2")
+endif()
+execute_process(COMMAND ${CLI} decode ${SONY} ${OUTDIR}/c.npy --codes ${OUTDIR}/d.npy --lens RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+if(NOT rc EQUAL 2)
+    message(FATAL_ERROR "decode --codes --lens: exit ${rc}, not the usage error 2")
+endif()
+if(EXISTS ${OUTDIR}/c.npy OR EXISTS ${OUTDIR}/d.npy)
+    message(FATAL_ERROR "a usage error wrote a file")
+endif()
+file(REMOVE_RECURSE ${OUTDIR})

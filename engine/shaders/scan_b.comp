@@ -1,0 +1,27 @@
+#version 450
+// scanning.scan, second half (research A.3 S1e): XYZ (glare added) -> linear output RGB = m_scan * xyz.
+// Plan 29 task 4, the Paper "Invert" (invert 1): then per channel t = max(rgb / base, tmin), rgb = k (t^-g - 1) (InvertConstants).
+// In place is fine: a pixel reads its three values before it writes them.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(push_constant) uniform P {
+    vec4 m[3];   // rows of m_scan, w unused
+    vec4 base, k, g, tmin;   // InvertConstants, w unused
+    uint width, height, invert;
+} p;
+
+void main() {
+    uvec2 gi = gl_GlobalInvocationID.xy;
+    if (gi.x >= p.width || gi.y >= p.height) return;
+    uint i = (gi.y * p.width + gi.x) * 3u;
+    vec3 xyz = vec3(src[i], src[i + 1u], src[i + 2u]);
+    vec3 rgb = vec3(dot(p.m[0].xyz, xyz), dot(p.m[1].xyz, xyz), dot(p.m[2].xyz, xyz));
+    if (p.invert != 0u) {
+        vec3 t = max(rgb / p.base.xyz, p.tmin.xyz);   // denser than the film's D-max (or <= 0, out of the gamut): as D-max
+        rgb = p.k.xyz * (exp2(-p.g.xyz * log2(t)) - 1.0);
+    }
+    dst[i] = rgb.x;
+    dst[i + 1u] = rgb.y;
+    dst[i + 2u] = rgb.z;
+}

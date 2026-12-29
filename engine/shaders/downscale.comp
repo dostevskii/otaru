@@ -1,0 +1,27 @@
+#version 450
+// One pass of the exact area (box) downscale (engine/downscale.hpp) on pixel-interleaved RGB: along rows (vertical = 0,
+// dst_h == src_h) or along columns (vertical = 1, dst_w == src_w). Output o of n -> m samples covers the input interval
+// [o n / m, (o + 1) n / m). In units of 1/m input sample that is [o n, o n + n) and input i is [i m, i m + m), so the
+// overlaps are integers; input i weighs overlap / n (the weights sum to 1).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer Src { float src[]; };
+layout(std430, binding = 1) writeonly buffer Dst { float dst[]; };
+layout(push_constant) uniform P { uint src_w, src_h, dst_w, dst_h, vertical; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.dst_w || g.y >= p.dst_h) return;
+    bool v = p.vertical != 0u;
+    uint n = v ? p.src_h : p.src_w, m = v ? p.dst_h : p.dst_w;
+    uint a = (v ? g.y : g.x) * n, b = a + n;
+    vec3 s = vec3(0.0);
+    for (uint i = a / m; i * m < b; ++i) {
+        float w = float(min(b, i * m + m) - max(a, i * m)) / float(n);
+        uint k = (v ? i * p.src_w + g.x : g.y * p.src_w + i) * 3u;
+        s += w * vec3(src[k], src[k + 1u], src[k + 2u]);
+    }
+    uint k = (g.y * p.dst_w + g.x) * 3u;
+    dst[k] = s.x;
+    dst[k + 1u] = s.y;
+    dst[k + 2u] = s.z;
+}

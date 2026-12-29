@@ -1,0 +1,7 @@
+Source repository: https://github.com/andreavolpato/spektrafilm.git
+Commit: 28bf883e1672e884307edc75852549376e13644e
+Date: 2026-07-08
+Files copied unchanged from src/spektrafilm/data (excluding *.py and __pycache__).
+Excluded: ^luts/spectral_upsampling/[^/]+_reflectance_xy_tc\.(npy|toml)$ (P10-R11: reflectance LUTs not used by OTARU). BW profile set included (M7d1).
+Profiles and LUTs © Andrea Volpato, CC BY-SA 4.0 + license/SPEKTRAFILM_LICENSE.txt
+The presets TOMLs (presets/*.toml), the Hoya CSVs (filters/colored/hoya/*.csv) and the filter database (filters/neutral_print_filters.json) fall under the upstream repository's GPL-3.0 (its LICENSE).

@@ -1,0 +1,25 @@
+#version 450
+// Exact float32 maximum (research B.2, np.max(raw)): each workgroup strides over src[0..n) and writes its maximum to
+// dst[workgroup]; a second dispatch with one workgroup on those maxima gives the result in dst[0]. An empty range
+// gives -inf.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer Src { float src[]; };
+layout(std430, binding = 1) writeonly buffer Dst { float dst[]; };
+layout(push_constant) uniform P { uint n; } p;
+
+shared float s[256];
+
+void main() {
+    uint t = gl_LocalInvocationID.x;
+    float m = uintBitsToFloat(0xff800000u);   // -inf
+    for (uint i = gl_GlobalInvocationID.x; i < p.n; i += gl_NumWorkGroups.x * 256u) m = max(m, src[i]);
+    s[t] = m;
+    memoryBarrierShared();
+    barrier();
+    for (uint h = 128u; h > 0u; h >>= 1) {
+        if (t < h) s[t] = max(s[t], s[t + h]);
+        memoryBarrierShared();
+        barrier();
+    }
+    if (t == 0u) dst[gl_WorkGroupID.x] = s[0];
+}

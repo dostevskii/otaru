@@ -1,0 +1,11 @@
+The part of spektrafilm's profile factory that tools/films/make_film.py runs.
+
+Source repository: https://github.com/andreavolpato/spektrafilm
+Commit: 9428440eb2476910d8ada11a86ea11368ddd84d1 (2026-03-16)
+Copyright (c) Andrea Volpato, GPL-3.0 (LICENSE in this folder is the commit's own).
+Files copied unchanged from the commit's src/: profiles_factory/ and spectral_film_lab/, only the modules and the data
+that the factory loads.
+
+make_film.py replaces the profile loader and the densitometer matrix when it runs; the files stay as they are.
+
+Not from spektrafilm, written for OTARU (GPL-3.0-only): lmfit.py, spectral_film_lab/runtime/process.py, this file.

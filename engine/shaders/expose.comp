@@ -1,0 +1,76 @@
+#version 450
+// filming.expose up to raw_film (research A.3 E1-E8, B.1): linear RGB -> linear film raw.
+//   xyz = M rgb; b = X+Y+Z; xy = xyz.xy / max(b, 1e-10); tc = tri2quad(xy)
+//   raw = MitchellBicubic(tc_lut, tc) * (b, NaN -> 0) * gain
+// The spatial effects follow on raw; to_log.comp then takes log10(max(raw, 0) + 1e-10).
+// The lookup mirrors lookup_tc_lut (engine/precompute/filming.cpp, research D.3).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Lut { float lut[]; };   // {n,n,3}, C order
+layout(push_constant) uniform P {
+    vec4 m0, m1, m2;   // rows of M
+    float gain;
+    uint width, height, lut_n;
+} p;
+
+// Mitchell-Netravali, B = C = 1/3
+float mitchell(float t) {
+    float x = abs(t);
+    if (x < 1.0) return (1.0 / 6.0) * (7.0 * x * x * x - 12.0 * x * x + 16.0 / 3.0);
+    if (x < 2.0) return (1.0 / 6.0) * ((-7.0 / 3.0) * x * x * x + 12.0 * x * x - 20.0 * x + 32.0 / 3.0);
+    return 0.0;
+}
+
+// coordinate in [0, last]; at the top edge base = last - 1, frac = 1
+void base_frac(float c, float last, out int base, out float frac) {
+    c = clamp(c, 0.0, last);
+    if (c >= last) {
+        base = int(last) - 1;
+        frac = 1.0;
+    } else {
+        base = clamp(int(floor(c)), 0, int(last) - 1);   // the clamp only keeps a NaN coordinate's taps in bounds
+        frac = c - float(base);
+    }
+}
+
+// mirror about the edge sample
+int refl(int i, int n) { return i < 0 ? -i : (i >= n ? 2 * (n - 1) - i : i); }
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 rgb = vec3(src[k], src[k + 1u], src[k + 2u]);
+    vec3 xyz = vec3(dot(p.m0.xyz, rgb), dot(p.m1.xyz, rgb), dot(p.m2.xyz, rgb));
+    float b = xyz.x + xyz.y + xyz.z;
+    vec2 xy = xyz.xy / max(b, 1e-10);
+    // tri2quad
+    float tc0 = clamp((1.0 - xy.x) * (1.0 - xy.x), 0.0, 1.0);
+    float tc1 = clamp(xy.y / max(1.0 - xy.x, 1e-10), 0.0, 1.0);
+
+    int n = int(p.lut_n);
+    float last = float(n - 1);
+    int bx, by;
+    float fx, fy;
+    base_frac(tc0 * last, last, bx, fx);
+    base_frac(tc1 * last, last, by, fy);
+    float wx[4] = float[](mitchell(fx + 1.0), mitchell(fx), mitchell(fx - 1.0), mitchell(fx - 2.0));
+    float wy[4] = float[](mitchell(fy + 1.0), mitchell(fy), mitchell(fy - 1.0), mitchell(fy - 2.0));
+    vec3 acc = vec3(0.0);
+    float ws = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        int xi = refl(bx - 1 + i, n);
+        for (int j = 0; j < 4; ++j) {
+            int yj = refl(by - 1 + j, n);
+            float w = wx[i] * wy[j];
+            ws += w;
+            uint o = uint(xi * n + yj) * 3u;
+            acc += w * vec3(lut[o], lut[o + 1u], lut[o + 2u]);
+        }
+    }
+    vec3 raw = acc / ws * (isnan(b) ? 0.0 : b) * p.gain;
+    dst[k] = raw.x;
+    dst[k + 1u] = raw.y;
+    dst[k + 2u] = raw.z;
+}

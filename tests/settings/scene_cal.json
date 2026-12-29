@@ -1,0 +1,19 @@
+{
+ "film": "kodak_portra_400",
+ "scene": {
+  "shadows_tint": 20,
+  "red_hue": 30,
+  "red_saturation": 0,
+  "green_hue": 0,
+  "green_saturation": 0,
+  "blue_hue": 0,
+  "blue_saturation": 0,
+  "dehaze": 0,
+  "nr_luminance": 0,
+  "nr_luminance_detail": 50,
+  "nr_luminance_contrast": 0,
+  "nr_color": 0,
+  "nr_color_detail": 50,
+  "nr_color_smoothness": 50
+ }
+}

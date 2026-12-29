@@ -1,0 +1,64 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Output gamut compression (research A.5 "Output", spektrafilm compress_rgb_cam16ucs_chroma): rgb_lin -> rgb_compressed.
+//   J'a'b' = CAM16-UCS(rgb); J' = Jp_w knee(J' / Jp_w, 0.7, 1, 2.2); C' = hypot(a', b'), h' = atan2(b', a')
+//   C_max = bilinear table lookup (J', h'); C' = knee(C' / max(C_max, 1e-9), 0, 1, 6) max(C_max, 1e-9)
+//   rgb = CAM16-UCS^-1(J', C' cos h', C' sin h')
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+#include "cam16.glsl"
+layout(std430, binding = 2) readonly buffer K {
+    vec4 m_fwd[3];   // rows: output RGB -> q (cam16.glsl)
+    vec4 m_inv[3];   // rows: q -> output RGB
+    Cam16 cam;
+    float Jp_w;      // J' of the output white
+    float L0, L1;    // C_max lightness grid: first, last node (CMAX_NL nodes)
+    float h0, h_step;   // C_max hue grid: first node, step (CMAX_NH nodes, wraps)
+    float cmax[];    // {CMAX_NL, CMAX_NH}
+} k;
+layout(push_constant) uniform P { uint width, height; } p;
+
+const int CMAX_NL = 64, CMAX_NH = 720;
+
+// Reinhard knee (spektrafilm reinhard_knee): identity for d <= t, else t + (l-t) x / (1 + x^p)^(1/p), x = (d-t)/(l-t)
+float knee(float d, float t, float l, float pw) {
+    if (!(d > t)) return d;
+    float x = (d - t) / (l - t);
+    return t + (l - t) * (x / pow(1.0 + pow(x, pw), 1.0 / pw));
+}
+
+// spektrafilm _c_max_lookup: J' clipped to the grid, hue index wrapped, lower lightness node clamped to [0, NL-2].
+// Both hue indices stay in [0, NH-1] even for a NaN hue (int(NaN) is undefined; no robustBufferAccess).
+float cmax_lookup(float L, float h) {
+    L = clamp(L, k.L0, k.L1);
+    float hi = (h - k.h0) / k.h_step;
+    float hf = floor(hi);
+    int h_lo = clamp(int(hf - float(CMAX_NH) * floor(hf / float(CMAX_NH))), 0, CMAX_NH - 1);   // Python floor % NH (GLSL % of a negative is undefined)
+    int h_hi = (h_lo + 1) % CMAX_NH;
+    float h_frac = hi - hf;
+    float Li = (L - k.L0) / (k.L1 - k.L0) * float(CMAX_NL - 1);
+    int L_lo = clamp(int(floor(Li)), 0, CMAX_NL - 2);
+    float L_frac = Li - float(L_lo);
+    float v00 = k.cmax[L_lo * CMAX_NH + h_lo], v01 = k.cmax[L_lo * CMAX_NH + h_hi];
+    float v10 = k.cmax[(L_lo + 1) * CMAX_NH + h_lo], v11 = k.cmax[(L_lo + 1) * CMAX_NH + h_hi];
+    return v00 * (1.0 - L_frac) * (1.0 - h_frac) + v01 * (1.0 - L_frac) * h_frac + v10 * L_frac * (1.0 - h_frac) +
+           v11 * L_frac * h_frac;
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint i = (g.y * p.width + g.x) * 3u;
+    vec3 rgb = vec3(src[i], src[i + 1u], src[i + 2u]);
+    vec3 jab = cam16ucs_from_q(vec3(dot(k.m_fwd[0].xyz, rgb), dot(k.m_fwd[1].xyz, rgb), dot(k.m_fwd[2].xyz, rgb)), k.cam);
+    float Jp = knee(jab.x / k.Jp_w, 0.7, 1.0, 2.2) * k.Jp_w;
+    float Cp = length(jab.yz);
+    float hp = atan2_safe(jab.z, jab.y);
+    float cm = max(cmax_lookup(Jp, hp), 1e-9);
+    float Cn = knee(Cp / cm, 0.0, 1.0, 6.0) * cm;
+    vec3 q = cam16ucs_to_q(vec3(Jp, Cn * cos(hp), Cn * sin(hp)), k.cam);
+    dst[i] = dot(k.m_inv[0].xyz, q);
+    dst[i + 1u] = dot(k.m_inv[1].xyz, q);
+    dst[i + 2u] = dot(k.m_inv[2].xyz, q);
+}

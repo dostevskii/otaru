@@ -1,0 +1,33 @@
+#version 450
+// From SpektraLab https://github.com/JamesQiu2005/SpektraLab 87de3b6, GPL-3.0-or-later; modified 2026-11-20 (NOTICE).
+// The Tone Curve (plan 11, P11-R4) in place on rgb_out, the encoded values: Sources/Engine/Layer2Kernel.swift
+// l2Curve and l2Apply's curves (226-247). Clamp to [0, 1], the luma row as a gain on Rec.709 Y (l2Luma, :110) when
+// Y > 1e-4, clamp, the rgb row on each channel, then each channel's own row. engine/curves.cpp apply_tone_curve is the
+// CPU reference (double); the table is read as a + (b - a) f.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Io { float v[]; };
+layout(std430, binding = 1) readonly buffer Tab { float t[]; };   // five rows of 256: rgb, luma, red, green, blue
+layout(push_constant) uniform P { uint width, height; } p;
+
+// Row `row` at x: entry i is the curve at i / 255, and between two entries the line between them.
+float curve(float x, uint row) {
+    float s = clamp(x, 0.0, 1.0) * 255.0;
+    uint i = min(uint(s), 254u);
+    float f = s - float(i);
+    uint b = row * 256u + i;
+    return t[b] + (t[b + 1u] - t[b]) * f;
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 c = clamp(vec3(v[k], v[k + 1u], v[k + 2u]), 0.0, 1.0);
+    float ly = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(c * (ly > 1e-4 ? curve(ly, 1u) / ly : 1.0), 0.0, 1.0);
+    c = vec3(curve(c.r, 0u), curve(c.g, 0u), curve(c.b, 0u));
+    c = vec3(curve(c.r, 2u), curve(c.g, 3u), curve(c.b, 4u));
+    v[k] = c.r;
+    v[k + 1u] = c.g;
+    v[k + 2u] = c.b;
+}

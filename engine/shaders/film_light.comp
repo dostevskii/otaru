@@ -1,0 +1,45 @@
+#version 450
+// Light before the film (plan 15 task 4, P15-R7; the leak: spec item 133), in place on the linear film raw after the highlight boost:
+//   raw += front.rgb * 2^F + back.rgb * 2^B      (F, B: the leak field bilinear between its points, in stops; engine/film_leak.hpp)
+//        + led.rgb * mask(px - ox, py - oy)      (inside the mask only)
+// front, back and led already hold the light's colour through the film, the 18 % grey raw, the amount or the stamp's 2^ev and the
+// scene factor gain / to_log_scale (engine/pipeline.cpp). A pixel the light does not reach is not written (its bits stay).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Io { float raw[]; };
+layout(std430, binding = 1) readonly buffer Tab { float tab[]; };   // field_h x field_w x (F, B), then the mask (0..1)
+layout(push_constant) uniform P {
+    vec4 front, back, led;   // rgb, w unused
+    uint width, height, field_w, field_h;
+    uint mask_w, mask_h;
+    int ox, oy;
+} p;
+
+const float kDark = -14.0;   // film_leak.hpp's kLeakDark: no light
+
+vec2 field(uint x, uint y) {
+    uint i = (y * p.field_w + x) * 2u;
+    return vec2(tab[i], tab[i + 1u]);
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    vec3 add = vec3(0.0);
+    if (p.field_w > 0u) {
+        const vec2 at = clamp((vec2(g) + 0.5) / vec2(p.width, p.height) * vec2(p.field_w, p.field_h) - 0.5, vec2(0.0),
+                              vec2(p.field_w - 1u, p.field_h - 1u));
+        const uvec2 a = uvec2(at), b = min(a + 1u, uvec2(p.field_w - 1u, p.field_h - 1u));
+        const vec2 t = at - vec2(a);
+        const vec2 ev = mix(mix(field(a.x, a.y), field(b.x, a.y), t.x), mix(field(a.x, b.y), field(b.x, b.y), t.x), t.y);
+        if (ev.x > kDark) add += p.front.rgb * exp2(ev.x);
+        if (ev.y > kDark) add += p.back.rgb * exp2(ev.y);
+    }
+    int mx = int(g.x) - p.ox, my = int(g.y) - p.oy;
+    if (mx >= 0 && my >= 0 && mx < int(p.mask_w) && my < int(p.mask_h))
+        add += p.led.rgb * tab[p.field_w * p.field_h * 2u + uint(my) * p.mask_w + uint(mx)];
+    if (add == vec3(0.0)) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    raw[k] += add.x;
+    raw[k + 1u] += add.y;
+    raw[k + 2u] += add.z;
+}

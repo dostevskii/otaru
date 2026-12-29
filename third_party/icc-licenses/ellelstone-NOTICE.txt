@@ -1,0 +1,16 @@
+Elle Stone's well-behaved ICC profiles
+
+Source:   https://github.com/ellelstone/elles_icc_profiles, by Elle Stone (http://ninedegreesbelow.com/)
+Licence:  Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+          https://creativecommons.org/licenses/by-sa/3.0/
+          (legal code: https://creativecommons.org/licenses/by-sa/3.0/legalcode)
+
+The profile OTARU uses, unmodified, embedded in exported files:
+
+  ClayRGB-elle-V2-g22.icc   Adobe RGB (1998) exports (Adobe RGB primaries, gamma 563/256 = 2.19921875)
+    Its copyright tag: "Copyright 2016, Elle Stone (http://ninedegreesbelow.com/), CC-BY-SA 3.0 Unported
+    (https://creativecommons.org/licenses/by-sa/3.0/legalcode)."
+    SHA-256 471415EA7BA97274F34782701F0C0AE8864FFAA045CAF937AAA2B0B8935AF7AD
+
+The file ships in OTARU's data folder as data/spektrafilm/icc/ellelstone/ClayRGB-elle-V2-g22.icc, byte for byte as
+spektrafilm (https://github.com/andreavolpato/spektrafilm, commit 28bf883) vendors it from the repository above.

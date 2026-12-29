@@ -1,0 +1,245 @@
+#version 450
+// Canvas pass (P6-R7): an image buffer -> the swapchain's packed B8G8R8A8 pixels. Canvas pixel (x, y) covers the
+// displayed image's [ox + x*scale, ox + (x+1)*scale) x [oy + y*scale, oy + (y+1)*scale); the displayed (oriented,
+// full-resolution) image is the source stretched by (sx, sy) = oriented source size / image size. Resampling happens in
+// linear light: nearest neighbour when the view magnifies a full-resolution source (scale < 1, sx and sy >= 1, P8-R28;
+// a stretched preview stays bilinear), else exact box average when both axes shrink (ex, ey >= 1 source px per canvas
+// px), else bilinear at the pixel centre. Then clip, sRGB encode, the mask overlay (plan 24), the monitor LUT (tetrahedral, the twin of
+// display_color.cpp lut_lookup), pack, the card (framed), the canvas marks (marked, P11-R13: the clipping cover, the aspect
+// mask, the guide lines and the split line, in image space) and the overlay pictures (overlaid, P8-R29, P11-R13).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer SrcF { float srcf[]; };
+layout(std430, binding = 1) readonly buffer SrcU { uint srcu[]; };
+layout(std430, binding = 2) readonly buffer Lut { vec4 lut[]; };   // n^3, red fastest
+layout(std430, binding = 3) writeonly buffer Dst { uint dst[]; };
+// n, then per picture x, y, w, h and the word its pixels start at, then the pictures' premultiplied packed B8G8R8A8 pixels
+layout(std430, binding = 4) readonly buffer Ov { uint ov[]; };
+// P11-R13 (display/canvas.cpp): 0 segment count, 1 flags (1 mask, 2 clip, 4 split, 8 turn, 16 mask overlay), 2 mask colour, 3 guide
+// colour, 4 and 5 the clip's low and high colours, 6 split column, 8..11 the mask rectangle, 12..14 clip black, 15..17 clip white
+// (floats), 18..23 the turn's cos, sin, ax, ay, cx, cy (floats, P15c-R5), 24 and 25 the overlay m's width and height, 26..28 its
+// colour (sRGB-encoded floats), 29 its opacity (float) (plan 24), 32.. the segments' x0, y0, x1, y1 (floats, image px)
+layout(std430, binding = 5) readonly buffer Mk { uint mk[]; };
+// Plan 24 (P24-R13): the mask overlay's m, mk[24] x mk[25] float32 row-major; read only with flag 16
+layout(std430, binding = 6) readonly buffer Mv { float mv[]; };
+layout(push_constant) uniform P {
+    uint src_w, src_h, canvas_w, canvas_h;
+    float sx, sy, scale, ox;
+    float oy;
+    uint kind;      // 0 Encoded, 1 LinearAces, 2 Bgra8
+    uint flip;      // EXIF orientation 0 / 3 / 5 / 6
+    uint lut_n;     // 0: no LUT
+    uint bg;        // background, already packed
+    float img_w, img_h;
+    float corner_px;   // the card's top corners' radius in device px; 0: no card drawn
+    vec4 m0, m1, m2;   // rows of the 3x3 ACES -> linear sRGB matrix
+    uint outside, edge;   // packed: beyond the corners' arcs; the arcs and the top, left and right edges
+    uint x0, x1;          // the device columns this pass writes: [x0, x1)
+} p;
+
+// Packed B8G8R8A8 <-> (r, g, b, a) in 0..255.
+vec4 unpack(uint c) { return vec4(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u), float(c >> 24)); }
+uint pack(vec4 v) {
+    uvec4 q = uvec4(round(v));
+    return q.b | (q.g << 8) | (q.r << 16) | (q.a << 24);
+}
+
+// The card (P8-R4) over colour c at pixel g. In a top corner's square (side corner_px) the distance d from the pixel
+// centre to the arc's centre blends, each over one device px, the inside into `edge` past r - 1 and into `outside`
+// past r; elsewhere the left, right and top pixel rows are `edge`. The bottom row stays as it is.
+uint framed(uvec2 g, uint c) {
+    if (p.corner_px <= 0.0) return c;
+    float r = p.corner_px, w = float(p.canvas_w);
+    vec2 at = vec2(g) + 0.5;
+    float ax = at.x < r ? r : (at.x > w - r ? w - r : at.x);   // the arc centre's x; the pixel's own outside a corner
+    if (at.y < r && ax != at.x) {
+        float d = distance(at, vec2(ax, r));
+        float to_edge = clamp(d - r + 1.5, 0.0, 1.0), to_outside = clamp(d - r + 0.5, 0.0, 1.0);
+        return pack(mix(mix(unpack(c), unpack(p.edge), to_edge), unpack(p.outside), to_outside));
+    }
+    return g.x == 0u || g.x == p.canvas_w - 1u || g.y == 0u ? p.edge : c;
+}
+
+// P8-R29, P11-R13: the overlay pictures, in order, over colour c at pixel g when g lies in [x, x + w) x [y, y + h): o + (1 - a)
+// * c per channel (o premultiplied), rounded; n = 0: none. Plan 35: a picture whose offset word has the high bit (the film
+// border) holds sRGB colours, which go through the monitor LUT first.
+vec3 apply_lut(vec3 c);
+uint overlaid(uvec2 g, uint c) {
+    for (uint i = 0u; i < ov[0]; ++i) {
+        uint b = 1u + 5u * i;
+        uvec2 at = g - uvec2(ov[b], ov[b + 1u]);   // left of or above the picture it wraps to a huge value: outside too
+        if (at.x >= ov[b + 2u] || at.y >= ov[b + 3u]) continue;
+        vec4 o = unpack(ov[(ov[b + 4u] & 0x7FFFFFFFu) + at.y * ov[b + 2u] + at.x]);
+        if (ov[b + 4u] >= 0x80000000u && p.lut_n > 0u && o.a > 0.0) o.rgb = apply_lut(o.rgb / o.a) * o.a;
+        c = pack(vec4(o.rgb + (1.0 - o.a / 255.0) * unpack(c).rgb, 255.0));
+    }
+    return c;
+}
+
+float mkf(uint i) { return uintBitsToFloat(mk[i]); }
+
+// P11-R13: the marks over colour c at the pixel whose centre is `at` (image px); enc: its print colour before the LUT. In
+// order: the clipping cover (the right of the split only; any channel within kClipNear of the print's white end, else of its
+// black end; Encoded sources), the aspect mask outside its rectangle (m + (1 - a) * c), each guide line by its coverage of
+// the pixel (1 - the distance in device px from its centre to the segment, at most 1), then the split line. No marks: c.
+uint marked(uvec2 g, uint c, vec3 enc, vec2 at) {
+    uint flags = mk[1], nseg = mk[0];
+    if ((flags & 7u) == 0u && nseg == 0u) return c;
+    vec4 v = unpack(c);
+    if ((flags & 2u) != 0u && p.kind == 0u && ((flags & 4u) == 0u || g.x >= mk[6])) {
+        vec3 q = round(clamp(enc, 0.0, 1.0) * 255.0);
+        if (any(greaterThanEqual(q, vec3(mkf(15), mkf(16), mkf(17)) * 255.0 - 0.5))) v = vec4(unpack(mk[5]).rgb, 255.0);
+        else if (any(lessThanEqual(q, vec3(mkf(12), mkf(13), mkf(14)) * 255.0 + 0.5))) v = vec4(unpack(mk[4]).rgb, 255.0);
+    }
+    if ((flags & 1u) != 0u && (at.x < mkf(8) || at.y < mkf(9) || at.x >= mkf(10) || at.y >= mkf(11))) {
+        vec4 m = unpack(mk[2]);
+        v = vec4(m.rgb + (1.0 - m.a / 255.0) * v.rgb, 255.0);
+    }
+    float cover = 0.0;
+    for (uint i = 0u; i < nseg; ++i) {   // each segment's box (grown by one device px) first
+        uint b = 32u + 4u * i;
+        vec4 s = vec4(mkf(b), mkf(b + 1u), mkf(b + 2u), mkf(b + 3u));
+        if (at.x < min(s.x, s.z) - p.scale || at.x > max(s.x, s.z) + p.scale || at.y < min(s.y, s.w) - p.scale ||
+            at.y > max(s.y, s.w) + p.scale) continue;
+        vec2 d = s.zw - s.xy;
+        float len2 = dot(d, d), t = len2 > 0.0 ? clamp(dot(at - s.xy, d) / len2, 0.0, 1.0) : 0.0;
+        cover = max(cover, 1.0 - length(at - (s.xy + t * d)) / p.scale);
+    }
+    if (cover > 0.0) {
+        vec4 l = unpack(mk[3]);
+        v = vec4(mix(v.rgb, l.rgb + (1.0 - l.a / 255.0) * v.rgb, cover), 255.0);
+    }
+    if ((flags & 4u) != 0u && g.x == mk[6]) v = vec4(255.0);
+    return pack(v);
+}
+
+vec3 to_lin(vec3 v) {
+    vec3 a = abs(v);
+    return sign(v) * mix(a / 12.92, pow((a + 0.055) / 1.055, vec3(2.4)), greaterThan(a, vec3(0.04045)));
+}
+vec3 to_enc(vec3 v) {
+    return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, greaterThan(v, vec3(0.0031308)));
+}
+
+// Oriented source size.
+ivec2 osize() {
+    return (p.flip == 5u || p.flip == 6u) ? ivec2(int(p.src_h), int(p.src_w)) : ivec2(int(p.src_w), int(p.src_h));
+}
+
+// Linear-light colour of oriented source pixel (u, v), clamped to the edge.
+vec3 fetch(int u, int v) {
+    ivec2 o = osize();
+    u = clamp(u, 0, o.x - 1);
+    v = clamp(v, 0, o.y - 1);
+    int W = int(p.src_w), H = int(p.src_h);
+    ivec2 s;
+    if (p.flip == 3u) s = ivec2(W - 1 - u, H - 1 - v);
+    else if (p.flip == 5u) s = ivec2(W - 1 - v, u);
+    else if (p.flip == 6u) s = ivec2(v, H - 1 - u);
+    else s = ivec2(u, v);
+    uint i = uint(s.y) * p.src_w + uint(s.x);
+    if (p.kind == 2u) {
+        uint w = srcu[i];
+        return to_lin(vec3(float((w >> 16) & 255u), float((w >> 8) & 255u), float(w & 255u)) / 255.0);
+    }
+    vec3 c = vec3(srcf[3u * i], srcf[3u * i + 1u], srcf[3u * i + 2u]);
+    if (p.kind == 1u) return vec3(dot(p.m0.xyz, c), dot(p.m1.xyz, c), dot(p.m2.xyz, c));
+    return to_lin(c);
+}
+
+// Plan 24 (P24-R13): the overlay m at image point (cx, cy), bilinear, m stretched onto the image as the source is, clamped to the edge.
+float m_at(int u, int v) {
+    int mw = int(mk[24]), mh = int(mk[25]);
+    return mv[uint(clamp(v, 0, mh - 1) * mw + clamp(u, 0, mw - 1))];
+}
+float overlay_m(float cx, float cy) {
+    vec2 q = vec2(cx * float(mk[24]) / p.img_w, cy * float(mk[25]) / p.img_h) - 0.5;
+    ivec2 i = ivec2(floor(q));
+    vec2 f = q - vec2(i);
+    return mix(mix(m_at(i.x, i.y), m_at(i.x + 1, i.y), f.x), mix(m_at(i.x, i.y + 1), m_at(i.x + 1, i.y + 1), f.x), f.y);
+}
+
+vec4 L(uint r, uint g, uint b) { return lut[(b * p.lut_n + g) * p.lut_n + r]; }
+vec3 apply_lut(vec3 c) {
+    float n1 = float(p.lut_n - 1u);
+    vec3 x = clamp(c, 0.0, 1.0) * n1;
+    uvec3 i = uvec3(min(floor(x), vec3(n1 - 1.0)));
+    vec3 f = x - vec3(i);
+    vec3 c000 = L(i.r, i.g, i.b).rgb, c111 = L(i.r + 1u, i.g + 1u, i.b + 1u).rgb;
+    vec3 a, b;   // the two inner vertices of the tetrahedron, entered along the largest then the middle fraction
+    float w0, w1, w2;
+    if (f.r >= f.g) {
+        if (f.g >= f.b) { a = L(i.r + 1u, i.g, i.b).rgb; b = L(i.r + 1u, i.g + 1u, i.b).rgb; w0 = f.r; w1 = f.g; w2 = f.b; }
+        else if (f.r >= f.b) { a = L(i.r + 1u, i.g, i.b).rgb; b = L(i.r + 1u, i.g, i.b + 1u).rgb; w0 = f.r; w1 = f.b; w2 = f.g; }
+        else { a = L(i.r, i.g, i.b + 1u).rgb; b = L(i.r + 1u, i.g, i.b + 1u).rgb; w0 = f.b; w1 = f.r; w2 = f.g; }
+    } else {
+        if (f.b >= f.g) { a = L(i.r, i.g, i.b + 1u).rgb; b = L(i.r, i.g + 1u, i.b + 1u).rgb; w0 = f.b; w1 = f.g; w2 = f.r; }
+        else if (f.b >= f.r) { a = L(i.r, i.g + 1u, i.b).rgb; b = L(i.r, i.g + 1u, i.b + 1u).rgb; w0 = f.g; w1 = f.b; w2 = f.r; }
+        else { a = L(i.r, i.g + 1u, i.b).rgb; b = L(i.r + 1u, i.g + 1u, i.b).rgb; w0 = f.g; w1 = f.r; w2 = f.b; }
+    }
+    return c000 + w0 * (a - c000) + w1 * (b - a) + w2 * (c111 - b);
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.canvas_w || g.y >= p.canvas_h || g.x < p.x0 || g.x >= p.x1) return;
+    uint o = g.y * p.canvas_w + g.x;
+    float ix0 = p.ox + float(g.x) * p.scale, iy0 = p.oy + float(g.y) * p.scale;   // footprint in image coordinates
+    float cx = ix0 + 0.5 * p.scale, cy = iy0 + 0.5 * p.scale;
+    vec2 frame = vec2(cx, cy);   // where the marks are drawn
+    float cover = 1.0;   // the part of the pixel the turned picture covers; an unturned picture's edge is a hard one
+    if ((mk[1] & 8u) != 0u) {
+        // P15c-R5: the footprint moves to the turned point C + R (f - A), as a shift so an identity turn adds exactly 0
+        vec2 d = frame - vec2(mkf(20), mkf(21));
+        float c0 = mkf(18) - 1.0, s0 = mkf(19);
+        vec2 shift = (vec2(mkf(22), mkf(23)) - vec2(mkf(20), mkf(21))) + vec2(c0 * d.x + s0 * d.y, c0 * d.y - s0 * d.x);
+        ix0 += shift.x, iy0 += shift.y, cx += shift.x, cy += shift.y;
+        if (s0 != 0.0) {
+            // Item 122: bilinear coverage at the turned edges, as negs's crop view; an edge pixel samples the nearest point of the picture
+            vec2 at = vec2(cx, cy), size = vec2(p.img_w, p.img_h);
+            vec2 e = clamp(min(at, size - at) / p.scale + 0.5, 0.0, 1.0);
+            cover = e.x * e.y;
+            if (cover > 0.0) {
+                vec2 in_ = clamp(at, vec2(0.0), size);
+                ix0 += in_.x - cx, iy0 += in_.y - cy, cx = in_.x, cy = in_.y;
+            }
+        }
+    }
+    if (cover <= 0.0) { dst[o] = overlaid(g, framed(g, p.bg)); return; }
+    if (cover == 1.0 && (cx < 0.0 || cy < 0.0 || cx >= p.img_w || cy >= p.img_h)) { dst[o] = overlaid(g, framed(g, p.bg)); return; }
+    vec2 s = vec2(p.sx, p.sy);
+    ivec2 os = osize();
+    vec3 c = vec3(0.0);
+    if (p.scale < 1.0 && p.sx >= 1.0 && p.sy >= 1.0) {
+        // A magnifying view of a full-resolution source (P8-R28): the oriented source pixel under the footprint's
+        // centre (nearest neighbour). A stretched source (a preview) stays bilinear (Task 16 fix round 1).
+        c = fetch(int(floor(cx * s.x)), int(floor(cy * s.y)));
+    } else if (p.scale * p.sx >= 1.0 && p.scale * p.sy >= 1.0) {
+        // Exact box over the footprint in oriented source pixels, clipped to the image.
+        float x0 = max(ix0 * s.x, 0.0), x1 = min((ix0 + p.scale) * s.x, float(os.x));
+        float y0 = max(iy0 * s.y, 0.0), y1 = min((iy0 + p.scale) * s.y, float(os.y));
+        float wsum = 0.0;
+        for (int v = int(floor(y0)); float(v) < y1; ++v) {
+            float wy = min(float(v + 1), y1) - max(float(v), y0);
+            for (int u = int(floor(x0)); float(u) < x1; ++u) {
+                float w = wy * (min(float(u + 1), x1) - max(float(u), x0));
+                c += w * fetch(u, v);
+                wsum += w;
+            }
+        }
+        c /= wsum;
+    } else {
+        vec2 q = vec2(cx, cy) * s - 0.5;
+        ivec2 i = ivec2(floor(q));
+        vec2 f = q - vec2(i);
+        c = mix(mix(fetch(i.x, i.y), fetch(i.x + 1, i.y), f.x), mix(fetch(i.x, i.y + 1), fetch(i.x + 1, i.y + 1), f.x), f.y);
+    }
+    c = to_enc(clamp(c, 0.0, 1.0));
+    vec3 enc = c;
+    // plan 24 (P24-R13): the mask overlay, before the monitor LUT (the clipping cover keeps the print's own colour)
+    if ((mk[1] & 16u) != 0u) c = mix(c, vec3(mkf(26), mkf(27), mkf(28)), mkf(29) * clamp(overlay_m(cx, cy), 0.0, 1.0));
+    if (p.lut_n > 0u) c = apply_lut(c);
+    uvec3 q = uvec3(round(clamp(c, 0.0, 1.0) * 255.0));
+    uint px = marked(g, framed(g, q.b | (q.g << 8) | (q.r << 16) | (255u << 24)), enc, frame);
+    if (cover < 1.0) px = pack(mix(unpack(framed(g, p.bg)), unpack(px), cover));
+    dst[o] = overlaid(g, px);
+}

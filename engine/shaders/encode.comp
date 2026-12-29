@@ -1,0 +1,32 @@
+#version 450
+// Output encoding (research A.3 S3): rgb' = m_out_to_out * rgb, then the output space's transfer function, colour's
+// cctf_encoding of the space as spektrafilm applies it (runtime/stages/scanning.py:156-165@28bf883, P10-R23):
+//   tf 0 = sRGB and Display P3 (eotf_inverse_sRGB): L <= 0.0031308 ? 12.92 L : 1.055 L^(1/2.4) - 0.055 (negative
+//          values stay on the linear segment).
+//   tf 1 = Adobe RGB (1998) (gamma_function(L, 1 / (563/256)), negative_number_handling "Indeterminate": L ** e, NaN for
+//          L < 0 as numpy gives; the writers clip NaN to 0 as they clip negatives).
+//   tf 2 = ProPhoto RGB (cctf_encoding_ROMMRGB): L < 1/512 ? 16 L : L^(1/1.8) (negative values on the linear segment).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(push_constant) uniform P {
+    vec4 m[3];   // rows of m_out_to_out, w unused
+    uint width, height, tf;
+} p;
+
+float oetf(float L) {
+    switch (p.tf) {
+        case 0u: return L <= 0.0031308 ? 12.92 * L : 1.055 * pow(L, 1.0 / 2.4) - 0.055;   // sRGB
+        case 1u: return L > 0.0 ? pow(L, 256.0 / 563.0) : L == 0.0 ? 0.0 : uintBitsToFloat(0x7FC00000u);   // Adobe
+        case 2u: return 0.001953125 > L ? 16.0 * L : pow(L, 1.0 / 1.8);   // ROMM: E_t = 16^(1.8 / (1 - 1.8)) = 1/512
+    }
+    return L;   // unreachable: the CPU sends only the ids above
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    vec3 rgb = vec3(src[k], src[k + 1u], src[k + 2u]);
+    for (uint c = 0u; c < 3u; ++c) dst[k + c] = oetf(dot(p.m[c].xyz, rgb));
+}

@@ -1,0 +1,45 @@
+#version 450
+// Ported from negs https://github.com/noahhaasis/negs crates/spektrafilm-shaders/wgsl/grain_sum_reduce.wgsl @26c903b, GPL-3.0-only, modified 2026-11-20
+// Per-channel float32 sums of two RGB images (plan 10 P10-R16: the grain unsharp mask's mass before and after,
+// model/diffusion.py:49-53@28bf883), in two passes like max_reduce.comp. Entry i of a is a[stride i + c], of b
+// b[stride i + b_off + c], c = 0..2.
+//   pass 1 (stride 3, b_off 0, a and b the images, n pixels): each workgroup strides over the entries and writes its
+//          six sums to dst[6 workgroup ...]: sum a r, g, b, then sum b r, g, b;
+//   pass 2 (stride 6, b_off 3, a = b = those partial sums, n workgroups of pass 1), one workgroup: dst[0..2] = sum a,
+//          dst[3..5] = sum b.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer A { float a[]; };
+layout(std430, binding = 1) readonly buffer B { float b[]; };
+layout(std430, binding = 2) writeonly buffer Dst { float dst[]; };
+layout(push_constant) uniform P { uint n, stride, b_off; } p;
+
+shared vec3 sa[256], sb[256];
+
+void main() {
+    uint t = gl_LocalInvocationID.x;
+    vec3 x = vec3(0.0), y = vec3(0.0);
+    for (uint i = gl_GlobalInvocationID.x; i < p.n; i += gl_NumWorkGroups.x * 256u) {
+        uint ka = p.stride * i, kb = ka + p.b_off;
+        x += vec3(a[ka], a[ka + 1u], a[ka + 2u]);
+        y += vec3(b[kb], b[kb + 1u], b[kb + 2u]);
+    }
+    sa[t] = x;
+    sb[t] = y;
+    memoryBarrierShared();
+    barrier();
+    for (uint h = 128u; h > 0u; h >>= 1) {
+        if (t < h) {
+            sa[t] += sa[t + h];
+            sb[t] += sb[t + h];
+        }
+        memoryBarrierShared();
+        barrier();
+    }
+    if (t == 0u) {
+        uint o = 6u * gl_WorkGroupID.x;
+        for (uint c = 0u; c < 3u; ++c) {
+            dst[o + c] = sa[0][c];
+            dst[o + 3u + c] = sb[0][c];
+        }
+    }
+}

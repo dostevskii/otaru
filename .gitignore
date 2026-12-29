@@ -1,0 +1,14 @@
+build/
+third_party/LibRaw-0.22.0/
+third_party/LibRaw-0.22.3/
+third_party/LibRaw-a8f6488f/
+third_party/zlib-*/
+third_party/libjpeg-turbo-*/
+third_party/libjxl-0.13.0/
+third_party/nlohmann/
+third_party/_downloads/
+.vscode/
+.playwright-mcp/
+__pycache__/
+test-renders/
+data/borders/scans/

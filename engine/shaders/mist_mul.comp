@@ -1,0 +1,38 @@
+#version 450
+// Spectrum products of the mist convolution (engine/mist.hpp) in place on an ny x nx grid. k holds the three real
+// kernel spectra as one quadrant each (P23b-R2): channel c at c * Q, Q = (nx/2 + 1) * (ny/2 + 1), the cell (x, y) at
+// min(y, ny - y) * (nx/2 + 1) + min(x, nx - x) (the kernel is even on both axes, so k[-k] = k[k]).
+// mode 0: g is the spectrum of Z = R + iG; the two channel spectra are split with Z[-k] at
+//   ((ny - ky) mod ny, (nx - kx) mod nx): X_R = (Z[k] + conj(Z[-k])) / 2, X_G = (Z[k] - conj(Z[-k])) / (2i),
+//   g[k] = K_R X_R + i K_G X_G. Each y[k] needs Z[-k] too, so the invocation of the lower index of the pair (k, -k)
+//   reads both and writes both (P8-R31: no second grid; the same arithmetic per element).
+// mode 1: g is the spectrum of B, multiplied by K_B.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer G { vec2 g[]; };
+layout(std430, binding = 1) readonly buffer K { float k[]; };
+layout(push_constant) uniform P { uint nx, ny, mode; } p;
+
+vec2 product(vec2 zk, vec2 zm, uint q, uint n) {   // y[k] from Z[k] and Z[-k] = zm; q: the quadrant cell of k
+    vec2 czm = vec2(zm.x, -zm.y);                   // conj(Z[-k])
+    vec2 xr = (zk + czm) / 2.0;
+    vec2 d = zk - czm;
+    vec2 xg = vec2(d.y, -d.x) / 2.0;                // d / (2i)
+    return k[q] * xr + k[n + q] * vec2(-xg.y, xg.x);   // K_R X_R + K_G (i X_G)
+}
+
+void main() {
+    uvec2 c = gl_GlobalInvocationID.xy;
+    if (c.x >= p.nx || c.y >= p.ny) return;
+    uint n = (p.nx / 2u + 1u) * (p.ny / 2u + 1u), i = c.y * p.nx + c.x;
+    // the quadrant cell of (c.x, c.y), also that of its mirror -k: min(v, N - v) is the same for v and (N - v) mod N
+    uint q = min(c.y, p.ny - c.y) * (p.nx / 2u + 1u) + min(c.x, p.nx - c.x);
+    if (p.mode == 1u) {
+        g[i] *= k[2u * n + q];
+        return;
+    }
+    uint m = ((p.ny - c.y) % p.ny) * p.nx + (p.nx - c.x) % p.nx;
+    if (m < i) return;   // the pair's lower index does it
+    vec2 zi = g[i], zm = g[m];
+    g[i] = product(zi, zm, q, n);
+    if (m != i) g[m] = product(zm, zi, q, n);
+}

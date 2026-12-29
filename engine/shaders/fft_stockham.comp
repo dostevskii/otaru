@@ -1,0 +1,82 @@
+#version 450
+// One Stockham stage of radix r (2, 3 or 5) of the 1D complex FFTs along one axis of a row-major complex64 grid
+// (engine/fft.hpp). With N the transform length, m = N / r and L = ns r (ns = product of the radices of the earlier
+// stages), invocation j of a line (0 <= j < m, k = j mod ns) reads v_q = src[j + q m] (q < r), multiplies v_q (q >= 1)
+// by tw[tw_offset + k (r - 1) + q - 1] = exp(-2 pi i k q / L), does the r-point DFT y_p = sum_q v_q exp(-2 pi i p q / r)
+// with the roots tw[0..2] = exp(-2 pi i / 5), exp(-4 pi i / 5), exp(-2 pi i / 3), and writes y_p * scale to
+// dst[(j - k) r + k + p ns]. The table of the inverse holds the conjugates. The stages leave the transform in natural
+// order. The last stage of an axis (ns r = N) writes exactly the elements it reads, so src and dst may then be the same
+// buffer. Invocation t = (line, j): neighbouring invocations share a row (rows pass) or take adjacent columns (columns
+// pass), so each pass reads and writes contiguous memory. The grid of workgroups is 2D only to stay within 65535 per axis.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer Src { vec2 src[]; };
+layout(std430, binding = 1) writeonly buffer Dst { vec2 dst[]; };
+layout(std430, binding = 2) readonly buffer Tw { vec2 tw[]; };
+layout(push_constant) uniform P {
+    uint n;            // transform length N
+    uint lines;        // number of transforms
+    uint stride;       // element step along the axis: 1 (rows) or nx (columns)
+    uint line_stride;  // step between transforms: nx (rows) or 1 (columns)
+    uint ns;           // length of the sub-transforms done before this stage
+    uint radix;        // 2, 3 or 5
+    uint tw_offset;    // this stage's twiddles in tw
+    uint columns;      // 1: invocation-minor index is the line
+    uint groups_x;
+    float scale;       // 1, or 1 / (nx ny) on the last inverse stage
+} p;
+
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 mul_i(vec2 z) { return vec2(-z.y, z.x); }
+
+void main() {
+    uint t = (gl_WorkGroupID.y * p.groups_x + gl_WorkGroupID.x) * 256u + gl_LocalInvocationID.x;
+    uint m = p.n / p.radix;
+    if (t >= m * p.lines) return;
+    uint j, line;
+    if (p.columns != 0u) {
+        line = t % p.lines;
+        j = t / p.lines;
+    } else {
+        j = t % m;
+        line = t / m;
+    }
+    uint k = j % p.ns;
+    uint in0 = line * p.line_stride + j * p.stride, step_in = m * p.stride;
+    uint out0 = line * p.line_stride + ((j - k) * p.radix + k) * p.stride, step_out = p.ns * p.stride;
+    uint w = p.tw_offset + k * (p.radix - 1u);
+    vec2 v0 = src[in0];
+    if (p.radix == 2u) {
+        vec2 v1 = cmul(src[in0 + step_in], tw[w]);
+        dst[out0] = (v0 + v1) * p.scale;
+        dst[out0 + step_out] = (v0 - v1) * p.scale;
+    } else if (p.radix == 3u) {
+        // y1,2 = v0 + Re(w3) (v1 + v2) +- i Im(w3) (v1 - v2)
+        vec2 v1 = cmul(src[in0 + step_in], tw[w]);
+        vec2 v2 = cmul(src[in0 + 2u * step_in], tw[w + 1u]);
+        vec2 w3 = tw[2];
+        vec2 s = v1 + v2;
+        vec2 a = v0 + w3.x * s;
+        vec2 b = mul_i(w3.y * (v1 - v2));
+        dst[out0] = (v0 + s) * p.scale;
+        dst[out0 + step_out] = (a + b) * p.scale;
+        dst[out0 + 2u * step_out] = (a - b) * p.scale;
+    } else {
+        // y1,4 = v0 + Re(w1) s1 + Re(w2) s2 +- i (Im(w1) d1 + Im(w2) d2)
+        // y2,3 = v0 + Re(w2) s1 + Re(w1) s2 +- i (Im(w2) d1 - Im(w1) d2), s1,2 = v1 + v4, v2 + v3, d1,2 = v1 - v4, v2 - v3
+        vec2 v1 = cmul(src[in0 + step_in], tw[w]);
+        vec2 v2 = cmul(src[in0 + 2u * step_in], tw[w + 1u]);
+        vec2 v3 = cmul(src[in0 + 3u * step_in], tw[w + 2u]);
+        vec2 v4 = cmul(src[in0 + 4u * step_in], tw[w + 3u]);
+        vec2 w1 = tw[0], w2 = tw[1];
+        vec2 s1 = v1 + v4, d1 = v1 - v4, s2 = v2 + v3, d2 = v2 - v3;
+        vec2 a1 = v0 + w1.x * s1 + w2.x * s2;
+        vec2 b1 = mul_i(w1.y * d1 + w2.y * d2);
+        vec2 a2 = v0 + w2.x * s1 + w1.x * s2;
+        vec2 b2 = mul_i(w2.y * d1 - w1.y * d2);
+        dst[out0] = (v0 + s1 + s2) * p.scale;
+        dst[out0 + step_out] = (a1 + b1) * p.scale;
+        dst[out0 + 2u * step_out] = (a2 + b2) * p.scale;
+        dst[out0 + 3u * step_out] = (a2 - b2) * p.scale;
+        dst[out0 + 4u * step_out] = (a1 - b1) * p.scale;
+    }
+}

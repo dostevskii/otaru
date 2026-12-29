@@ -1,0 +1,9 @@
+{
+ "film": "kodak_portra_400",
+ "sharpen": {
+  "amount": 60,
+  "radius": 1.0,
+  "detail": 25,
+  "masking": 30
+ }
+}

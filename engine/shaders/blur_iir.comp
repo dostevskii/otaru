@@ -1,0 +1,161 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : enable
+// One pass of the Young-van Vliet recursive Gaussian in cascade form (research C.3, G.2) on pixel-interleaved RGB, along
+// rows (vertical = 0) or columns, one line per invocation; channel c = gl_GlobalInvocationID.y, channels whose p.mask
+// bit is 0 are left alone. Causal sweep over x from the state u1 = w1 = w2 = x[0], then anti-causal sweep over its
+// output y from u1 = w1 = w2 = y[n-1]. a = 1 - p, g = 1 - c1 - c2 per channel. The recursion and its float operations
+// are the same on both paths; only the memory access differs (research Q4.2, Q4.3):
+// - rows: a workgroup takes 64 rows x 3 channels and moves 32-pixel tiles between the buffer and shared memory with
+//   consecutive threads on consecutive addresses; the recursion runs on the shared tile.
+// - columns: adjacent invocations already read adjacent pixels; the next K samples are loaded together before the K
+//   recursion steps that use them.
+layout(local_size_x = 64, local_size_y = 3) in;
+layout(std430, binding = 0) restrict readonly buffer Src { float src[]; };
+layout(std430, binding = 1) restrict buffer Dst { float dst[]; };
+layout(push_constant) uniform P { uint width, height, vertical, mask; vec4 a, g, c2; } p;
+
+const uint K = 8u;
+const uint TW = 32u;    // tile width in pixels: 96 floats per tile row (load_tile and store_tile assume 32)
+const uint ROW = 97u;   // shared words per tile row (one spare word against bank conflicts)
+shared float tile[64u * ROW];
+
+// Moves the tile of the workgroup's rows at pixels x0 .. x0 + tw - 1 into shared memory (from dst when from_dst) or
+// back to dst (only the masked channels). The 192 invocations cover two 96-float tile rows per round, consecutive
+// invocations on consecutive addresses; all 32 rounds are issued together. Every element goes through the same
+// invocation in both directions, so a tile stored by store_tile reads back by load_tile without a buffer barrier.
+void load_tile(uint row0, uint x0, uint tw, bool from_dst) {
+    uint j = gl_LocalInvocationIndex % 96u, r0 = gl_LocalInvocationIndex / 96u;
+    [[unroll]] for (uint q = 0u; q < 32u; ++q) {
+        uint r = r0 + 2u * q;
+        if (row0 + r < p.height && j < 3u * tw) {
+            uint k = ((row0 + r) * p.width + x0) * 3u + j;
+            tile[r * ROW + j] = from_dst ? dst[k] : src[k];
+        }
+    }
+}
+
+void store_tile(uint row0, uint x0, uint tw) {
+    uint j = gl_LocalInvocationIndex % 96u, r0 = gl_LocalInvocationIndex / 96u;
+    [[unroll]] for (uint q = 0u; q < 32u; ++q) {
+        uint r = r0 + 2u * q;
+        if (row0 + r < p.height && j < 3u * tw && ((p.mask >> (j % 3u)) & 1u) != 0u)
+            dst[((row0 + r) * p.width + x0) * 3u + j] = tile[r * ROW + j];
+    }
+}
+
+// Every invocation of the workgroup reaches every barrier: rows past the image and unmasked channels only skip the
+// recursion.
+void rows() {
+    uint c = gl_LocalInvocationID.y;
+    uint row0 = gl_WorkGroupID.x * 64u;
+    bool on = row0 + gl_LocalInvocationID.x < p.height && ((p.mask >> c) & 1u) != 0u;
+    uint s = gl_LocalInvocationID.x * ROW + c;   // this line's first word in the tile, then every 3rd
+    float A = p.a[c], G = p.g[c], C2 = p.c2[c];
+    uint tiles = (p.width + TW - 1u) / TW;
+    float u1 = 0.0, w1 = 0.0, w2 = 0.0;
+    for (uint t = 0u; t < tiles; ++t) {
+        uint x0 = t * TW, tw = min(TW, p.width - x0);
+        barrier();   // store_tile of the previous tile has read the shared words
+        load_tile(row0, x0, tw, false);
+        barrier();
+        if (on) {
+            if (t == 0u) {
+                u1 = tile[s];
+                w1 = u1;
+                w2 = u1;
+            }
+            for (uint i = 0u; i < tw; ++i) {
+                float u = u1 + A * (tile[s + 3u * i] - u1);
+                float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+                tile[s + 3u * i] = w;
+                u1 = u;
+                w2 = w1;
+                w1 = w;
+            }
+        }
+        barrier();
+        store_tile(row0, x0, tw);
+    }
+    u1 = w1;   // w1 = y[n-1]
+    w2 = w1;
+    for (uint t = tiles; t > 0u; --t) {
+        uint x0 = (t - 1u) * TW, tw = min(TW, p.width - x0);
+        barrier();
+        load_tile(row0, x0, tw, true);
+        barrier();
+        if (on) {
+            for (uint i = tw; i > 0u; --i) {
+                uint k = s + 3u * (i - 1u);
+                float u = u1 + A * (tile[k] - u1);
+                float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+                tile[k] = w;
+                u1 = u;
+                w2 = w1;
+                w1 = w;
+            }
+        }
+        barrier();
+        store_tile(row0, x0, tw);
+    }
+}
+
+void main() {
+    if (p.vertical == 0u) {
+        rows();
+        return;
+    }
+    uint c = gl_GlobalInvocationID.y;
+    if (((p.mask >> c) & 1u) == 0u) return;
+    uint line = gl_GlobalInvocationID.x;
+    if (line >= p.width) return;
+    uint n = p.height;
+    uint stride = p.width * 3u;
+    uint i0 = line * 3u + c;
+    float A = p.a[c], G = p.g[c], C2 = p.c2[c];
+    float u1 = src[i0], w1 = u1, w2 = u1;
+    uint i = 0u;
+    for (; i + K <= n; i += K) {
+        float x[K];
+        [[unroll]] for (uint k = 0u; k < K; ++k) x[k] = src[i0 + (i + k) * stride];
+        [[unroll]] for (uint k = 0u; k < K; ++k) {
+            float u = u1 + A * (x[k] - u1);
+            float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+            dst[i0 + (i + k) * stride] = w;
+            u1 = u;
+            w2 = w1;
+            w1 = w;
+        }
+    }
+    for (; i < n; ++i) {
+        float u = u1 + A * (src[i0 + i * stride] - u1);
+        float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+        dst[i0 + i * stride] = w;
+        u1 = u;
+        w2 = w1;
+        w1 = w;
+    }
+    u1 = w1;   // w1 = y[n-1]
+    w2 = w1;
+    uint m = n;
+    for (; m >= K; m -= K) {
+        float x[K];
+        [[unroll]] for (uint k = 0u; k < K; ++k) x[k] = dst[i0 + (m - 1u - k) * stride];
+        [[unroll]] for (uint k = 0u; k < K; ++k) {
+            float u = u1 + A * (x[k] - u1);
+            float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+            dst[i0 + (m - 1u - k) * stride] = w;
+            u1 = u;
+            w2 = w1;
+            w1 = w;
+        }
+    }
+    for (; m > 0u; --m) {
+        uint k = i0 + (m - 1u) * stride;
+        float u = u1 + A * (dst[k] - u1);
+        float w = w1 + G * (u - w1) - C2 * (w1 - w2);
+        dst[k] = w;
+        u1 = u;
+        w2 = w1;
+        w1 = w;
+    }
+}

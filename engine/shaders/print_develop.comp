@@ -1,0 +1,16 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// printing.develop (research A.3 V1): log_e_print -> cmy_print, gamma = 1 so the axis is print_log_exposure.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer In { float src[]; };
+layout(std430, binding = 1) writeonly buffer Out { float dst[]; };
+layout(std430, binding = 2) readonly buffer Tab { float tab[]; };   // axis {256}, print_curves {256,3}
+layout(push_constant) uniform P { uint width, height; } p;
+#include "interp.glsl"
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    for (uint c = 0u; c < 3u; ++c) dst[k + c] = interp_curve(src[k + c], 0u, 256u, c);
+}

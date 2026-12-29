@@ -1,0 +1,40 @@
+#version 450
+// out = (1 - p_s) img + p_s blur in place on an H x W x 3 float image (diffusion.py:639), with the blurs of the
+// convolved grid g at (y + r, x + r) (engine/mist.hpp), after its inverse FFT. mode 0 (the R + iG product): R = Re g,
+// G = Im g; mode 1 (the B product): B = Re g; mode 2 (one lane, a BW image): R, G, B each blended with Re g. Each mode
+// writes only its channels.
+// s > 1 (plan 23 P23-R2: drag frames): the grid is of the s times smaller image (mist_pad.comp), ceil(width / s) x
+// ceil(height / s); the blur at a full pixel is read bilinearly at its centre's place in the small image,
+// ((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) clamped to it. s == 1: g at (y + r, x + r) itself.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer G { vec2 g[]; };
+layout(std430, binding = 1) buffer Img { float img[]; };
+layout(push_constant) uniform P {
+    float keep, add;   // 1 - p_s, p_s
+    uint width, height, nx, r, mode, s;
+} p;
+
+void main() {
+    uvec2 c = gl_GlobalInvocationID.xy;
+    if (c.x >= p.width || c.y >= p.height) return;
+    uint k = (c.y * p.width + c.x) * 3u;
+    vec2 v;
+    if (p.s > 1u) {
+        uint w2 = (p.width + p.s - 1u) / p.s, h2 = (p.height + p.s - 1u) / p.s;
+        vec2 u = clamp((vec2(c) + 0.5) / float(p.s) - 0.5, vec2(0.0), vec2(float(w2 - 1u), float(h2 - 1u)));
+        uvec2 a = uvec2(u), b = min(a + 1u, uvec2(w2 - 1u, h2 - 1u));
+        vec2 f = u - vec2(a);
+        uint r0 = (a.y + p.r) * p.nx + p.r, r1 = (b.y + p.r) * p.nx + p.r;
+        v = mix(mix(g[r0 + a.x], g[r0 + b.x], f.x), mix(g[r1 + a.x], g[r1 + b.x], f.x), f.y);
+    } else {
+        v = g[(c.y + p.r) * p.nx + c.x + p.r];
+    }
+    if (p.mode == 0u) {
+        img[k] = p.keep * img[k] + p.add * v.x;
+        img[k + 1u] = p.keep * img[k + 1u] + p.add * v.y;
+    } else if (p.mode == 1u) {
+        img[k + 2u] = p.keep * img[k + 2u] + p.add * v.x;
+    } else {
+        for (uint i = 0u; i < 3u; ++i) img[k + i] = p.keep * img[k + i] + p.add * v.x;
+    }
+}

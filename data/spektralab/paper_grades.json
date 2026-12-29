@@ -1,0 +1,48 @@
+{
+ "ilford_multigrade_iv_rc": {
+  "enlarger_illuminant": "TH-KG3",
+  "film": "kodak_tri_x_400",
+  "fitted_on": "OTARU 28bf883 engine, tools/fit_paper_grades.cpp",
+  "fitted": "2026-11-27",
+  "d_mid": 0.7357,
+  "k": 1.0,
+  "modified_from": "SpektraLab 87de3b6 engine/resources_product/paper_grades.json",
+  "grades": {
+   "00": {
+    "m_filter_neutral": 0.0,
+    "y_filter_neutral": 199.0,
+    "print_exposure": 0.5328
+   },
+   "0": {
+    "m_filter_neutral": 0.0,
+    "y_filter_neutral": 137.9,
+    "print_exposure": 0.6641
+   },
+   "1": {
+    "m_filter_neutral": 0.0,
+    "y_filter_neutral": 99.8,
+    "print_exposure": 0.8279
+   },
+   "2": {
+    "m_filter_neutral": 0.0,
+    "y_filter_neutral": 68.0,
+    "print_exposure": 1.0
+   },
+   "3": {
+    "m_filter_neutral": 0.0,
+    "y_filter_neutral": 34.1,
+    "print_exposure": 1.16
+   },
+   "4": {
+    "m_filter_neutral": 39.1,
+    "y_filter_neutral": 0.0,
+    "print_exposure": 1.3335
+   },
+   "5": {
+    "m_filter_neutral": 151.7,
+    "y_filter_neutral": 0.0,
+    "print_exposure": 1.3516
+   }
+  }
+ }
+}

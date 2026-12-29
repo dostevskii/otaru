@@ -1,0 +1,12 @@
+Source repository: https://github.com/noahhaasis/negs.git
+Commit: 26c903be9064b4fbfd46a8396620ba7e1e9bc1df
+Date: 2026-11-09
+Files copied unchanged (the commit's blobs, no line-ending conversion) from data/profiles and data/FOTUFILM_LICENSE.txt.
+Profiles © MUAStudio Inc. (Fotufilm, https://fotufilm.com), converted by negs; CC BY-SA 4.0 + license/FOTUFILM_LICENSE.txt (source, changes and full licence text).
+SHA-256 of each file:
+372a13c189606f20a3ba85e1c57b086ed84c097a054f77a3192cd63a1326755c  profiles/ilford_hp5_plus.json
+942e8ed067e381af98c202f86c4b5b6813e43c170cb8acd5016e7274d0df3903  profiles/ilford_fp4_plus.json
+b83c32d1dffd9770cc94a8eeaa47a8cf23a9a2d4550a295416c74dd4461c4773  profiles/ilford_delta_3200.json
+b8bb051bf838e64dc0a3b1e07a15c50f8127c81b03e7701dc9b648ddcbc45bec  profiles/kodak_tmax_100.json
+15fbc8294c13677fc861526e9f17e4bfdc85a33418913406b81646f3fb0b9576  profiles/fujifilm_acros_100_ii.json
+cd6ebe8e48447315f672be4f49ab5e67430c26550816dbaba77a68388acc8b0e  license/FOTUFILM_LICENSE.txt

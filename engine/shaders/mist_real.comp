@@ -1,0 +1,33 @@
+#version 450
+// Real kernel spectrum of channel c (engine/mist.hpp) from the transposed spectrum spec, p.ny rows of p.nx (row kx,
+// column ky): one quadrant (P23b-R2), k[c * Q + kx * (p.nx/2 + 1) + ky] = Re spec[kx * p.nx + ky] for kx <= p.ny/2,
+// ky <= p.nx/2, Q = (p.nx/2 + 1) * (p.ny/2 + 1); and the largest |Re| and |Im| of the whole grid into stats[2c] and
+// stats[2c + 1] (float bits: atomicMax orders non-negative floats like their values; the host zeroes stats first).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer S { vec2 spec[]; };
+layout(std430, binding = 1) writeonly buffer K { float k[]; };
+layout(std430, binding = 2) buffer Stats { uint stats[]; };
+layout(push_constant) uniform P { uint nx, ny, c; } p;
+
+shared vec2 peak[256];
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    uint l = gl_LocalInvocationIndex;
+    vec2 v = vec2(0.0);
+    if (g.x < p.nx && g.y < p.ny) {   // no early return: the barriers below need every invocation
+        v = spec[g.y * p.nx + g.x];
+        uint qx = p.nx / 2u + 1u;
+        if (g.x < qx && g.y <= p.ny / 2u) k[p.c * qx * (p.ny / 2u + 1u) + g.y * qx + g.x] = v.x;
+    }
+    peak[l] = abs(v);
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1) {
+        if (l < s) peak[l] = max(peak[l], peak[l + s]);
+        barrier();
+    }
+    if (l == 0u) {
+        atomicMax(stats[2u * p.c], floatBitsToUint(peak[0].x));
+        atomicMax(stats[2u * p.c + 1u], floatBitsToUint(peak[0].y));
+    }
+}

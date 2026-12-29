@@ -1,0 +1,48 @@
+Films made for OTARU from the makers' data sheets with tools/films (see its README.md). The inputs - the curves read from
+the sheets, and where each comes from - are tools/films/input/<stock>.json; the sheets themselves are not in the repository.
+
+Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/; full text: data/negs/license/FOTUFILM_LICENSE.txt),
+because spektrafilm's CC BY-SA 4.0 data went in: its print, film and densitometer data in the fits and the generic dyes of Superia 100
+(Andrea Volpato, https://github.com/andreavolpato/spektrafilm; data/spektrafilm/license/SPEKTRAFILM_LICENSE.txt).
+Method: spektrafilm's profile factory, commit 9428440 (2026-03-16, GPL-3.0, tools/films/factory), and its runtime, commit
+28bf883, with the recipe of negs (Noah Haasis, https://github.com/noahhaasis/negs, 91bf26d, tools/film_profiles, GPL-3.0-only).
+
+Fitted for every film: three normal CDFs per layer to the characteristic curves; the window of the spectral upsampling, to 99
+real reflectances (CIE 224:2017, in colour-science), held weakly to the middle of spektrafilm's windows; a small density
+scale per layer and exposure shift of red and blue that make a grey ramp neutral (each profile's metadata has the numbers).
+
+kodak_vision2_500t: KODAK VISION2 500T Color Negative Film 5218 / 7218 / SO-218, H-1-5218t, March 2006. Data (c) Eastman Kodak Company.
+  Read: page 3 F010_0220AC (characteristic curves), page 4 F010_0218AC (spectral sensitivity), F010_0221AC (the three dyes,
+  mid-scale neutral, minimum density), F010_0219AC (the peaks of the granularity curves, R 11, G 15, B 36: engine/settings.cpp),
+  all from the PDF's vector lines; the edge print's 5218 and EH from its text (app/film_border.cpp).
+  Fitted besides: the masking couplers and small changes of the dyes (0.024 D left against mid-scale - minimum, 400 to 700 nm).
+  Borrowed: the other grain values from Vision3 500T, its successor; the DIR couplers from spektrafilm's class of tungsten
+  cine negatives (no data sheet has either).
+  In doubt: the sheet's exposure and camera stop axes differ by 2 %; the exposure axis is used.
+
+fujifilm_superia_100: FUJICOLOR SUPERIA 100, AF3-007E, October 1998. Data (c) Fuji Photo Film Co., Ltd.
+  Read: page 4, characteristic curves, spectral sensitivity, spectral density of the mid-scale neutral and the minimum, traced from
+  the scanned graphs (about 0.01 D and 1 nm); diffuse RMS granularity 4, page 3.
+  Fitted besides: the masking couplers and small changes of the dyes (0.071 D left, more than the 0.03 of the other films: the
+  real dyes of 1998 are not the borrowed ones).
+  Borrowed: the three dyes, spektrafilm's generic ones for Fujifilm negatives (Film A of Giorgianni, Madden and Kriss 2009,
+  p. 112); the DIR couplers from spektrafilm's class of colour negatives, all times 0.94 so that these steep curves do not fold.
+  Left out: the fourth, cyan-sensitive layer.
+
+kodak_ektachrome_e100vs: KODAK PROFESSIONAL EKTACHROME Film E100VS, E-163, September 2005. Data (c) Eastman Kodak Company.
+  Read: page 5, the characteristic curves F002_0864AC, the spectral sensitivity, the three dyes F002_0795AC (400 to 700 nm), all
+  from the PDF's vector lines; diffuse RMS granularity 11.
+  Set by eye, not measured: the DIR couplers. The film was sold for its saturation, which comes from couplers that no data
+  sheet shows; with spektrafilm's class of colour slides it was as saturated as Ektachrome 100. All inhibition now goes to the
+  other layers (greys stay as they were), for 1.22 times the mean chroma of a ColorChecker. The strength is the owner's
+  choice, guided by photographs on the web of five people who used both this film and E100G (1.08 to 1.40 times, mean 1.2;
+  other subjects and scans, so only a rough guide). None of those photographs is in OTARU.
+
+filters/neutral_print_filters.json: solved on 28bf883 for the two negatives and the 13 colour prints of data/spektrafilm and
+data/negs. The black and white print kodak_2302 has no entry (it takes the default, as for most films).
+
+SHA-256 of each file:
+10419089a25f0820d7cfb9b4ce4b323187ba1889d880ee0edc5e89f255114b60  profiles/fujifilm_superia_100.json
+bc91e0c369a521a6b05e2231e7072b7f23de5bd5f912494bc7d078a22565669e  profiles/kodak_ektachrome_e100vs.json
+edf29f744d336970d56e6beb440598c77e9e8f37ae3a9d9f2e3313026439b7ce  profiles/kodak_vision2_500t.json
+e55df2e51f083039e67b5197f3b59a618c5b55cd8e8107bcdb2ceb4c6f62a621  filters/neutral_print_filters.json

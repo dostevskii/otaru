@@ -1,0 +1,17 @@
+#version 450
+// Plan 17c (P17c-R4): a RAW's 16-bit codes -> the input floats. Two codes are one word (little endian: code i is
+// (w[i >> 1] >> ((i & 1) * 16)) & 0xFFFF); each is looked up in the 65,536-float table the CPU made with code_value
+// (engine/code_value.hpp). No arithmetic on the values, only bits moved: the floats are the CPU's bit for bit, whatever
+// the GPU's float rules (OpFDiv is not correctly rounded). An odd count leaves half a last word unread.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer C { uint w[]; };
+layout(std430, binding = 1) readonly buffer L { float lut[]; };
+layout(std430, binding = 2) writeonly buffer O { float o[]; };
+layout(push_constant) uniform P { uint width, height; } p;
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    for (uint i = k; i < k + 3u; ++i) o[i] = lut[(w[i >> 1] >> ((i & 1u) * 16u)) & 0xFFFFu];
+}

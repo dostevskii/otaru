@@ -1,0 +1,40 @@
+#version 450
+// boost_highlights kernel (research B.2, utils/numba_boost_hightlights.py:5-24) in place on pixel-interleaved RGB:
+//   y = x for x <= x0r, else x + scale * f(a dx) with f(u) = exp(u) - u - 1 and dx = (x - x0r) * inv_m; zero != 0
+//   writes 0. The constants come from boost_curve() (engine/precompute/spatial.hpp).
+// Near the onset (image maximum just above x0r) scale = k m is large and u small, so float32 needs two guards:
+// x0r is the pair x0r_hi + x0r_lo (x0r_hi = the largest float <= x0r, so x <= x0r_hi is the double comparison) and
+// f uses its Taylor series below u = 0.5 instead of the cancelling exp form.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) buffer Data { float d[]; };
+layout(push_constant) uniform P { float x0r_hi, x0r_lo, inv_m, a, scale; uint width, height, zero; } p;
+
+// exp(u) - u - 1; series u^2 (1/2! + u/3! + ... + u^6/8!) for u < 0.5 (truncation < 4e-8 relative)
+float f(float u) {
+    if (u < 0.5) {
+        float s = 1.0 / 40320.0;
+        s = s * u + 1.0 / 5040.0;
+        s = s * u + 1.0 / 720.0;
+        s = s * u + 1.0 / 120.0;
+        s = s * u + 1.0 / 24.0;
+        s = s * u + 1.0 / 6.0;
+        s = s * u + 0.5;
+        return u * u * s;
+    }
+    return exp(u) - u - 1.0;   // a NaN u lands here and stays NaN
+}
+
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= p.width || g.y >= p.height) return;
+    uint k = (g.y * p.width + g.x) * 3u;
+    for (uint c = 0u; c < 3u; ++c) {
+        float x = d[k + c];
+        if (p.zero != 0u) {
+            d[k + c] = 0.0;
+        } else if (!(x <= p.x0r_hi)) {   // as Python: a NaN takes this branch and stays NaN
+            precise float dx = ((x - p.x0r_hi) - p.x0r_lo) * p.inv_m;   // x - x0r_hi is exact for x <= 2 x0r_hi
+            d[k + c] = x + p.scale * f(p.a * dx);
+        }
+    }
+}
