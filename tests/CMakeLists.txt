@@ -848,6 +848,12 @@ otaru_test(stage_cache test_stage_cache.cpp)
 target_link_libraries(test_stage_cache PRIVATE otaru_engine)
 add_dependencies(test_stage_cache otaru_data)
 
+# Prototype: a drag frame's stages after K2 on a part of the picture only (Pipeline::set_drag_area): the whole render's bits there
+# (oracle-free).
+otaru_test(visible_area test_visible_area.cpp)
+target_link_libraries(test_visible_area PRIVATE otaru_engine)
+add_dependencies(test_visible_area otaru_data)
+
 # The two curve passes (plan 11 task 2, P11-R3, P11-R4): scene_curve.comp and tone_curve.comp against the CPU
 # references of engine/curves on a synthetic 64x48 scene; identity curves add no pass (oracle-free).
 otaru_test(curves_gpu test_curves_gpu.cpp)

@@ -544,6 +544,7 @@ Kernel::Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_c
         cpci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT,
                       shader_, "main", nullptr};
         cpci.layout = pipeline_layout_;
+        cpci.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;   // DispatchArea
         vk_check(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline_),
                  "vkCreateComputePipelines");
     } catch (...) {
@@ -590,7 +591,8 @@ void Kernel::dispatch(std::span<Buffer* const> buffers, const void* push, uint32
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &set, 0, nullptr);
     if (push_bytes_) vkCmdPushConstants(cmd, pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_bytes_, push);
-    vkCmdDispatch(cmd, gx, gy, gz);
+    if (const auto& a = ctx_.area_; a[2]) vkCmdDispatchBase(cmd, a[0], a[1], 0, a[2], a[3], 1);
+    else vkCmdDispatch(cmd, gx, gy, gz);
     ctx_.profile_end(cmd, q, name_, ms_since(t0));
     ++ctx_.counters_.dispatches;
 }

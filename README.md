@@ -97,8 +97,8 @@ The keys follow Lightroom Classic where OTARU has the same command:
 | 5. Print and scan | The paper's dyes under the viewing light become colour again; the finishing edits apply here |
 
 - **The reference** — spektrafilm (Python, commit `28bf883`) is run beside OTARU in the tests, stage by stage
-- **Dragging** — at 100 % a moving slider shows the full-size render; fitted, the photo is computed at screen size. Letting go
-  computes it at full size
+- **Dragging** — at 100 % a moving slider shows the full-size render, computed only where the window shows the photo when
+  the edit allows it; the histogram waits until you let go. Fitted, the photo is computed at screen size. Letting go computes it at full size
 - **Exporting** — a batch uses the settings the photos had when Export was pressed, and skips a photo that fails
 
 ## Tech stack
@@ -127,7 +127,7 @@ docs/         # screenshots, how to register the MCP server (Korean)
 
 ## Getting started
 
-Download `OTARU-0.1.0-setup.exe` from [Releases](https://github.com/dostevskii/otaru/releases) and run it. OTARU needs
+Download `OTARU-0.1.1-setup.exe` from [Releases](https://github.com/dostevskii/otaru/releases) and run it. OTARU needs
 64-bit Windows 10 (1809) or later and a graphics card whose driver has Vulkan 1.3. The installer is not signed yet, so Windows may
 show "Windows protected your PC": choose **More info**, then **Run anyway**. The `.sha256` file beside it lets you check the download. Uninstalling leaves your
 catalogs, presets and settings in place.
@@ -147,7 +147,7 @@ pwsh tools/fetch-deps.ps1       # downloads LibRaw and nlohmann json, checks the
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.0-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
 ```
 
 ## Known limitations
@@ -263,7 +263,8 @@ C++와 Vulkan compute로 만들어서, 슬라이더를 끄는 동안에도 그�
 | 5. 인화와 스캔 | 관찰 광원 아래 인화지의 염료가 다시 색이 됩니다. 마무리 편집이 여기에 들어갑니다 |
 
 - **기준** — 시험에서 spektrafilm(Python, 커밋 `28bf883`)을 나란히 돌려 단계마다 견줍니다
-- **끄는 동안** — 100 % 보기에서는 끄는 동안에도 원본 크기로 계산합니다. 전체 보기에서는 화면 크기로 계산하고, 손을 놓으면
+- **끄는 동안** — 100 % 보기에서는 끄는 동안에도 원본 크기로 계산합니다. 편집이 허락하면 창에 보이는 부분만 계산하고,
+  히스토그램은 손을 놓을 때 바뀝니다. 전체 보기에서는 화면 크기로 계산하고, 손을 놓으면
   원본 크기로 다시 계산합니다
 - **내보내기** — 여러 장 내보내기는 Export를 누른 순간의 설정을 쓰고, 실패한 사진은 건너뜁니다
 
@@ -293,7 +294,7 @@ docs/         # 화면 그림, MCP 서버 등록하는 법
 
 ## 시작하기
 
-[Releases](https://github.com/dostevskii/otaru/releases)에서 `OTARU-0.1.0-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
+[Releases](https://github.com/dostevskii/otaru/releases)에서 `OTARU-0.1.1-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
 드라이버가 Vulkan 1.3을 지원하는 그래픽카드가 필요합니다. 설치 파일에 아직 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수
 있습니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오. 옆에 있는 `.sha256` 파일로 받은 파일을 확인할 수 있습니다. 제거해도 카탈로그, 프리셋, 설정은 그대로 남습니다.
 
@@ -311,7 +312,7 @@ pwsh tools/fetch-deps.ps1       # LibRaw와 nlohmann json을 받고 SHA-256을 �
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.0-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
 ```
 
 ## 알려진 제한

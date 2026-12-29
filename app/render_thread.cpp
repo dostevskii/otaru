@@ -460,6 +460,7 @@ void RenderThread::serve_pixel(PixelRequest& r) {
     std::exception_ptr failed;
     try {
         if (gpu_ && r.generation == photo_gen_ && photo_ && (shown_ == Source::Full || shown_ == Source::Preview)) {
+            if (shown_ == Source::Full) whole_full();
             Pipeline& shown = shown_ == Source::Full ? gpu_->full : gpu_->preview;
             const RenderSettings probe = pick_probe(settings_);
             if (shown.width() == r.width && shown.height() == r.height) {
@@ -713,6 +714,7 @@ void RenderThread::run_job(Job& job) {
     bool input_made = false;   // a View made the full input again (crop mode on or off)
     bool full_drag = false;    // a Drag frame rendered by the full pipeline (the 100 % view)
     bool lens_approx = false;  // a Drag frame of a lens amount: the preview's input is made from lens_src_ (plan 20, P20-R9)
+    if (job.kind == JobKind::View || job.kind == JobKind::Export || job.kind == JobKind::Lut || job.kind == JobKind::Snap) whole_full();   // they read the full output anywhere
     switch (job.kind) {
         case JobKind::Preview: {
             if (photo_gen_ == job.generation) return;   // P9-R13: its Load ran already; no frame
@@ -809,9 +811,11 @@ void RenderThread::run_job(Job& job) {
                 render_preview(preview_peek_ ? peek_settings() : settings_, true, lens_approx);
                 shown_ = Source::Preview;
             } else {
-                render_full(settings_);
+                if (full_drag) render_visible();
+                else render_full(settings_);
                 shown_ = Source::Full;
             }
+            f.part = full_area_.has_value();
             break;
         case JobKind::View:
             view_ = job.view;
@@ -867,6 +871,7 @@ void RenderThread::run_job(Job& job) {
         const bool full_job = job.kind == JobKind::Load || job.kind == JobKind::Release || job.kind == JobKind::Export;
         if (full_job && view_.marks.clipping) update_ends(f);   // P11-R15: the cover is drawn with this render's ends
         show(f);
+        if (on_canvas && f.canvas_w > 0) on_canvas(f, read_canvas(f.generation, f.canvas_w, f.canvas_h));
         if (full_job) update_ends(f);   // (nothing more when the line above measured them)
         // The scopes and the Navigator read the film render, never the `\` picture (show() served this job's before the
         // swap); once the film render is back (`\` let go) both are made again, whatever the job.
@@ -977,6 +982,7 @@ void RenderThread::render_full(const RenderSettings& s) { render_full(s, stamp_m
 
 void RenderThread::render_full(const RenderSettings& s, const MarksInputs& stamp) {
     full_settings_.reset();
+    full_area_.reset();
     peeking_ = false;
     gpu_->full.set_stamp_text(stamp.stamp_text, stamp.photo_turn);
     put_full_masks(s);
@@ -985,6 +991,38 @@ void RenderThread::render_full(const RenderSettings& s, const MarksInputs& stamp
               screen_grows(gpu_->full_held, uint64_t(gpu_->full.width()) * uint64_t(gpu_->full.height()), s));
     full_settings_ = s;
     full_marks_ = stamp;
+}
+
+// A Drag frame of the 100 % view: the full render's own pixels where the canvas shows the photo (0.1.1, the owner 2026-12-29: exact, and
+// faster); whole where the pipeline cannot make a part (Pipeline::set_drag_area), in crop mode and with `\` held.
+void RenderThread::render_visible() {
+    Pipeline& full = gpu_->full;
+    const VkExtent2D e = gpu_->presenter.ensure_extent();
+    std::optional<otaru::Rect> area;
+    if (e.width && e.height && !view_.minimised && !crop_mode_ && !peek_on()) {
+        const display::CanvasView v = view_of(view_, full.width(), full.height(), int(e.width), int(e.height), {});
+        const auto lo = [](double o) { return std::max(0, int(std::floor(o)) - 2); };   // 2 px: the canvas's own sampling
+        const auto hi = [&](double o, uint32_t n, int size) { return std::min(size, int(std::ceil(o + double(n) * v.scale)) + 2); };
+        const otaru::Rect r{lo(v.ox), lo(v.oy), hi(v.ox, e.width, full.width()), hi(v.oy, e.height, full.height())};
+        if (r.x0 < r.x1 && r.y0 < r.y1) area = r;
+    }
+    full.set_drag_area(area);
+    try {
+        render_full(settings_);
+    } catch (...) {
+        full.set_drag_area({});
+        throw;
+    }
+    full.set_drag_area({});
+    if (full.area_used()) full_area_ = {int(e.width), int(e.height)};
+}
+
+// The full output is whole again after a Drag's part of it: before anything reads it outside that part.
+void RenderThread::whole_full() {
+    if (!full_area_) return;
+    full_area_.reset();
+    if (full_settings_) render_full(RenderSettings(*full_settings_), MarksInputs(full_marks_));
+    else if (photo_) render_full(settings_);   // take_gamut came between: the part's settings are not known any more
 }
 
 // P24-R3: s's masks on p, from the open photo's full upright size (photo_; a preview and the thumbnails too) and the shared planes
@@ -1144,6 +1182,7 @@ void RenderThread::show(FrameTimes& f) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const VkExtent2D e = gpu_->presenter.ensure_extent();
         if (e.width == 0 || e.height == 0) return;
+        if (full_area_ && *full_area_ != std::array{int(e.width), int(e.height)}) whole_full();   // the window was resized since
         // a ring drawn for another canvas keeps the photo's place (its margins are shares) but is not laid over it
         const bool fits = ring && ring->key.canvas_w == int(e.width) && ring->key.canvas_h == int(e.height);
         const gpu::Buffer* overlay = upload_overlay(shown, fits ? ring : nullptr);
@@ -1781,6 +1820,7 @@ void RenderThread::restore_screen() {
 void RenderThread::count_scope(FrameTimes& f, bool view) {
     const display::ScopePass p = scope_req_;
     if (view && p == last_scope_) return;
+    if (full_area_ && shown_ == Source::Full) return;   // a part of the picture: the scopes stand still until the let-go (owner 2026-12-29)
     if (p == display::ScopePass::None) {
         last_scope_ = p;
         return;

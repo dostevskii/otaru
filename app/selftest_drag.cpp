@@ -525,6 +525,7 @@ int selftest_drag(const Options& o) {
     int releases = 0, preview_w = 0, preview_h = 0;
     size_t uncounted = 0;   // Drag frames shown without a scope count
     size_t reduced = 0;     // --at-100: Drag frames not of the full size
+    size_t parts = 0;       // --at-100: Drag frames that made only what the canvas shows (FrameTimes::part)
     bool src_built = false;  // plan 21 task 4b: the first Drag frame built lens_src_ (FrameTimes::lens_src_built)
     for (const FrameTimes& f : log) {
         if (f.generation != w.generation() || f.presented == Clock::time_point{} || f.start < stamps.front()) continue;
@@ -534,7 +535,8 @@ int selftest_drag(const Options& o) {
             frame_ms.push_back(ms_of(f.presented - f.start));
             preview_w = f.width, preview_h = f.height;
             if (o.at_100 && QSize(f.width, f.height) != w.shown_size()) ++reduced;
-            if (f.scope == Clock::time_point{}) uncounted += !view_drag;   // a View frame is no scope count
+            parts += f.part;
+            if (f.scope == Clock::time_point{}) uncounted += !view_drag && !f.part;   // a View frame is no scope count, nor a part of the picture
             else scope_ms.push_back(ms_of(f.scope - f.presented));
         }
         if (f.kind == JobKind::Release) ++releases;
@@ -731,6 +733,61 @@ int selftest_drag(const Options& o) {
     const bool gpu = !o.gates || (stats.budget_usage_mib >= 0 && stats.budget_usage_mib <= 6400);   // 6144 until 2026-12-29: a drag's mists are full size now (+150 to 200 MiB)
     const bool clean = !o.validate || stats.validation_errors == 0;
     const double scope_median = median_of(scope_ms);
+    // 0.1.1: at 100 % a Drag makes only the part on screen: its canvas is the Release's, to the bit; a pan in the middle of a drag and a pixel read
+    // outside the part see the whole render
+    bool part_ok = true;
+    std::string part_note;
+    if (o.at_100 && settled) {
+        RenderThread& rt = *w.renderer();
+        std::mutex mu;
+        std::optional<std::pair<FrameTimes, NavImage>> got;
+        rt.on_canvas = [&](const FrameTimes& f, const NavImage& n) {
+            const std::lock_guard lock(mu);
+            got = std::pair{f, n};
+        };
+        const auto run = [&](JobKind kind, const RenderSettings& s, double centre) {
+            Job j;
+            j.kind = kind;
+            j.generation = w.generation();
+            j.settings = s;
+            j.event = Clock::now();
+            const auto posted = j.event;
+            j.view.one_to_one = true;
+            j.view.centre_x = centre * w.shown_size().width(), j.view.centre_y = centre * w.shown_size().height();
+            rt.post(std::move(j));
+            std::optional<std::pair<FrameTimes, NavImage>> out;
+            pump_until([&] {
+                const std::lock_guard lock(mu);
+                if (got && got->first.kind == kind && got->first.event >= posted) out = std::move(got), got.reset();
+                return out.has_value();
+            }, Clock::now() + std::chrono::seconds(10));
+            return out;
+        };
+        const auto stepped = [&](double k) {
+            RenderSettings s = panel.settings();
+            s.exposure_ev += 0.1 * k, s.print_exposure *= 1 + 0.05 * k;
+            return s;
+        };
+        const auto same = [](const auto& a, const auto& b) { return a && b && !a->second.bgra.empty() && a->second.bgra == b->second.bgra; };
+        const int fw = w.shown_size().width(), fh = w.shown_size().height();
+        run(JobKind::View, panel.settings(), 0.5);
+        const auto drag = run(JobKind::Drag, stepped(1), 0.5), let_go = run(JobKind::Release, stepped(1), 0.5);
+        const bool part = drag && drag->first.part;
+        const bool exact = same(drag, let_go) && !let_go->first.part;
+        run(JobKind::Drag, stepped(2), 0.5);
+        const auto pan = run(JobKind::View, stepped(2), 0.2), pan_after = run(JobKind::Release, stepped(2), 0.2);
+        const bool panned = same(pan, pan_after) && !same(pan, let_go);
+        run(JobKind::Drag, stepped(3), 0.2);
+        const auto far_drag = rt.pixel_at(w.generation(), fw, fh, fw - 1, fh - 1);
+        run(JobKind::Release, stepped(3), 0.2);
+        const auto far_after = rt.pixel_at(w.generation(), fw, fh, fw - 1, fh - 1);
+        const bool pixel = far_drag && far_after && *far_drag == *far_after;
+        rt.on_canvas = {};
+        const bool want_part = o.settings.empty();   // a settings file may hold what is always made whole (the enlarger mist)
+        part_ok = exact && panned && pixel && (!want_part || (part && parts > 0));
+        part_note = " part_frames=" + std::to_string(parts) + "/" + std::to_string(frame_ms.size()) + " part=" + (part ? "1" : "0") + " canvas=" + (exact ? "same" : "WRONG") +
+                    " pan=" + (panned ? "same" : "WRONG") + " pixel=" + (pixel ? "same" : "WRONG") + (part_ok ? "" : " WRONG (the part on screen)");
+    }
     const bool counted = uncounted == 0 && scope_median <= 1.0;
     std::string fail;
     if (mask_brush_run) {   // plan 29 task 5: what the brush planes stamped over the drag (the Release's render included)
@@ -762,6 +819,7 @@ int selftest_drag(const Options& o) {
         fail += " WRONG (input: " + std::to_string(dispatched.size()) + " of " + std::to_string(script.size()) +
                 " events reached the slider in order)";
     if (complete && !settled) fail += " WRONG (timeout: no final full render)";
+    fail += part_note;
     if (reduced) fail += " WRONG (" + std::to_string(reduced) + " drag frames not of the full size)";
     if (!frames) fail += " WRONG (no drag frames)";
     else if (!fast)
@@ -826,7 +884,7 @@ int selftest_drag(const Options& o) {
                   fail.c_str());
     print_line(line, o.report);
     w.close();
-    return (fast || (o.record_frames && frames)) && first_ok && !reduced && gpu && last_full && settled && clean && quiet && counted &&
+    return (fast || (o.record_frames && frames)) && first_ok && !reduced && part_ok && gpu && last_full && settled && clean && quiet && counted &&
                    in_gamut && pick_ok && card && split_ok && grade_ok && point_ok
                ? 0
                : 1;

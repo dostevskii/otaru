@@ -21,10 +21,12 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -65,7 +67,7 @@ int usage(std::ostream& err) {
            "[--film-ev X] [--print-exposure X] [--y-shift X] [--m-shift X] [--settings FILE] [--dump-taps DIR] [--timings] "
            "[--output-gamut oklch|cam16_classic]\n"
            "  otaru-cli bench <in.ARW|in.npy> [--settings FILE] [--runs N] [--size L | --keep-grain L] "
-           "[--drag exposure_ev|print_exposure|halation_amount|glare_percent|wb_temperature_k [--steps N] [--lite]] "
+           "[--drag exposure_ev|print_exposure|halation_amount|glare_percent|wb_temperature_k [--steps N] [--lite [--area WxH]]] "
            "[--output-gamut oklch|cam16_classic]\n";
     return 2;
 }
@@ -387,10 +389,12 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
     std::string drag;
     OutputGamut gamut = OutputGamut::Oklch;
     bool lite = false;   // --lite (plan 23 task 1): the drag steps render as the app's Drag frames (set_drag_lite)
+    int area_w = 0, area_h = 0;   // --area WxH: the steps with set_drag_area of a centred window
     for (size_t i = 2; i < a.size(); i += 2) {
         double v = 0;
         if (a[i] == "--lite") { lite = true; --i; continue; }
         if (i + 1 >= a.size()) return usage(err);
+        if (a[i] == "--area" && std::sscanf(a[i + 1].c_str(), "%dx%d", &area_w, &area_h) == 2 && area_w > 0 && area_h > 0) continue;
         const auto count = [&](double max) { return parse_number(a[i + 1], v) && v >= 1 && v == std::floor(v) && v <= max; };
         if (a[i] == "--settings") s = load_render_settings(from_utf8(a[i + 1]));
         else if (a[i] == "--runs" && count(1000)) runs = int(v);
@@ -405,7 +409,7 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
         else return usage(err);
     }
     if (keep_grain && (size || !drag.empty())) return usage(err);
-    if (lite && drag.empty()) return usage(err);
+    if ((lite && drag.empty()) || (area_w && !lite)) return usage(err);
     const fs::path in = from_utf8(a[1]);
     int width = 0, height = 0;
     std::vector<float> rgb;
@@ -500,6 +504,9 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
         load();
         pipe.set_drag_lite(lite);
         pipe.render_gpu();   // the first render fills the stage caches
+        const int aw = std::min(area_w, pipe.width()), ah = std::min(area_h, pipe.height());
+        const int ax = (pipe.width() - aw) / 2, ay = (pipe.height() - ah) / 2;
+        if (area_w) pipe.set_drag_area(Rect{ax, ay, ax + aw, ay + ah});
         std::vector<double> total, conf;
         for (int i = 0; i < steps; ++i) {
             *field += 0.01;
@@ -538,6 +545,22 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
             }
         }
         for (const auto& label : scope_order) out << "scope " << label << " " << median(scopes[label]) << "\n";
+        if (area_w) {   // the last step's window against the whole render of the same settings from the input (set_input drops the caches), bit by bit
+            std::vector<float> part(size_t(pipe.width()) * size_t(pipe.height()) * 3), whole(part.size());
+            pipe.read_output(part);
+            pipe.set_drag_lite(false);
+            load();
+            pipe.render_gpu();
+            pipe.read_output(whole);
+            size_t inside = 0, all = 0;
+            for (size_t i = 0; i < part.size(); ++i) {
+                if (std::bit_cast<uint32_t>(part[i]) == std::bit_cast<uint32_t>(whole[i])) continue;
+                const int x = int(i / 3 % size_t(pipe.width())), y = int(i / 3 / size_t(pipe.width()));
+                ++all;
+                inside += x >= ax && x < ax + aw && y >= ay && y < ay + ah;
+            }
+            out << "area " << aw << "x" << ah << " differing_values_inside " << inside << " outside " << all - inside << "\n";
+        }
         return 0;
     }
     ctx.set_profiling(true);

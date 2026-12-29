@@ -967,6 +967,7 @@ void Pipeline::record(double px, const StochasticInjection* inject, const TapFn&
         }
     } mist_end{mist_, lite_frame_};
     lite_frame_ = lite && cache && !reduce;   // P18-R13: only render_gpu's Drag frames
+    area_used_ = false;
     if (!s.scene.nr_on()) {   // P18-R7, owner Q3: K0 only while the noise reduction is on (first: nothing of this frame is recorded yet)
         k0_.reset();
         k0_key_.reset();
@@ -1251,6 +1252,25 @@ void Pipeline::record(double px, const StochasticInjection* inject, const TapFn&
         }
         lap("develop");
         tap("cmy_film", *cmy);
+    }
+    std::optional<gpu::DispatchArea> only;   // set_drag_area: until the end of this function
+    if (cache && !reduce && drag_area_ && !masks && !digested_.spatial.enlarger_mist.active &&
+        (s.edit.detail_identity() || std::max(width, height) < 8)) {
+        const Rect& v = *drag_area_;
+        if (v.x0 < 0 || v.y0 < 0 || v.x0 >= v.x1 || v.y0 >= v.y1 || v.x1 > width || v.y1 > height)
+            throw std::invalid_argument("set_drag_area: not inside the picture");
+        const SpatialDigest& sp = digested_.spatial;
+        const StochasticDigest& st = digested_.stochastic;
+        const double sigma[3] = {st.glare_active && !s.scan_film ? st.glare_blur : 0.0, sp.scanner_lens_blur / k_,
+                                 sp.unsharp_amount > 0 ? sp.unsharp_sigma / k_ : 0.0};
+        if (std::ranges::all_of(sigma, [](double x) { return x < 3; })) {   // the FIR blurs; every other stage reads its own pixel only
+            int reach = 0;
+            for (const double x : sigma) reach += int(3.0 * x + 0.5);   // fir_kernel's radius
+            const int x0 = std::max(0, v.x0 - reach) / 16, y0 = std::max(0, v.y0 - reach) / 16;
+            only.emplace(ctx_, uint32_t(x0), uint32_t(y0), groups(std::min(width, v.x1 + reach)) - uint32_t(x0),
+                         groups(std::min(height, v.y1 + reach)) - uint32_t(y0));
+            area_used_ = true;
+        }
     }
     gpu::Buffer* scan_in = cmy;
     if (!s.scan_film) {   // the slide route skips printing (its print tables are not built)

@@ -292,6 +292,14 @@ public:
     // Plan 23 task 3 (P23-R2): it also computes both mists' blur kMistDragScale times smaller (Mist::apply's scale); a K1, K2 or KM
     // made through that camera mist is lite. The enlarger mist runs on every frame after K2 (no cache to mark).
     void set_drag_lite(bool on) { drag_lite_ = on; }
+    // For a drag seen at 100 % (0.1.1): render_gpu's stages after K2 run only on the 16 px workgroups that cover `area` and their blurs'
+    // reach. output() then holds the whole render's bits inside `area` and OLD OR UNDEFINED pixels elsewhere: no scope, Navigator, read_pixel
+    // or other view may read it. The film stages stay whole (the grain's sums and the recursive blurs need every pixel), so K1, K2 and KM are
+    // the whole render's. The whole picture is made as always with film None, masks, the enlarger mist, Texture or Clarity, or a blur after
+    // K2 of sigma >= 3 (recursive): area_used() says which it was, of the last render. Empty optional: off.
+    // std::invalid_argument from render_gpu for an area not inside the picture.
+    void set_drag_area(std::optional<Rect> area) { drag_area_ = area; }
+    bool area_used() const { return area_used_; }
     // The camera mist's spectra of a drag frame, without a picture: a drag frame that hits K2 builds none, so the first one that
     // runs the mist would. pixel_size_um as render_gpu's. Nothing without a film or an active camera mist.
     void warm_drag_mist(double pixel_size_um = 0);
@@ -630,6 +638,8 @@ private:
     uint64_t haze_gen_ = 0;
     std::optional<Vec3> haze_light_;
     bool drag_lite_ = false;    // set_drag_lite (P18-R13)
+    std::optional<Rect> drag_area_;   // set_drag_area
+    bool area_used_ = false;
     bool drag_keep_ = false;    // end_drag_keep clears it; a render that fills K2 sets it
     bool lite_frame_ = false;   // record(): this render computes missed K0 / KT entries on the small grid and may use lite ones
     bool lean_ = false;         // record(): the card is short for this render's mists (card_short)

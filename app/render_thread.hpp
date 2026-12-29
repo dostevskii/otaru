@@ -79,6 +79,7 @@ struct FrameTimes {
     bool before_rendered = false;
     bool split = false;   // the before / after split was drawn in this frame (the "before" picture to the left of the middle)
     bool lens_src_built = false;   // plan 21 task 4b: this Drag frame built lens_src_ (a photo's first warp Drag before the idle step did)
+    bool part = false;   // 0.1.1: a Drag at 100 % that made only the part of the full render on screen; the scopes were not counted
 };
 
 // The Navigator's picture (P7-R14): the source on screen fitted into the box set_navigator_box() gave, through the
@@ -413,6 +414,8 @@ public:
     // Self-tests: set before the photo is opened; called on the GPU thread with the read-back full output each time a
     // Load, a Release or an Export (one that rendered) is about to show a new full render: the screen's settings.
     LockedHook<void(JobKind, std::span<const float>)> on_full_pixels;
+    // 0.1.1 (self-tests): the canvas pixels of every Drag, Release and View frame just presented, on the GPU thread
+    LockedHook<void(const FrameTimes&, const NavImage&)> on_canvas;
     // plan 24 task 11 (self-tests): as on_full_pixels, with the full render's kept mask m (Pipeline::mask_view, W x H floats read back in strips)
     // when that render kept one
     std::function<void(std::span<const float>)> on_mask_view;
@@ -464,6 +467,8 @@ private:
     bool export_photo(const Job& job);   // true when the full pipeline rendered (show the screen again)
     void render_full(const RenderSettings& s);   // with the photo's stamp text
     void render_full(const RenderSettings& s, const MarksInputs& stamp);   // an Export's own
+    void render_visible();   // settings_, only where the canvas shows the photo
+    void whole_full();
     // a Drag's render (drag: the approximation on, P18-R13), and the warm-up's: the preview pipeline, not shown. lens_input: the preview
     // holds this frame's lens approximation (make_lens_preview), whose input is not made again. drag or shown: the render goes on screen
     // and keeps mask_view_id_'s m (P24-R13), else none
@@ -593,6 +598,7 @@ private:
     MarksInputs stamp_marks_;   // plan 15 task 6: the open photo's date stamp for the screen's settings (a Load's or the last Drag's / Release's)
     RenderSettings settings_;                    // of the last render of photo_ (the screen's)
     std::optional<RenderSettings> full_settings_;   // what the full pipeline's output() holds; empty: unknown
+    std::optional<std::array<int, 2>> full_area_;   // render_visible made only the part a canvas of this size shows; empty: output() is whole
     std::optional<RenderSettings> early_;        // a Drag/Release's settings for a photo not loaded yet
     uint64_t early_gen_ = 0;
     int early_mask_view_ = -1;                   // plan 24 (review F3): that Drag/Release's Job::mask_view, for the Load

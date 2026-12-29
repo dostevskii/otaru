@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -167,6 +168,22 @@ private:
     std::vector<std::string> scopes_;
     std::vector<ProfileRecord> records_;
     Counters counters_;
+    friend class DispatchArea;
+    std::array<uint32_t, 4> area_{};   // DispatchArea: first group x, y, group count x, y; a count of 0: off
+};
+
+// While it lives, every Kernel::dispatch runs the workgroups [x, x + nx) x [y, y + ny) instead of its own count from (0, 0): the same
+// pipeline and the same invocation ids as in the whole dispatch, so the same bits. Only for kernels with one invocation per pixel (not
+// a reduction, a recursive blur or an FFT).
+class DispatchArea {
+public:
+    DispatchArea(Context& ctx, uint32_t x, uint32_t y, uint32_t nx, uint32_t ny) : ctx_(ctx) { ctx_.area_ = {x, y, nx, ny}; }
+    ~DispatchArea() { ctx_.area_ = {}; }
+    DispatchArea(const DispatchArea&) = delete;
+    DispatchArea& operator=(const DispatchArea&) = delete;
+
+private:
+    Context& ctx_;
 };
 
 // RAII scope name for the profile labels ("expose" then "halation" gives "expose/halation/<shader>"). Cheap when profiling is off.
