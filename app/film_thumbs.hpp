@@ -54,7 +54,7 @@ public:
         std::function<bool(const PhotoRef&, const RenderSettings&, bool ae, uint64_t key)> render_open;
         std::function<bool(const PhotoRef&, const RenderSettings&, bool ae, uint64_t key, std::shared_ptr<const LoadedPhoto> reduced)>
             render_reduced;
-        // decode_as_shot + reduce_aces(kLongSide); nullptr: it failed. A CPU worker, one photo's pixels at a time.
+        // decode_as_shot + reduce_aces(long_side); nullptr: it failed. A CPU worker, one photo's pixels at a time.
         // The photo's geometry (the crop gets the long side), lens amounts and transform (plan 20 final suites: a photo the lens acts on is warped, then reduced: LoadedPhoto::warped; plan 21: a transform too).
         std::function<std::shared_ptr<const LoadedPhoto>(const PhotoRef&, const Geometry&, const LensCorrection&, const Transform&)> decode_reduced;
         std::function<std::optional<PhotoRef>()> open_photo;   // the photo on screen: its Thumb goes the open route

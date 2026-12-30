@@ -831,9 +831,9 @@ int selftest_lens20b(const Options& o) {
                 red->path = w->photo();
                 red->source_long_side = std::max(dec.width, dec.height);
             }
-            red0->image = reduce_aces(dec, reduced_long_side(dec.width, dec.height, Geometry{}, ThumbCache::kLongSide));
-            std::optional<WarpedImage> wi = reduce_aces_warped(dec, ThumbCache::kLongSide, s1.geometry, s1.lens, s1.transform);
-            note("warped_reduced", wi.has_value() && wi->made.lens == s1.lens && !reduce_aces_warped(dec, ThumbCache::kLongSide, s0.geometry, s0.lens, s0.transform).has_value());
+            red0->image = reduce_aces(dec, reduced_long_side(dec.width, dec.height, Geometry{}, ThumbCache::long_side(dec.width, dec.height)));
+            std::optional<WarpedImage> wi = reduce_aces_warped(dec, ThumbCache::long_side(dec.width, dec.height), s1.geometry, s1.lens, s1.transform);
+            note("warped_reduced", wi.has_value() && wi->made.lens == s1.lens && !reduce_aces_warped(dec, ThumbCache::long_side(dec.width, dec.height), s0.geometry, s0.lens, s0.transform).has_value());
             if (wi) {
                 red1->image = std::move(wi->image);
                 red1->warped = wi->made;

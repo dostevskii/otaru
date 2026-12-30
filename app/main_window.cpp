@@ -570,6 +570,17 @@ MainWindow::MainWindow(bool activate) {
             grid_cell_ = grid_->cell();
         });
     };
+    grid_head_->on_masonry = [this](bool on) {
+        guarded(*this, [&] {
+            set_grid_masonry(on);
+            save_config();
+        });
+    };
+    grid_->on_aspect = [this](const PhotoRef& p) {   // the index's entry, when the header has been read (its size is the upright one)
+        const std::optional<IndexEntry> e = index_ ? index_->get(p) : std::nullopt;
+        if (!e || e->width <= 0 || e->height <= 0) return 0.f;
+        return float(e->width) / float(e->height);
+    };
     grid_head_->on_cell_done = [this](int px) {
         guarded(*this, [&] {
             grid_->set_cell(px);
@@ -1124,8 +1135,11 @@ void MainWindow::make_menus() {
     on(Act::Grid, [this](bool) { set_mode(Mode::Grid, develop_); });
     on(Act::Compare, [this](bool) { set_mode(Mode::Compare, develop_); });
     on(Act::Library, [this](bool) { set_mode(library_); });   // a press toggled its check: set_mode checks it again
-    on(Act::RowUp, [this](bool) { step(-grid_->layout().cols); });   // on only in Grid
-    on(Act::RowDown, [this](bool) { step(grid_->layout().cols); });
+    const auto row = [this](int dir) {
+        if (const auto to = cell_beside(grid_->layout(), current_, dir)) step(int(*to) - int(current_));
+    };
+    on(Act::RowUp, [row](bool) { row(-1); });   // on only in Grid
+    on(Act::RowDown, [row](bool) { row(1); });
     on(Act::GamutOklch, [this](bool) { set_output_gamut(OutputGamut::Oklch); });
     on(Act::GamutCam16, [this](bool) { set_output_gamut(OutputGamut::Cam16Classic); });
     // P11-R14 (O, Shift+O): the next composition guide (Off after the last; the golden spiral three times, next_overlay); Shift+O
@@ -1774,7 +1788,7 @@ void MainWindow::save_config() {
                                   carry_settings_, catalog_ ? catalog_->dir() : std::filesystem::path(),
                                   recent_catalogs_, !strip_card_->isHidden(),
                                   auto_exposure_, marks_.guide, marks_.turn, marks_.cells, marks_.aspect,
-                                  marks_.aspect_opacity, marks_.guide_rgb, marks_.guide_opacity, copy_mask_, grid_cell_, lut_last_.spec.size, lut_last_.spec.input_space,
+                                  marks_.aspect_opacity, marks_.guide_rgb, marks_.guide_opacity, copy_mask_, grid_cell_, grid_->masonry(), lut_last_.spec.size, lut_last_.spec.input_space,
                                   lut_last_.spec.output_space, export_settings_, crop_aspect_, crop_lock_, crop_cw_, crop_ch_,
                                   export_watermark_, last_photos_, confirm_remove_, presets_height_, standard_limit_gib_, mask_overlay_pref_,
                                   brush_sets(), import_, ai_control_});
@@ -2566,11 +2580,17 @@ void MainWindow::set_grid_cell(int px) {
     show_grid_header();
 }
 
+void MainWindow::set_grid_masonry(bool on) {
+    grid_->set_masonry(on);
+    show_grid_header();
+}
+
 // The grid's header card: its count (the selection, the filter and the index's reading are in it), the filter bar, the sort and the cell size
 void MainWindow::show_grid_header() {
     if (!grid_head_) return;
     grid_head_->sync(filter_, filters_, sort_, grid_cell_,
-                     grid_count_text(source_.photos.size(), all_photos_.size(), filmstrip_->selection().count(), filter_result_, filter_));
+                     grid_count_text(source_.photos.size(), all_photos_.size(), filmstrip_->selection().count(), filter_result_, filter_),
+                     grid_->masonry());
     if (meta_panel_) meta_panel_->set_filter_keywords(filter_.keywords);   // plan 26 (P26-R5): the arrows of the keywords in the filter shown
 }
 
@@ -3043,11 +3063,13 @@ void MainWindow::make_film() {
         lp->path = p.path;
         lp->source_long_side = std::max(full.width, full.height);
         lp->upright_w = full.width, lp->upright_h = full.height;   // plan 24 (P24-R3): the masks' S
-        if (std::optional<WarpedImage> w = reduce_aces_warped(full, ThumbCache::kLongSide, g, lens, tf)) {   // plan 20 final suites: route A's order (plan 21: with the transform)
+        const PxSize crop = geometry_size(full.width, full.height, g);
+        const int side = ThumbCache::long_side(crop.w, crop.h);
+        if (std::optional<WarpedImage> w = reduce_aces_warped(full, side, g, lens, tf)) {   // plan 20 final suites: route A's order (plan 21: with the transform)
             lp->image = std::move(w->image);
             lp->warped = w->made;
         } else {
-            lp->image = reduce_aces(full, reduced_long_side(full.width, full.height, g, ThumbCache::kLongSide));
+            lp->image = reduce_aces(full, reduced_long_side(full.width, full.height, g, side));
         }
         return lp;
     };

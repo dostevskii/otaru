@@ -488,6 +488,27 @@ int selftest_lib14c(const Options& o) {
         open_at(1);
         shot("info");
         close();
+        // the square and the masonry grid (owner 2026-12-29) of every CC0 photo of the folder
+        {
+            std::vector<PhotoRef> all;
+            for (const auto& e : fs::directory_iterator(pa.parent_path()))
+                if (e.path().extension() != L".json") all.push_back(photo_ref(e.path()));
+            std::ranges::sort(all, {}, &PhotoRef::path);
+            make_catalog(b, all);
+            if (const std::string up = start_catalog(b, false); up.empty()) {
+                w->show_catalog_photos();
+                w->set_mode(Mode::Grid);
+                w->set_grid_cell(200);
+                settle(4000);
+                shot("grid-square");
+                w->set_grid_masonry(true);
+                settle(1000);
+                shot("grid-masonry");
+                close();
+            } else {
+                ok = false;
+            }
+        }
         // busy: 200 photos, sorted by capture time, the bar part filled
         make_catalog(d, ghost_list(197, {photo_ref(pa), photo_ref(pb), photo_ref(pc)}));
         slow.ghost_ms = 40;
@@ -1336,6 +1357,53 @@ int selftest_lib14c(const Options& o) {
         w->set_grid_cell(theme::kGridCell);
         check("cell_size", why.s.empty(), why.s);
     }
+    {   // the masonry grid (owner 2026-12-29): its button, the cells by the pictures' shapes, Up and Down, saved, and back
+        Why why;
+        ThumbStrip* g = w->grid();
+        const auto press = [&](size_t i) {
+            GridHeader* gh = w->grid_header();
+            const QPointF c = gh->parts().layout[i].center();
+            QMouseEvent dn(QEvent::MouseButtonPress, c, gh->mapToGlobal(c), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(gh, &dn);
+            settle(500);
+        };
+        press(1);
+        why("on", g->masonry() && !g->layout().boxes.empty());
+        why("saved", load_app_config(app_json).grid_masonry);
+        const auto [a, b] = visible_cells(g->layout(), g->scroll(), g->width(), g->height());
+        size_t shown = 0;
+        for (size_t i = a; i < b; ++i) {
+            if (g->cell(i) != ThumbStrip::Cell::Picture) continue;
+            ++shown;
+            const Box p = g->picture_box(i), area = g->cell_rect(i);
+            why("filled", p == area);   // the picture alone
+        }
+        why("pictures", shown > 0);
+        {   // the columns reach the bar's lane; the marks only under the pointer
+            int right = 0;
+            for (const Box& c : g->layout().boxes) right = std::max(right, c.x + c.w);
+            why("width", g->layout().count < size_t(g->layout().cols) || g->width() - theme::kStripScrollBar - theme::kMasonryGap / 2 - right <= 1);
+            const Box c = g->cell_rect(a);
+            const QPointF at(c.x + c.w / 2.0, std::max(c.y, 0) + 5);
+            QMouseEvent mv(QEvent::MouseMove, at, g->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            why("no_hover", !g->hovered());
+            QCoreApplication::sendEvent(g, &mv);
+            why("hover", g->hovered() == a);
+            QEvent out(QEvent::Leave);
+            QCoreApplication::sendEvent(g, &out);
+            why("left", !g->hovered());
+        }
+        if (const auto under = cell_beside(g->layout(), w->current(), 1)) {
+            w->action(Act::RowDown)->trigger();
+            settle(300);
+            why("down", w->current() == *under);
+            w->action(Act::RowUp)->trigger();
+            settle(300);
+        }
+        press(0);
+        why("off", !g->masonry() && g->layout().boxes.empty() && !load_app_config(app_json).grid_masonry);
+        check("masonry", why.s.empty(), why.s);
+    }
     {   // info
         Why why;
         w->set_mode(Mode::Loupe);
@@ -2133,6 +2201,23 @@ int lib14c_measure(const Options& o) {
         settle(500);
         const double g = gap;
         check("cell_drag", w->grid_cell() == theme::kGridCellMin && g <= 100.0, std::format("cell={},gap={:.1f}", w->grid_cell(), g));
+        // the masonry grid over every photo: switched on, then scrolled from the top to the end
+        w->set_grid_cell(theme::kGridCell);
+        settle(500);
+        reset_gap();
+        w->set_grid_masonry(true);
+        settle(1500);
+        const double on = gap;
+        reset_gap();
+        QScrollBar* bar = w->grid()->scroll_bar();
+        for (int i = 0; i <= 120; ++i) {
+            bar->setValue(int(int64_t(bar->maximum()) * i / 120));
+            settle(8);
+        }
+        settle(500);
+        check("masonry_scroll", on <= 100.0 && gap <= 100.0, std::format("on={:.1f},scroll={:.1f}", on, double(gap)));
+        rec(std::format("masonry_on_ui_gap_ms={:.1f} masonry_scroll_ui_gap_ms={:.1f}", on, double(gap)));
+        w->set_grid_masonry(false);
         rec(std::format("cell_drag_ui_gap_ms={:.1f} cell_cols={}", g, w->grid()->layout().cols));
     }
 

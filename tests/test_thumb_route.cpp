@@ -2,7 +2,7 @@
 // routes on one RenderThread in one process, its canvas a window that is never shown (nothing is presented: the view is
 // minimised). Per photo (argv: the CC0 RAWs; the largest by read_info last):
 //   A, the open route: Load the photo, then Thumb jobs with photo null -> bgra A
-//   B, the reduced route: reduce_aces(decode_as_shot(file), 404) as Job::photo, thumb_source_long_side the full long side -> bgra B
+//   B, the reduced route: reduce_aces(decode_as_shot(file), ThumbCache::long_side) as Job::photo, thumb_source_long_side the full long side -> bgra B
 //      (a photo whose lens acts: reduce_aces_warped, warp then reduce as A does, LoadedPhoto::warped set; plan 20 final suites)
 //   both with Portra 400 and the app's auto exposure on, ae_ev = meter_ae of the full decode's ae_preview_of with the lens (the same for both).
 // gate 1 (FAILS above it): the mean over the photos of the per-photo mean dE00(A, B) <= 0.5, the per-pixel max <= 2.0 (sRGB
@@ -254,11 +254,11 @@ int main(int argc, char** argv) {
         auto red = std::make_shared<LoadedPhoto>();
         red->path = file;
         const auto r0 = Clock::now();
-        if (std::optional<WarpedImage> w = reduce_aces_warped(im, ThumbCache::kLongSide, s.geometry, s.lens, Transform{})) {   // a lens photo: warp, then reduce
+        if (std::optional<WarpedImage> w = reduce_aces_warped(im, ThumbCache::long_side(im.width, im.height), s.geometry, s.lens, Transform{})) {   // a lens photo: warp, then reduce
             red->image = std::move(w->image);
             red->warped = w->made;
         } else {
-            red->image = reduce_aces(im, ThumbCache::kLongSide);
+            red->image = reduce_aces(im, ThumbCache::long_side(im.width, im.height));
         }
         const double reduce_ms = ms(Clock::now() - r0);
         const double ae_red = metered(red->image);
@@ -457,7 +457,7 @@ int main(int argc, char** argv) {
                 s.transform = t;
                 auto red = std::make_shared<LoadedPhoto>();
                 red->path = file;
-                std::optional<WarpedImage> w = reduce_aces_warped(im, ThumbCache::kLongSide, s.geometry, s.lens, s.transform);
+                std::optional<WarpedImage> w = reduce_aces_warped(im, ThumbCache::long_side(im.width, im.height), s.geometry, s.lens, s.transform);
                 CHECK(w.has_value());
                 if (!w) continue;
                 red->image = std::move(w->image);

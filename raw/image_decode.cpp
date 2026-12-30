@@ -534,11 +534,14 @@ Preview read_image_preview(const std::filesystem::path& file) {
     return p;
 }
 
-Preview read_image_thumbnail(const std::filesystem::path& file, int long_side) {
+Preview read_image_thumbnail(const std::filesystem::path& file, int long_side, bool portrait_wide) {
     ExifBlock exif;
-    { Frame f; exif = open_with_exif(file, f); }
-    Preview p = decode_image_reduced(file, long_side);
-    p.flip = flip_of(file, exif);
+    int w = 0, h = 0;
+    { Frame f; exif = open_with_exif(file, f); w = int(f.width), h = int(f.height); }
+    const int flip = flip_of(file, exif);
+    if (flip & 4) std::swap(w, h);
+    Preview p = decode_image_reduced(file, portrait_wide ? portrait_long_side(w, h, long_side) : long_side);
+    p.flip = flip;
     return upright(std::move(p));
 }
 

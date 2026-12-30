@@ -45,6 +45,8 @@ void write_thumb_jpeg(const std::filesystem::path& file, const Thumb& t) {
     wic::write_file(file, bgr.data(), bgr.size(), t.width, t.height, o);
 }
 
+int ThumbCache::long_side(int upright_w, int upright_h) { return raw::portrait_long_side(upright_w, upright_h, kLongSide); }
+
 Thumb read_thumb_jpeg(const std::filesystem::path& file) { return thumb_of(raw::read_jpeg(file)); }
 
 ThumbCache::ThumbCache(std::filesystem::path dir, KeyFn on_ready, Make make, size_t memory_bytes, int workers,
@@ -209,21 +211,25 @@ void ThumbCache::run() {
 Thumb ThumbCache::make_one(const Job& j) const {
     const std::filesystem::path file = dir_.empty() ? std::filesystem::path() : dir_ / (j.key + ".jpg");
     std::error_code ec;
-    const bool on_disk = !file.empty() && std::filesystem::exists(file, ec);
+    bool on_disk = !file.empty() && std::filesystem::exists(file, ec);
     try {
         if (on_disk) {
             try {
                 Thumb t = read_thumb_jpeg(file);
+                if (outdated(t)) {   // on_disk stays true when it cannot be removed: then memory only, as F24
+                    on_disk = !std::filesystem::remove(file, ec);
+                    throw std::runtime_error("outdated");
+                }
                 std::error_code e;   // a hit older than a day is touched (its last-write time is "last used"): a read keeps it from the prune
                 const auto now = std::filesystem::file_time_type::clock::now();
                 const auto used = std::filesystem::last_write_time(file, e);
                 if (!e && now - used > std::chrono::hours(24)) std::filesystem::last_write_time(file, now, e);
                 return t;
             } catch (const std::exception&) {
-                // F24: an unreadable cached file is made again, memory only; the file stays as it is
+                // F24: an unreadable cached file is made again, memory only; the file stays as it is (an outdated one is replaced)
             }
         }
-        Thumb t = make_ ? make_(j.photo) : thumb_of(raw::read_thumbnail(j.photo.path, kLongSide));
+        Thumb t = make_ ? make_(j.photo) : thumb_of(raw::read_thumbnail(j.photo.path, kLongSide, true));
         if (!file.empty() && !on_disk && t.error.empty()) {
             write_jpeg(file, t);
             // a worker thread, never the UI's; the film folder is a subfolder, so the top level only

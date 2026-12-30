@@ -301,6 +301,8 @@ void test_strings() {
         {Str::WorkReading, L"Reading capture times %1%", L"촬영 시각 읽는 중 %1%"},
         // plan 14c task 6 (P14c-R13): the grid header's cell size slider and the filter bar's tool tips (the Filter menu's words)
         {Str::GridCellSize, L"Cell size", L"칸 크기"},
+        {Str::GridSquare, L"Square grid", L"정사각형 그리드"},
+        {Str::GridMasonry, L"Masonry grid", L"메이슨리 그리드"},
         // plan 14c task 7 (P14c-R14): the Library right panel's Info section
         {Str::SecInfo, L"Info", L"정보"},
         {Str::InfoFileName, L"File name", L"파일명"},
@@ -955,6 +957,16 @@ void test_config() {
         std::ifstream in(g, std::ios::binary);
         const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         CHECK(text.find(std::string(R"("grid_cell":)") + std::to_string(cell)) != std::string::npos);
+    }
+    // owner 2026-12-29: the grid's layout, "grid_masonry": false when missing or not a boolean
+    CHECK(!AppConfig{}.grid_masonry);
+    write(f, R"({"grid_masonry":1})");
+    CHECK(load_app_config(f) == AppConfig{});
+    {
+        AppConfig d;
+        d.grid_masonry = true;
+        save_app_config(g, d);
+        CHECK(load_app_config(g) == d && load_app_config(g).grid_masonry);
     }
 
     // plan 15 task 3 (P15-R3, P15-R12): "lut_size" 17 | 33 | 65, "lut_input_space" (six names), "lut_output_space" (five: not

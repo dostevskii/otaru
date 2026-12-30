@@ -68,6 +68,11 @@ void test_roundtrip_and_broken(const fs::path& dir) {
     CHECK_EQ(file.filename().string(), std::string("ab12cd34ef567890.jpg"));
     const auto out = st.read(key);
     CHECK(out.has_value());
+    st.write(key + 1, picture(270, 404, 1));   // a portrait from before they were 404 px wide: not there, and write replaces it
+    CHECK(!st.read(key + 1));
+    st.write(key + 1, picture(404, 606, 1));
+    CHECK(st.read(key + 1).has_value());
+    fs::remove(st.path_of(key + 1));
     if (out) {
         const Thumb on_disk = read_thumb_jpeg(file);   // JPEG 85: compare to the decoded file, not the input
         CHECK_EQ(out->width, 80);

@@ -15,6 +15,10 @@ list(APPEND LIBRAW_SOURCES ${CMAKE_SOURCE_DIR}/third_party/libraw-otaru/raw2imag
 # OTARU's modified crx.cpp: one more check for damaged CR3 files (NOTICE).
 list(REMOVE_ITEM LIBRAW_SOURCES ${LIBRAW_DIR}/src/decoders/crx.cpp)
 list(APPEND LIBRAW_SOURCES ${CMAKE_SOURCE_DIR}/third_party/libraw-otaru/crx.cpp)
+# OTARU's modified postprocessing_utils.cpp and mem_image.cpp (plan 37 task 2; NOTICE): the colour scaling, the colour conversion and
+# the copy of the result run on every thread, with the same bits.
+list(REMOVE_ITEM LIBRAW_SOURCES ${LIBRAW_DIR}/src/postprocessing/postprocessing_utils.cpp ${LIBRAW_DIR}/src/postprocessing/mem_image.cpp)
+list(APPEND LIBRAW_SOURCES ${CMAKE_SOURCE_DIR}/third_party/libraw-otaru/postprocessing_utils.cpp ${CMAKE_SOURCE_DIR}/third_party/libraw-otaru/mem_image.cpp)
 include(${CMAKE_SOURCE_DIR}/cmake/ZlibJpeg.cmake)
 add_library(libraw STATIC ${LIBRAW_SOURCES})
 target_include_directories(libraw PUBLIC ${LIBRAW_DIR})

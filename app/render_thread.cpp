@@ -207,7 +207,7 @@ struct RenderThread::Gpu {
     Pipeline full, preview;
     Pipeline ends;    // P8-R32: the print's ends (measure_ends), 2x1 px
     Pipeline cards;   // P11-R11: the film and paper cards, kCardLongSide px
-    Pipeline thumbs;  // P14b-R3: the film thumbnails, ThumbCache::kLongSide px
+    Pipeline thumbs;  // P14b-R3: the film thumbnails, ThumbCache::long_side px
     std::unique_ptr<Pipeline> lut;   // plan 15 task 3: the .cube bakes, made at the first Lut job
     std::unique_ptr<Pipeline> batch;   // plan 31 task 2 (R9): a run's photos, made at the first Batch job; freed by drop_batches or when memory is short
     uint64_t batch_held = 0;           // the Device bytes it holds between two jobs
@@ -1521,7 +1521,7 @@ void RenderThread::thumb(const Job& job, FrameTimes& f) {
         } else if (photo_ && job.generation == photo_gen_ && input_is(job.settings.geometry, job.settings.lens, job.settings.transform)) {
             if (thumbs_gen_ != photo_gen_) {
                 thumbs_gen_ = 0;   // the input is not this photo's until it is made
-                p.set_input_downscaled(g.full, ThumbCache::kLongSide);
+                p.set_input_downscaled(g.full, ThumbCache::long_side(g.full.width(), g.full.height()));
                 thumbs_gen_ = photo_gen_;
             }
             px = px_for(p, job.settings);
@@ -1535,11 +1535,13 @@ void RenderThread::thumb(const Job& job, FrameTimes& f) {
             thumbs_gen_ = 0;
             const raw::LinearImage& img = photo_->image;
             const int source = std::max(img.width, img.height);
+            const PxSize crop = geometry_size(img.width, img.height, job.settings.geometry);
+            const int side = ThumbCache::long_side(crop.w, crop.h);
             // reduced so that the crop, not the whole photo, has the thumbnail's long side
-            if (const std::optional<WarpedImage> w = reduce_aces_warped(img, ThumbCache::kLongSide, job.settings.geometry, job.settings.lens, job.settings.transform)) {   // route A's order
+            if (const std::optional<WarpedImage> w = reduce_aces_warped(img, side, job.settings.geometry, job.settings.lens, job.settings.transform)) {   // route A's order
                 px = set_warped_through(p, w->image, w->made, source, job.settings.geometry, job.settings.lens, job.settings.transform, job.settings.film_format_mm);
             } else {
-                const int reduce_to = reduced_long_side(img.width, img.height, job.settings.geometry, ThumbCache::kLongSide);
+                const int reduce_to = reduced_long_side(img.width, img.height, job.settings.geometry, side);
                 px = set_reduced_through(p, reduce_aces(img, reduce_to), source, job.settings.geometry, job.settings.lens, job.settings.transform, job.settings.film_format_mm);
             }
         } else {   // the open photo it names is not the loaded one

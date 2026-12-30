@@ -67,6 +67,13 @@ public:
     // so the current cell stays in view, the pictures made again (keep). No on_wish: the slider's owner asks for the thumbnails once, when it is let go.
     void set_cell(int px);
     int cell() const { return cell_; }
+    // Grid only (owner 2026-12-29): the masonry grid in place of the square cells; the current cell stays in view.
+    // on_aspect: a photo's upright width / height before its thumbnail is there (0: not known); a thumbnail's own shape replaces it, and the
+    // cells already seen keep their place on the screen.
+    void set_masonry(bool on);
+    bool masonry() const { return masonry_; }
+    std::optional<size_t> hovered() const { return hover_; }   // self-tests: the masonry grid's cell under the pointer (its marks are drawn)
+    std::function<float(const PhotoRef&)> on_aspect;
     std::optional<size_t> current() const { return current_; }
     bool holds(const std::string& key) const;   // one of its photos' keys
     // A kept cell's picture taken from the cache and queued for the fill (a visible cell's first), never scaled here
@@ -130,12 +137,14 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void leaveEvent(QEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;   // to the scroll bar
 
 private:
     struct Shown {
         QImage image;   // device px, its ratio set; null: no preview
         Box box;        // in the cell
+        int cell = 0;   // layout_.cell it was scaled for; the masonry grid draws an older one stretched until it is made again
         std::weak_ptr<const Thumb> from;   // plan 14b: the cache picture it was scaled from; another one (a film picture put or dropped) replaces it
     };
     QRectF notice_button_rect() const;   // in this widget; the notice's button
@@ -149,7 +158,10 @@ private:
     void keep();
     void fill();        // pending_ scaled into shown_, kFillBudget a time (see the class)
     void post_fill();   // a fill() queued (one at a time)
-    Shown shown_of(const Thumb& t) const;   // scaled for this ratio and cell, through lut_
+    Shown shown_of(const Thumb& t, size_t i) const;   // scaled for this ratio and cell i, through lut_
+    void work_out_aspects();                          // aspects_ from what was learned, else on_aspect
+    bool learn(size_t i, const Thumb& t);             // the masonry grid: the thumbnail's shape is cell i's; true when that is new
+    void lay_out_again();                             // after learn(): the first cell in view stays where it is on the screen
 
     ThumbCache* cache_;
     std::shared_ptr<const display::DisplayLut> lut_;
@@ -167,6 +179,12 @@ private:
     const theme::Colours& ui() const { return ground_ ? *ground_ : style::ui(); }
     QString notice_text_, notice_button_;
     int cell_ = theme::kGridCell;   // the grid's cell (set_cell)
+    std::optional<size_t> hover_;
+    void set_hover(std::optional<size_t> i);
+    void paint_masonry_cell(QPainter& p, size_t i, const Box& c) const;
+    bool masonry_ = false, moving_ = false;             // moving_: a lay_out_again() is queued
+    std::vector<float> aspects_;                        // per photo, the masonry grid only
+    std::unordered_map<std::string, float> learned_;    // by key, from the thumbnails
     GridLayout layout_;
     QScrollBar* bar_;
     std::unordered_map<std::string, Shown> shown_;

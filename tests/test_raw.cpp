@@ -73,6 +73,15 @@ int main(int argc, char** argv) {
         }
         CHECK(tl.width == 404 && tl.height == 270 && tl.flip == 0);
         CHECK(tp.width == 270 && tp.height == 404 && tp.flip == 0);
+        {   // the grids' thumbnails: a portrait is 404 px wide, a landscape as before
+            const Preview lw = read_thumbnail(land, 404, true), pw = read_thumbnail(port, 404, true);
+            CHECK(lw.width == 404 && lw.height == 270 && lw.bgra == tl.bgra);
+            CHECK(std::abs(pw.width - 404) <= 1 && std::abs(pw.height - 606) <= 2 && pw.flip == 0);
+            CHECK_EQ(portrait_long_side(3000, 2000, 404), 404);
+            CHECK_EQ(portrait_long_side(2000, 2000, 404), 404);
+            CHECK_EQ(portrait_long_side(2000, 3000, 404), 606);
+            CHECK_EQ(portrait_long_side(100, 9000, 404), 1010);   // 2.5 x at most
+        }
         CHECK(tl.jpeg_width == 1616 && tl.jpeg_height == 1080 && tp.jpeg_width == 1616 && tp.jpeg_height == 1080);
         // Reference: the same JPEG decoded whole (long side 1616: nothing to reduce), 4x4 box average. B, G, R mean |diff|
         // <= 3.0 codes (an estimate: the DCT 1/4 reduction is not a box filter, F29; above it, stop and report).

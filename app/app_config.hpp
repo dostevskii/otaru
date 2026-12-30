@@ -74,6 +74,7 @@ struct AppConfig {
     // plan 14c task 6 (P14c-R13): the grid's cell size, saved when the slider is let go. JSON "grid_cell": a whole number in kGridCellMin ..
     // kGridCellMax; anything else is kGridCell.
     int grid_cell = theme::kGridCell;
+    bool grid_masonry = false;   // owner 2026-12-29: the masonry grid in place of the square cells. JSON "grid_masonry"
     // plan 15 task 3 (P15-R3, P15-R12): the LUT window's last choices, saved when Export is pressed. JSON "lut_size" 17 | 33 | 65,
     // "lut_input_space" and "lut_output_space" a lut_space_name (the output not dwg_intermediate); anything else is the default.
     int lut_size = 33;

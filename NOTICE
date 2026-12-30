@@ -408,12 +408,12 @@ libjxl, highway, brotli and skcms (the saved Standard Previews as lossless JPEG 
   - skcms (https://skia.googlesource.com/skcms, GitHub mirror https://github.com/google/skcms, commit
     96d9171c94b937a1b5f0293de7309ac16311b722), Copyright (c) 2018 Google Inc., the BSD 3-Clause License (LICENSE.skcms).
 
-LibRaw, development version a8f6488f4403ea3bd8d7ec6b16e904b2e82b89b3 of 2026-12-24 (0.23.0-Snapshot202611; three files modified: plan 17
-tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29)
+LibRaw, development version a8f6488f4403ea3bd8d7ec6b16e904b2e82b89b3 of 2026-12-24 (0.23.0-Snapshot202611; five files modified: plan 17
+tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29; plan 37 task 2, 2026-12-29)
   LibRaw (https://www.libraw.org), Copyright (C) 2008-2026 LibRaw LLC, with code from Dave Coffin's dcraw.c; LGPL-2.1 or CDDL-1.0
   (LICENSE.LGPL and LICENSE.CDDL in third_party/LibRaw-a8f6488f/, a git-ignored download of tools/fetch-deps.ps1, SHA-256 checked).
   Copies of COPYRIGHT, LICENSE.LGPL and LICENSE.CDDL are in third_party/libraw/ and travel beside the exe in bin/licenses/libraw/.
-  OTARU builds LibRaw unmodified except three files. third_party/libraw-otaru/xtrans_demosaic.cpp is LibRaw's
+  OTARU builds LibRaw unmodified except five files. third_party/libraw-otaru/xtrans_demosaic.cpp is LibRaw's
   src/demosaic/xtrans_demosaic.cpp, modified by OTARU on 2026-12-06 (its header says so, with the original's SHA-256), and
   cmake/LibRaw.cmake builds it in place of the original. The change: xtrans_interpolate runs its tiles in a fixed order (waves that
   respect which tiles read which tiles' pixels), so the X-Trans demosaic gives the one-thread bits on every thread count (the
@@ -429,6 +429,9 @@ tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29)
   fixed. xtrans_demosaic.cpp stays 0.22.0's: later versions changed the same
   file for the same race (and 0.22.3's new code has CVE-2026-135176). third_party/libraw-otaru/crx.cpp is this version's
   src/decoders/crx.cpp with one more check for damaged CR3 files, modified by OTARU on 2026-12-29.
+  third_party/libraw-otaru/postprocessing_utils.cpp and mem_image.cpp are this version's src/postprocessing/ files of the same names,
+  modified by OTARU on 2026-12-29 (their headers say so, with the originals' SHA-256): the colour scaling, the colour conversion and
+  the copy of the result run on every thread, with the original's bits.
   The modified files stay under LibRaw's licences.
 
 Qt, the compiler's runtime and JSON for Modern C++ (release 0.1.0, 2026-12-28)

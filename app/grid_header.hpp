@@ -39,12 +39,13 @@ class GridHeader : public QWidget {
 public:
     explicit GridHeader(QWidget*);
     // The state drawn; calls no on_*. `cell` is the cell size, `count` the count text (the owner's grid_count_text).
-    void sync(const PhotoFilter&, const FilterBook&, SortSpec, int cell, const std::wstring& count);
+    void sync(const PhotoFilter&, const FilterBook&, SortSpec, int cell, const std::wstring& count, bool masonry = false);
     std::function<void(PhotoFilter)> on_filter;   // a click on the bar: the filter it makes
     std::function<void(bool)> on_lock;            // Lock Filter on / off
     std::function<void(SortSpec)> on_sort;
     std::function<void(int)> on_cell;             // while the slider is dragged (and at its press)
     std::function<void(int)> on_cell_done;        // let go: saved to app.json
+    std::function<void(bool)> on_masonry;         // a layout button, not the one that is on: masonry or square
 
     // plan 26 (R1): the search box between the count and the sort box. A text is committed (on_search, as typed) 300 ms after the last edit, on Enter, on
     // Esc (then on_search_leave: the window gives the focus to the grid), when the box loses the focus and on commit_search(); the same text is never
@@ -59,6 +60,7 @@ public:
     // before the sort box does)
     struct Parts {
         QRectF count, search, sort_box, sort_dir, slider;
+        std::array<QRectF, 2> layout;   // square, masonry
         std::array<QRectF, 3> flag;    // Picked, Unflagged, Rejected (the Library > Filter menu's order)
         QRectF op;
         std::array<QRectF, 5> star;
@@ -107,6 +109,7 @@ private:
     SortSpec sort_;
     bool lock_ = false;
     int cell_;
+    bool masonry_ = false;
     std::wstring count_;
     Lit lit_;
     bool dragging_ = false;

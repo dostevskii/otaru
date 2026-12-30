@@ -33,7 +33,7 @@ RawHeader read_image_header(const std::filesystem::path& file);     // frame siz
 // Plan 29 task 1: decode_image's as_shot_xy (the profile's white) with no pixels decoded; RawError as decode_image for a refused profile.
 std::array<double, 2> read_image_white(const std::filesystem::path& file);
 Preview read_image_preview(const std::filesystem::path& file);      // P17-R9: JPEG only (else RawError "no preview"), long side <= 2048, not turned, flip set
-Preview read_image_thumbnail(const std::filesystem::path& file, int long_side);   // P17-R9: reduced, upright, flip 0
+Preview read_image_thumbnail(const std::filesystem::path& file, int long_side, bool portrait_wide = false);   // P17-R9: reduced, upright, flip 0
 // The RawError text for a failed WIC call: 0x88982F50 (WINCODEC_ERR_COMPONENTNOTFOUND) and MF_E_TOPO_CODEC_NOT_FOUND on a .heic/.heif
 // give P17-R10's sentence, anything else "<file>: <what> (HRESULT 0x%08lX)".
 std::string hr_message(const std::filesystem::path& file, const char* what, long hr);

@@ -182,8 +182,8 @@ struct RenderEvents {
 //   (start, rendered: configure + render_gpu done, canvas: the picture on the host; presented epoch) but sends no
 //   frame and no unshown.
 // - Thumb (P14b-R3; the schedule runs it only when nothing else, a Card included, is ready): the thumbs pipeline (as the
-//   cards') renders the job's settings at ThumbCache::kLongSide. Its input: with Job::photo null the open photo's,
-//   set_input_downscaled(full, kLongSide), made once per loaded photo at its first Thumb; else Job::photo's already
+//   cards') renders the job's settings at ThumbCache::long_side. Its input: with Job::photo null the open photo's,
+//   set_input_downscaled(full, long_side), made once per loaded photo at its first Thumb; else Job::photo's already
 //   reduced image (set_input_reduced with thumb_source_long_side). The output is read back (read_output) and made 8-bit
 //   on the host as a ThumbImage; no canvas pass. A Thumb of an open photo not loaded, or one that throws, sends a 0x0
 //   failed ThumbImage; errors go as a Card's (only a lost device goes on to the rebuild; a failed rebuild sends a failed one

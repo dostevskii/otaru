@@ -166,6 +166,10 @@ inline constexpr int kLabelFrame = 3;
 // next), the sort's box kHeadSort wide and its direction kHeadDir, the cell size's track kHeadSlider wide with a kHeadKnob disc. The cell is
 // kGridCellMin .. kGridCellMax (kGridCell the default), saved in app.json as "grid_cell".
 inline constexpr int kGridCellMin = 64, kGridCellMax = 256;
+// The masonry grid (owner 2026-12-30: for looking at the photos, like Pinterest): nothing but the pictures, kMasonryGap apart (the grid's left
+// margin too; on the right half of it and the bar's lane), square corners (owner 2026-12-30). The current and the selected cell: a line kMasonryRing thick,
+// kMasonryRingGap outside the picture. The marks are over the picture's foot, on a shade kMasonryShade high, only under the pointer.
+inline constexpr int kMasonryGap = 12, kMasonryRing = 3, kMasonryRingGap = 2, kMasonryShade = 56;
 inline constexpr int kGridHeadRow = 28, kGridHeadHeight = 2 * kGridHeadRow, kHeadChip = 18, kHeadChipGap = 3, kHeadGroupGap = 12,
                      kHeadSort = 124, kHeadDir = 22, kHeadSlider = 96, kHeadKnob = 10, kHeadStar = 11, kHeadChipRadius = 4;
 // plan 26 (P26-R1): the search box between the count and the sort box, kHeadSearch wide (the sort box's height); it goes before the sort box does,

@@ -34,6 +34,7 @@ namespace {
 constexpr double kNoticePadX = 14, kNoticePadY = 5, kNoticeGap = 8;   // plan 14b: the filter's "nothing matches" notice and its button (no design review)
 // Owner H3: the grid's selection rectangle - the theme's text colour, a 10 % fill and a 70 % 1 px line (reads on both themes); the autoscroll's tick (ms) and its step (px)
 constexpr double kBandFill = 0.10, kBandLine = 0.70;
+constexpr int kMoveMs = 30;   // the masonry grid: the shapes of the thumbnails that finish within this are laid out together
 constexpr int kBandScrollMs = 30, kBandScrollMin = 6, kBandScrollMax = 48;
 
 // Lightroom's page curl: the corner cut off in the cell's colour, the flap folded over it, a line on the fold.
@@ -49,6 +50,26 @@ void paint_copy_curl(QPainter& p, const QRectF& picture, const Colours& u) {
     p.setPen(QPen(style::colour(u.dim), 1));
     p.drawLine(up, right);
     p.restore();
+}
+
+void paint_edited_badge(QPainter& p, const QRectF& disc) {   // P14-R9: three slider lines on the accent
+    p.setPen(Qt::NoPen);
+    p.setBrush(style::colour(kAccent));
+    p.drawEllipse(disc);
+    p.setPen(QPen(style::colour(kBadgeLineColour), kBadgeLine, Qt::SolidLine, Qt::RoundCap));
+    for (int k = 1; k <= 3; ++k) {
+        const double y = disc.top() + disc.height() * k / 4.0;
+        p.drawLine(QPointF(disc.left() + kBadgeLineInset, y), QPointF(disc.right() - kBadgeLineInset, y));
+    }
+}
+
+void paint_missing_badge(QPainter& p, const QRectF& disc) {   // plan 28 R3: a white "!" on kDanger
+    p.setPen(Qt::NoPen);
+    p.setBrush(style::colour(kDanger));
+    p.drawEllipse(disc);
+    p.setPen(style::colour(kBadgeLineColour));
+    p.setFont(style::font(kMissingBadgeFont, QFont::Bold));
+    p.drawText(disc, Qt::AlignCenter, QStringLiteral("!"));
 }
 }  // namespace
 
@@ -74,6 +95,7 @@ ThumbStrip::ThumbStrip(ThumbCache& cache, bool grid, QWidget* parent)
 void ThumbStrip::set_cache(ThumbCache& cache) {
     cache_ = &cache;
     shown_.clear();
+    learned_.clear();
     scrolled();
 }
 
@@ -97,6 +119,7 @@ void ThumbStrip::set_photos(const std::vector<PhotoRef>& photos, std::vector<std
     current_.reset();
     selection_.clear();
     std::erase_if(shown_, [&](const auto& s) { return !index_.contains(s.first); });   // the others need no second scaling
+    work_out_aspects();
     {
         const QSignalBlocker quiet(bar_);
         lay_out();
@@ -137,6 +160,55 @@ void ThumbStrip::set_cell(int px) {
     update();
 }
 
+void ThumbStrip::set_masonry(bool on) {
+    if (!grid_ || on == masonry_) return;
+    band_end();   // a rectangle over the other layout's cells
+    masonry_ = on;
+    setMouseTracking(on);   // the marks under the pointer
+    hover_.reset();
+    work_out_aspects();
+    shown_.clear();   // another picture size for a tall photo
+    {
+        const QSignalBlocker quiet(bar_);
+        lay_out();
+        bar_->setValue(current_ ? scroll_showing(layout_, *current_, 0, width(), height()) : 0);
+    }
+    scrolled();
+}
+
+void ThumbStrip::work_out_aspects() {
+    aspects_.clear();
+    if (!masonry_) return;
+    aspects_.reserve(photos_.size());
+    for (size_t i = 0; i < photos_.size(); ++i) {
+        const auto it = learned_.find(keys_[i]);
+        aspects_.push_back(it != learned_.end() ? it->second : on_aspect ? on_aspect(photos_[i]) : 0.f);
+    }
+}
+
+bool ThumbStrip::learn(size_t i, const Thumb& t) {
+    if (!masonry_ || !t.error.empty() || t.width <= 0 || t.height <= 0) return false;
+    const float a = float(t.width) / float(t.height);
+    learned_[keys_[i]] = a;
+    if (aspects_[i] == a) return false;
+    const Box before = cell_box(layout_, i);
+    aspects_[i] = a;
+    // the same height to the pixel (a thumbnail's rounding against the file's own size): nothing moves
+    return masonry_height(a, before.w) != before.h;
+}
+
+void ThumbStrip::lay_out_again() {
+    const auto [a, b] = visible_cells(layout_, scroll(), width(), height());
+    const int from = a < b ? cell_box(layout_, a).y - scroll() : 0;
+    {
+        const QSignalBlocker quiet(bar_);
+        lay_out();
+        if (a < b) bar_->setValue(cell_box(layout_, a).y - from);
+    }
+    update();
+    if (band_ && band_->active) band_update();
+}
+
 bool ThumbStrip::holds(const std::string& key) const { return index_.contains(key); }
 
 void ThumbStrip::set_marks(const EditedMarks* marks) {
@@ -158,6 +230,15 @@ void ThumbStrip::thumb_ready(const std::string& key) {
     if (at->second < first || at->second >= end) return;   // keep() takes it from the cache when it comes near
     std::shared_ptr<const Thumb> t = cache_->get(key);
     if (!t) return;   // not in this cache: an older one's
+    if (learn(at->second, *t)) {   // the cells move, once for a burst of them; keep() then queues this one's picture
+        if (std::exchange(moving_, true)) return;
+        QTimer::singleShot(kMoveMs, this, [this] {
+            moving_ = false;
+            lay_out_again();
+            scrolled();
+        });
+        return;
+    }
     // Scaled by the queued fill, kFillBudget an event, never here: a burst of finished thumbnails handled in one go
     // froze the UI 135-184 ms on 3,708 photos (plan 9 task 10). A visible cell's goes first, so it is not starved.
     const auto [a, b] = visible_cells(layout_, scroll(), width(), height());
@@ -201,8 +282,7 @@ Box ThumbStrip::picture_box(size_t i) const {
     const Box c = cell_rect(i);
     const auto it = i < keys_.size() ? shown_.find(keys_[i]) : shown_.end();
     if (it != shown_.end() && !it->second.image.isNull()) return {c.x + it->second.box.x, c.y + it->second.box.y, it->second.box.w, it->second.box.h};
-    const Box f = fit_in({c.x, c.y, c.w, c.w}, kCellPad, 3, 2);
-    return f;
+    return masonry_ ? c : fit_in(picture_area(c), kCellPad, 3, 2);
 }
 
 int ThumbStrip::scroll() const { return bar_->value(); }
@@ -218,7 +298,8 @@ void ThumbStrip::lay_out() {
     // along the strip's bottom the cells are that much lower, along the grid's right it takes that much of the columns.
     // P14b-R13: the footer under each picture is part of the cell. The strip's card is kCellFooter higher than it was, so what is
     // left for the picture's square (115) is what it was before the footer
-    layout_ = grid_layout(keys_.size(), grid_ ? width() - kStripScrollBar : width(),
+    if (masonry_) layout_ = masonry_layout(aspects_, width() - kStripScrollBar - kMasonryGap / 2, cell_);
+    else layout_ = grid_layout(keys_.size(), grid_ ? width() - kStripScrollBar : width(),
                           grid_ ? height() : height() - kStripScrollBar - kCellFooter, cell_, !grid_);
     const int view = grid_ ? height() : width();
     const int end = std::max(0, (grid_ ? layout_.content_h : layout_.content_w) - view);
@@ -231,6 +312,7 @@ void ThumbStrip::lay_out() {
 }
 
 void ThumbStrip::scrolled() {
+    if (hover_) set_hover(std::nullopt);   // another cell is under the pointer: the next move tells
     keep();
     update();
     if (band_ && band_->active) band_update();   // the rectangle is in content coordinates: other cells are under it
@@ -239,8 +321,18 @@ void ThumbStrip::scrolled() {
 
 void ThumbStrip::keep() {
     const double dpr = devicePixelRatioF();
-    if (dpr != shown_dpr_ || layout_.cell != shown_cell_) shown_.clear();   // made for another ratio or cell
+    if (dpr != shown_dpr_ || layout_.cell != shown_cell_) {   // made for another ratio or cell
+        if (masonry_) for (auto& [key, s] : shown_) s.from.reset();   // the columns stretch with the window: the old ones until the new are made
+        else shown_.clear();
+    }
     shown_dpr_ = dpr, shown_cell_ = layout_.cell;
+    if (masonry_ && isVisible())   // the shapes first: a cell's height is its picture's. Each round learns every kept cell, so it ends
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (const size_t i : order())
+                if (const std::shared_ptr<const Thumb> t = cache_->get(keys_[i])) moved |= learn(i, *t);
+            if (moved) lay_out_again();
+        }
     const auto [first, end] = kept();
     std::erase_if(shown_, [&](const auto& s) {
         const size_t i = index_.at(s.first);
@@ -283,9 +375,10 @@ void ThumbStrip::fill() {
         const auto it = shown_.find(key);
         const bool picture = thumb->error.empty() && thumb->width > 0 && thumb->height > 0;
         if (it != shown_.end() && !(it->second.image.isNull() && picture) && !(picture && it->second.from.lock() != thumb)) continue;
-        shown_[key] = shown_of(*thumb);
+        const size_t i = index_.at(key);
+        shown_[key] = shown_of(*thumb, i);
         shown_[key].from = thumb;
-        const Box c = cell_rect(index_.at(key));
+        const Box c = cell_rect(i);
         update(c.x, c.y, c.w, c.h);
     }
 }
@@ -311,9 +404,13 @@ void paint_footer(QPainter& p, const QRectF& f, const PhotoMeta& m, const Colour
 }
 }  // namespace
 
-ThumbStrip::Shown ThumbStrip::shown_of(const Thumb& t) const {
+ThumbStrip::Shown ThumbStrip::shown_of(const Thumb& t, size_t i) const {
     if (!t.error.empty() || t.width <= 0 || t.height <= 0) return Shown{};
-    const Box f = fit_in({0, 0, layout_.cell, layout_.cell}, kCellPad, t.width, t.height);
+    const Box c = cell_box(layout_, i);
+    const float aspect = float(t.width) / float(t.height);
+    const Box f = !masonry_ ? fit_in({0, 0, layout_.cell, c.h - kCellFooter}, kCellPad, t.width, t.height)
+                  : aspect < kMasonryNarrow || aspect > kMasonryWide ? fit_in({0, 0, c.w, c.h}, 0, t.width, t.height)
+                                                                     : Box{0, 0, c.w, c.h};   // all of it: no rounding's line at an edge
     const double dpr = devicePixelRatioF();
     const QImage src(t.bgra.data(), t.width, t.height, t.width * 4, QImage::Format_RGB32);   // B, G, R, A bytes
     const QSize size(std::max(1, int(std::lround(f.w * dpr))), std::max(1, int(std::lround(f.h * dpr))));
@@ -330,7 +427,7 @@ ThumbStrip::Shown ThumbStrip::shown_of(const Thumb& t) const {
             }
         }
     img.setDevicePixelRatio(dpr);
-    return Shown{std::move(img), f, {}};
+    return Shown{std::move(img), f, layout_.cell, {}};
 }
 
 bool ThumbStrip::event(QEvent* e) {
@@ -386,6 +483,76 @@ void ThumbStrip::paint_notice(QPainter& p) const {
     p.drawText(button, Qt::AlignCenter, notice_button_);
 }
 
+void ThumbStrip::set_hover(std::optional<size_t> i) {
+    if (i == hover_) return;
+    for (const auto& k : {hover_, i})
+        if (k && *k < layout_.count) {
+            const Box c = cell_rect(*k);
+            update(c.x, c.y, c.w, c.h);
+        }
+    hover_ = i;
+}
+
+void ThumbStrip::leaveEvent(QEvent* e) {
+    set_hover(std::nullopt);
+    QWidget::leaveEvent(e);
+}
+
+// The picture alone (owner 2026-12-30: for looking at the photos); its marks only under the pointer. A rejected photo stays dimmed and a
+// missing one keeps its "!".
+void ThumbStrip::paint_masonry_cell(QPainter& p, size_t i, const Box& c) const {
+    const Colours& u = ui();
+    const QRectF cell(c.x, c.y, c.w, c.h);
+    const bool current = i == current_;
+    if (current || selection_.contains(i)) {
+        const double off = kMasonryRingGap + kMasonryRing / 2.0;
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(style::colour(current ? u.selection_frame : theme::cell_selected_colour(u)), kMasonryRing, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        p.drawRect(cell.adjusted(-off, -off, off, off));
+    }
+    p.setPen(Qt::NoPen);
+    const auto it = shown_.find(keys_[i]);
+    QRectF picture = style::snapped(p, cell);
+    if (it != shown_.end() && !it->second.image.isNull()) {
+        const Shown& s = it->second;
+        if (s.cell == layout_.cell && s.box.h <= c.h) {   // at its own size from a whole device px
+            picture = style::snapped(p, QRectF(c.x + s.box.x, c.y + s.box.y, s.box.w, s.box.h));
+            p.drawImage(picture.topLeft(), s.image);
+        } else {
+            p.drawImage(picture, s.image);
+        }
+    } else {
+        p.fillRect(picture, style::colour(u.plot));
+        if (it != shown_.end()) {   // else still to come
+            p.setFont(style::font(kSubFont));
+            p.setPen(style::colour(u.dim));
+            p.drawText(picture, Qt::AlignCenter, qtr(Str::ThumbNoPreview));
+        }
+    }
+    const std::optional<PhotoMeta> info = marks_ ? marks_->meta(keys_[i]) : std::nullopt;
+    if (info && info->flag == Flag::Reject) p.fillRect(picture, QColor(0, 0, 0, int(std::lround(kRejectDim * 255))));
+    if (i == hover_) {
+        const bool edited = marks_ && marks_->get(keys_[i]).value_or(false);
+        if (edited || (info && (info->rating > 0 || info->label != Label::None || info->flag != Flag::None))) {
+            const double h = std::min(double(kMasonryShade), picture.height());
+            QLinearGradient shade(0, picture.bottom() - h, 0, picture.bottom());
+            shade.setColorAt(0, QColor(0, 0, 0, 0));
+            shade.setColorAt(1, QColor(0, 0, 0, 170));
+            p.fillRect(QRectF(picture.left(), picture.bottom() - h, picture.width(), h), shade);
+        }
+        if (info) {
+            Colours on = kDarkGray;   // over the dark shade on both themes
+            on.secondary_text = on.title = on.dim = 0xFFFFFF;
+            p.save();
+            paint_footer(p, QRectF(picture.left(), picture.bottom() - kCellFooter - kBadgeInset, picture.width(), kCellFooter), *info, on);
+            p.restore();
+        }
+        if (edited) paint_edited_badge(p, QRectF(picture.right() - kBadgeInset - kBadge, picture.top() + kBadgeInset, kBadge, kBadge));
+        if (i < photos_.size() && photos_[i].copy != 0) paint_copy_curl(p, picture, u);
+    }
+    if (i < missing_cell_.size() && missing_cell_[i]) paint_missing_badge(p, QRectF(picture.left() + kBadgeInset, picture.top() + kBadgeInset, kBadge, kBadge));
+}
+
 void ThumbStrip::paintEvent(QPaintEvent* e) {
     QPainter p(this);
     const Colours& u = ui();
@@ -395,6 +562,11 @@ void ThumbStrip::paintEvent(QPaintEvent* e) {
     for (size_t i = a; i < b; ++i) {
         const Box c = cell_rect(i);
         const QRectF cell(c.x, c.y, c.w, c.h);
+        if (masonry_) {
+            constexpr int ring = kMasonryRingGap + kMasonryRing;
+            if (e->rect().intersects(cell.toAlignedRect().adjusted(-ring, -ring, ring, ring))) paint_masonry_cell(p, i, c);
+            continue;
+        }
         if (!e->rect().intersects(cell.toAlignedRect())) continue;
         const bool current = i == current_;
         if (current || selection_.contains(i)) {   // the current cell's frame wins over a selected one's
@@ -420,7 +592,7 @@ void ThumbStrip::paintEvent(QPaintEvent* e) {
             label_frame();
             p.drawImage(picture.topLeft(), it->second.image);
         } else {
-            const Box f = fit_in({c.x, c.y, c.w, c.w}, kCellPad, 3, 2);   // the picture's square: the footer is under it
+            const Box f = fit_in(picture_area(c), kCellPad, 3, 2);   // the footer is under it
             const QRectF r = style::snapped(p, QRectF(f.x, f.y, f.w, f.h));
             picture = r;
             label_frame();
@@ -441,26 +613,11 @@ void ThumbStrip::paintEvent(QPaintEvent* e) {
         }
         if (marks_ && marks_->get(keys_[i]).value_or(false)) {   // P14-R9: the edited badge, three slider lines on the accent
             const Box bb = badge_box(c);
-            const QRectF disc(bb.x, bb.y, bb.w, bb.h);
-            p.setPen(Qt::NoPen);
-            p.setBrush(style::colour(kAccent));
-            p.drawEllipse(disc);
-            QPen line(style::colour(kBadgeLineColour), kBadgeLine, Qt::SolidLine, Qt::RoundCap);
-            p.setPen(line);
-            for (int k = 1; k <= 3; ++k) {
-                const double y = disc.top() + disc.height() * k / 4.0;
-                p.drawLine(QPointF(disc.left() + kBadgeLineInset, y), QPointF(disc.right() - kBadgeLineInset, y));
-            }
+            paint_edited_badge(p, QRectF(bb.x, bb.y, bb.w, bb.h));
         }
         if (i < missing_cell_.size() && missing_cell_[i]) {   // plan 28 R3 / C15: a white "!" on kDanger, top right
             const Box mb = missing_badge_box(c);
-            const QRectF disc(mb.x, mb.y, mb.w, mb.h);
-            p.setPen(Qt::NoPen);
-            p.setBrush(style::colour(kDanger));
-            p.drawEllipse(disc);
-            p.setPen(style::colour(kBadgeLineColour));
-            p.setFont(style::font(kMissingBadgeFont, QFont::Bold));
-            p.drawText(disc, Qt::AlignCenter, QStringLiteral("!"));
+            paint_missing_badge(p, QRectF(mb.x, mb.y, mb.w, mb.h));
         }
     }
     if (band_ && band_->active) {   // Owner H3: the selection rectangle over the cells
@@ -518,19 +675,14 @@ QRectF ThumbStrip::band_rect() const {
 }
 
 void ThumbStrip::band_update() {
-    const int stride = layout_.cell + kCellFooter + kCellGap;
     const double top = std::min(band_->start.y(), band_->now.y() + scroll()), bottom = std::max(band_->start.y(), band_->now.y() + scroll());
     const double left = std::min(band_->start.x(), band_->now.x()), right = std::max(band_->start.x(), band_->now.x());
     std::vector<int> cells;
-    if (layout_.rows > 0 && bottom >= 0) {
-        const int r0 = std::max(0, int(std::floor(top / stride))), r1 = std::min(layout_.rows - 1, int(std::floor(bottom / stride)));
-        for (int r = r0; r <= r1; ++r)
-            for (int c = 0; c < layout_.cols; ++c) {
-                const size_t i = size_t(r) * size_t(layout_.cols) + size_t(c);
-                if (i >= layout_.count) break;
-                const Box b = cell_box(layout_, i);   // inclusive edges: a rectangle one px high still touches
-                if (b.x <= right && b.x + b.w >= left && b.y <= bottom && b.y + b.h >= top) cells.push_back(int(i));
-            }
+    const int from = std::max(0, int(std::floor(top)) - 1);
+    const auto [a, z] = visible_cells(layout_, from, width(), int(std::ceil(bottom)) + 2 - from);
+    for (size_t i = a; i < z; ++i) {
+        const Box b = cell_box(layout_, i);   // inclusive edges: a rectangle one px high still touches
+        if (b.x <= right && b.x + b.w >= left && b.y <= bottom && b.y + b.h >= top) cells.push_back(int(i));
     }
     if (band_->mods & (Qt::ControlModifier | Qt::ShiftModifier)) {   // adds to the selection taken at the press
         std::vector<int> all(band_->base);
@@ -556,6 +708,8 @@ void ThumbStrip::mouseMoveEvent(QMouseEvent* e) {
         }
         return band_update();
     }
+    if (masonry_ && e->buttons() == Qt::NoButton)
+        set_hover(notice_text_.isEmpty() ? cell_at(layout_, scroll(), int(std::floor(e->position().x())), int(std::floor(e->position().y()))) : std::nullopt);
     if (!press_ || !(e->buttons() & Qt::LeftButton)) return QWidget::mouseMoveEvent(e);
     if ((e->position() - press_->at).manhattanLength() < QApplication::startDragDistance()) return;
     const size_t cell = press_->cell;
@@ -580,7 +734,7 @@ void ThumbStrip::mouseReleaseEvent(QMouseEvent* e) {
 QPixmap ThumbStrip::drag_pixmap(size_t i, size_t count) const {
     const double dpr = devicePixelRatioF();
     const int side = layout_.cell;
-    QPixmap pm(QSize(side, side) * dpr);
+    QPixmap pm(QSize(side, masonry_ ? cell_box(layout_, i).h : side) * dpr);
     pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
@@ -590,7 +744,7 @@ QPixmap ThumbStrip::drag_pixmap(size_t i, size_t count) const {
         const Box f = it->second.box;
         p.drawImage(QPointF(f.x, f.y), it->second.image);
     } else {
-        p.fillRect(QRectF(0, 0, side, side), style::colour(style::ui().plot));
+        p.fillRect(QRectF(0, 0, side, pm.height() / dpr), style::colour(style::ui().plot));
     }
     if (count > 1) {   // the number of photos: an accent pill at the top right
         const QFont font = style::font(kSubFont);

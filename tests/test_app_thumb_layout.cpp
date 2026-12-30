@@ -1,6 +1,8 @@
 // app_thumb_layout: the film strip's and the grid's cell maths (plan 9 task 5, P9-R14, P9-R15). Pure, logical px.
+#include <cmath>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "app/theme.hpp"
 #include "app/thumb_layout.hpp"
@@ -28,9 +30,9 @@ int main() {
 
     // P14-R9: the edited badge lies inside its cell's frame, kBadgeInset from the bottom right, for every cell size
     for (int c = 64; c <= 256; ++c) {
-        const Box cell{10, 20, c, c}, b = badge_box(cell);
+        const Box cell{10, 20, c, c + F}, b = badge_box(cell);
         CHECK(b.w == theme::kBadge && b.h == theme::kBadge);
-        CHECK(b.x + b.w == cell.x + cell.w - theme::kBadgeInset && b.y + b.h == cell.y + cell.h - theme::kBadgeInset);
+        CHECK(b.x + b.w == cell.x + cell.w - theme::kBadgeInset && b.y + b.h == cell.y + c - theme::kBadgeInset);
         CHECK(b.x >= cell.x + theme::kCellFrame && b.y >= cell.y + theme::kCellFrame);
     }
 
@@ -122,5 +124,50 @@ int main() {
         CHECK(b.x >= cell.x && b.x + b.w <= cell.x + cell.w && b.y >= cell.y && b.y + b.h <= cell.y + c);   // inside the picture square
     }
     CHECK(footer_star_size(64 - 2 * theme::kCellFrame) < footer_star_size(256 - 2 * theme::kCellFrame));
+    // the masonry grid (owner 2026-12-29)
+    {
+        const std::vector<float> shapes{1.5f, 2.f / 3, 1.f, 0.f, 100.f, 0.01f, 1.5f};   // 0: not known, 3:2; the last but two: held to the limits
+        const GridLayout m = masonry_layout(shapes, 3 * 124, 112);   // three columns of 112, 12 left of and above each
+        const auto high = [&](float a) { return int(std::lround(112 / a)); };
+        CHECK(m.cols == 3 && m.count == 7 && m.boxes.size() == 7);
+        CHECK(cell_box(m, 0) == Box{12, 12, 112, high(1.5f)} && cell_box(m, 1) == Box{136, 12, 112, high(2.f / 3)} && cell_box(m, 2) == Box{260, 12, 112, high(1)});
+        CHECK(cell_box(m, 3) == Box{12, high(1.5f) + 24, 112, high(1.5f)});   // under the shortest column
+        CHECK(cell_box(m, 4).h == high(kMasonryWide) && cell_box(m, 5).h == high(kMasonryNarrow));
+        CHECK(cell_beside(m, 0, 1) == 3u && cell_beside(m, 3, -1) == 0u && !cell_beside(m, 0, -1) && !cell_beside(m, 6, 1) && !cell_beside(m, 7, 1));
+        for (const int w : {100, 124, 371, 372, 373, 1000, 2563}) {   // stretched: the columns fill the view, whatever its width
+            const GridLayout s = masonry_layout(std::vector<float>(40, 1.5f), w, 112);
+            CHECK((s.cell >= 112 || s.cols == 1) && w - (s.boxes[size_t(s.cols) - 1].x + s.cell) <= 1);
+            for (int k = 1; k < s.cols; ++k) CHECK(std::abs(s.boxes[size_t(k)].x - s.boxes[size_t(k) - 1].x - s.cell - 12) <= 1);
+        }
+        const GridLayout none = masonry_layout({}, 600, 112);
+        CHECK(none.content_h == 0 && visible_cells(none, 0, 600, 400).second == 0 && !cell_at(none, 0, 5, 5));
+    }
+    {   // nearly equal columns fill from the left, though the second is the shortest
+        const GridLayout m = masonry_layout(std::vector<float>{1.45f, 1.5f, 1.48f, 1.5f, 1.5f, 1.5f}, 3 * 124, 112);
+        for (size_t i = 0; i < 6; ++i) CHECK(m.boxes[i].x == int(i % 3) * 124 + 12);
+    }
+    {   // many: against the plain walk over every cell
+        std::vector<float> shapes;
+        for (int i = 0; i < 3708; ++i) shapes.push_back(i % 7 == 0 ? 2.f / 3 : i % 11 == 0 ? 1.f : i % 13 == 0 ? 3.f : 1.5f);
+        const GridLayout m = masonry_layout(shapes, 1000, 112);
+        for (size_t i = 1; i < m.count; ++i) CHECK(m.top[i] >= m.top[i - 1] && m.boxes[i].y >= m.top[i] && m.boxes[i].y <= m.top[i] + m.cell / 8);
+        for (int scroll = 0; scroll < m.content_h; scroll += 997) {
+            const auto [a, b] = visible_cells(m, scroll, 1000, 700);
+            for (size_t i = 0; i < m.count; ++i) {
+                const Box& c = m.boxes[i];
+                if (c.y < scroll + 700 && c.y + c.h > scroll) CHECK(i >= a && i < b);
+            }
+            CHECK(b - a < 120);
+        }
+        for (size_t i = 0; i < m.count; i += 101) {
+            const Box& c = m.boxes[i];
+            CHECK(cell_at(m, 0, c.x, c.y) == i && cell_at(m, c.y, c.x + c.w - 1, c.h - 1) == i && !cell_at(m, 0, c.x + c.w, c.y));
+            const int s = scroll_showing(m, i, 0, 1000, 700);
+            CHECK(c.y >= s && c.y + c.h <= s + 700);
+            if (const auto d = cell_beside(m, i, 1)) CHECK(*d > i && m.boxes[*d].x == c.x && m.boxes[*d].y == c.y + c.h + theme::kMasonryGap);
+        }
+    }
+    // the square grid's Up and Down
+    CHECK(cell_beside(g, 7, -1) == 2u && !cell_beside(g, 2, -1) && cell_beside(g, 2, 1) == 7u && !cell_beside(g, 7, 1));
     return check_result();
 }

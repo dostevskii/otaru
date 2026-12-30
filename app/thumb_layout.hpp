@@ -4,7 +4,9 @@
 // as the view; the grid is rows of `cell`, left-aligned, scrolled down. `scroll` is along that axis.
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace otaru::app {
 
@@ -18,6 +20,10 @@ struct GridLayout {
     bool strip = true;
     int cell = 0, cols = 1, rows = 0, content_w = 0, content_h = 0;
     size_t count = 0;
+    // the masonry grid only (else empty): each cell, and the lowest bottom of the cells up to it
+    std::vector<Box> boxes;
+    std::vector<int> low;
+    std::vector<int> top;   // the shortest column when each cell was placed: only grows, and no cell starts above its own
 };
 
 // P14b-R13: a cell is `cell` wide and `cell` + theme::kCellFooter high (its picture's square, then the footer line).
@@ -25,8 +31,19 @@ struct GridLayout {
 // none), content_h = cell + footer. grid: cols = max(1, (view_w + gap) / (cell + gap)), rows = ceil(n / cols),
 // content_h = rows (cell + footer + gap) - gap.
 GridLayout grid_layout(size_t n, int view_w, int view_h, int cell, bool strip);
+// The masonry grid (owner 2026-12-29, 12-30): as many columns at least `cell` wide as the view holds, stretched to fill it, theme::kMasonryGap
+// left of and above each; a cell is its picture alone, as high as its shape makes it (masonry_height). `aspects` is width / height of each
+// upright picture (0: not known yet, 3:2), held to kMasonryNarrow .. kMasonryWide (a longer one is fitted in its cell). GridLayout::cell is
+// the column's width then.
+// A cell goes to the leftmost column no more than cell / 8 longer than the shortest.
+inline constexpr float kMasonryNarrow = 0.4f, kMasonryWide = 4.0f;
+int masonry_height(float aspect, int w);
+GridLayout masonry_layout(std::span<const float> aspects, int view_w, int cell);
 Box cell_box(const GridLayout& g, size_t i);   // in the content (scroll 0)
-// [first, end): the cells any part of which is in the view
+// The cell the Up (dir -1) or Down (+1) key goes to from i: the next one in its column; none at the column's end
+std::optional<size_t> cell_beside(const GridLayout& g, size_t i, int dir);
+Box picture_area(Box cell);   // the cell less its footer: the picture's square (not the masonry grid's, which has none)
+// [first, end): the cells any part of which is in the view (the masonry grid: and those between them)
 std::pair<size_t, size_t> visible_cells(const GridLayout& g, int scroll, int view_w, int view_h);
 // The cell under a point of the view; none in a gap or past the end
 std::optional<size_t> cell_at(const GridLayout& g, int scroll, int x, int y);

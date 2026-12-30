@@ -145,7 +145,11 @@ void fill_margins(std::vector<uint8_t>& bgra, const JpegPlace& pl, int jw, int j
 // Plan 17 task 1 (P17-R9): when there is no usable JPEG (none, thumb_needs_raw, or both fail to decode) the thumbnail is made
 // from LibRaw's half-size decode (sRGB, 8 bit, the camera's white balance) reduced to the same long side, flip 0; RawError
 // only when that decode fails too.
-Preview read_thumbnail(const std::filesystem::path& file, int long_side);
+// portrait_wide: an upright portrait gets portrait_long_side(..., long_side) instead: long_side px wide, not high.
+Preview read_thumbnail(const std::filesystem::path& file, int long_side, bool portrait_wide = false);
+// The long side of a w x h (upright) picture whose width is to be `side`: side for a landscape or square one, side * h / w for a portrait,
+// at most 2.5 * side (the masonry's narrowest cell, theme::kMasonryNarrow).
+int portrait_long_side(int w, int h, int side);
 // Plan 17d task 1 (public for its tests): LibRaw's half-size decode (P17-R9): sRGB 8 bit with the camera's white balance, flip 0;
 // long_side > 0 reduces it to that long side (HighQualityCubic, never enlarged), 0 keeps it. What read_thumbnail and read_preview
 // fall back to. RawError when it fails.

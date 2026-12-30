@@ -414,6 +414,37 @@ void test_keyword_chip() {
     CHECK(h.parts().keywords.isEmpty());
 }
 
+// The layout buttons (owner 2026-12-29): only the one that is off does something
+void test_layout_buttons() {
+    GridHeader h(nullptr);
+    FilterBook book;
+    h.resize(1200, theme::kGridHeadHeight);
+    int calls = 0;
+    bool last = false;
+    h.on_masonry = [&](bool on) { ++calls, last = on; };
+    const auto press = [&](int i) {
+        const QPointF c = h.parts().layout[size_t(i)].center();
+        QMouseEvent down(QEvent::MouseButtonPress, c, h.mapToGlobal(c), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&h, &down);
+    };
+    h.sync(PhotoFilter{}, book, SortSpec{}, 160, L"x");
+    const GridHeader::Parts p = h.parts();
+    CHECK(!p.layout[0].isEmpty() && p.sort_dir.right() < p.layout[0].left() && p.layout[0].right() < p.layout[1].left() && p.layout[1].right() < p.slider.left());
+    press(0);
+    CHECK(calls == 0);
+    press(1);
+    CHECK(calls == 1 && last);
+    const QImage square = h.grab().toImage();
+    h.sync(PhotoFilter{}, book, SortSpec{}, 160, L"x", true);
+    CHECK(h.grab().toImage() != square);
+    press(1);
+    CHECK(calls == 1);
+    press(0);
+    CHECK(calls == 2 && !last);
+    h.resize(500, theme::kGridHeadHeight);   // too narrow: they go before the search box does
+    CHECK(h.parts().layout[0].isEmpty() && h.parts().layout[1].isEmpty() && !h.parts().search.isEmpty());
+}
+
 // The design pictures (plan 26 task 3): the header card in a card, empty, with a typed text and the keyword chip, and too narrow for the search box.
 void design(const QString& folder) {
     QDir().mkpath(folder);
@@ -466,6 +497,7 @@ int main(int argc, char** argv) {
     test_pending_commit();
     test_search_esc();
     test_keyword_chip();
+    test_layout_buttons();
     test_bar_model();
     test_same_filter_everywhere();
     test_count_text(Lang::En);

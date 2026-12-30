@@ -46,7 +46,8 @@ only read; every edit lives in the catalog and can be undone.
   from the camera's own values
 - **Undo everything** — a History list for each photo, saved with the catalog
 - **Library** — folders, collections, smart collections, stars, flags, colour labels, keywords, captions,
-  search and filters, virtual copies; photos that moved can be relinked
+  search and filters, virtual copies; photos that moved can be relinked. The grid is square cells, or a masonry of
+  uncropped photos for looking at them
 - **Import** — copies from a card and compares every byte with the source
 - **Export** — one photo or a whole selection to JPEG, TIFF or PNG (8 or 16 bit), with name rules,
   resizing, an Instagram canvas, sRGB, Display P3, Adobe RGB, ProPhoto RGB or Rec.709 (Gamma 2.4), watermark, metadata choices and presets; film looks also as `.cube` LUTs
@@ -127,7 +128,7 @@ docs/         # screenshots, how to register the MCP server (Korean)
 
 ## Getting started
 
-Download `OTARU-0.1.1-setup.exe` from [Releases](https://github.com/frwks-studio/otaru/releases) and run it. OTARU needs
+Download `OTARU-0.1.2-setup.exe` from [Releases](https://github.com/frwks-studio/otaru/releases) and run it. OTARU needs
 64-bit Windows 10 (1809) or later and a graphics card whose driver has Vulkan 1.3. The installer is not signed yet, so Windows may
 show "Windows protected your PC": choose **More info**, then **Run anyway**. The `.sha256` file beside it lets you check the download. Uninstalling leaves your
 catalogs, presets and settings in place.
@@ -147,7 +148,7 @@ pwsh tools/fetch-deps.ps1       # downloads LibRaw and nlohmann json, checks the
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
 ```
 
 ## Known limitations
@@ -158,6 +159,18 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
   are not carried over
 - Folders at a network address (`\\server\folder`) are not supported yet; use a mapped drive letter
 - HEIC can be opened but not exported
+
+## Code signing policy
+
+The installers are not signed yet. When signing starts, only an installer that GitHub Actions built from this repository's source
+([build.yml](.github/workflows/build.yml)) will be signed, and each release will be approved by hand.
+
+- Committer, reviewer and approver: [frwks-studio](https://github.com/frwks-studio)
+- Changes by anyone else are reviewed by the committer before they are merged
+
+**Privacy.** This program will not transfer any information to other networked systems unless specifically requested by the user or the
+person installing or operating it. OTARU itself opens no network connection. If you register `otaru-mcp.exe` with an AI assistant, that
+assistant receives what it asks for ([what is sent and what is not](docs/otaru-mcp.md)), and its maker's privacy policy applies.
 
 ## Support
 
@@ -220,7 +233,7 @@ C++와 Vulkan compute로 만들어서, 슬라이더를 끄는 동안에도 그�
 - **기하 보정** — 자르기와 각도, Upright(Auto, Level, Vertical, Full, Guided), 카메라가 기록한 값으로 하는 렌즈 보정
 - **모두 실행 취소** — 사진마다 History 목록이 있고 카탈로그에 함께 저장됩니다
 - **라이브러리** — 폴더, 콜렉션, 스마트 콜렉션, 별점, 플래그, 색 라벨, 키워드, 설명, 찾기와 필터링, 가상 사본.
-  위치가 바뀐 사진은 다시 연결합니다
+  위치가 바뀐 사진은 다시 연결합니다. 그리드는 정사각형 칸이나, 자르지 않은 사진을 감상하는 메이슨리 배치입니다
 - **가져오기** — 메모리 카드에서 복사하고 원본과 모든 바이트를 견줍니다
 - **내보내기** — 한 장이나 고른 사진 전부를 JPEG, TIFF, PNG(8·16비트)로. 이름 규칙, 크기 조절, 인스타그램 캔버스, 색공간(sRGB, Display P3, Adobe RGB, ProPhoto RGB, Rec.709 Gamma 2.4), 워터마크,
   메타데이터 선택, 프리셋. 필름 룩은 `.cube` LUT로도 내보냅니다
@@ -300,7 +313,7 @@ docs/         # 화면 그림, MCP 서버 등록하는 법
 
 ## 시작하기
 
-[Releases](https://github.com/frwks-studio/otaru/releases)에서 `OTARU-0.1.1-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
+[Releases](https://github.com/frwks-studio/otaru/releases)에서 `OTARU-0.1.2-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
 드라이버가 Vulkan 1.3을 지원하는 그래픽카드가 필요합니다. 설치 파일에 아직 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수
 있습니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오. 옆에 있는 `.sha256` 파일로 받은 파일을 확인할 수 있습니다. 제거해도 카탈로그, 프리셋, 설정은 그대로 남습니다.
 
@@ -318,7 +331,7 @@ pwsh tools/fetch-deps.ps1       # LibRaw와 nlohmann json을 받고 SHA-256을 �
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
 ```
 
 ## 알려진 제한
@@ -329,6 +342,18 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.1-setup.exe
   옮기지 않습니다
 - 네트워크 주소(`\\서버\폴더`)로 된 폴더는 아직 지원하지 않습니다. 드라이브 문자로 연결해 쓰십시오
 - HEIC는 열 수 있지만 HEIC로 내보내지는 못합니다
+
+## 코드 서명 정책
+
+설치 파일에는 아직 서명이 없습니다. 서명을 시작하면 GitHub Actions가 이 저장소의 소스로 빌드한 설치 파일
+([build.yml](.github/workflows/build.yml))에만 서명하고, 배포할 때마다 사람이 직접 승인합니다.
+
+- 커밋, 검토, 승인 담당: [frwks-studio](https://github.com/frwks-studio)
+- 다른 사람이 보낸 변경은 담당자가 검토한 뒤에 합칩니다
+
+**개인정보.** 이 프로그램은 사용자나 설치·운영하는 사람이 직접 요청하지 않는 한 어떤 정보도 네트워크의 다른 시스템으로 보내지
+않습니다. OTARU 자체는 네트워크에 연결하지 않습니다. `otaru-mcp.exe`를 AI 도우미에 등록하면 그 도우미가 요청한 내용을 받으며
+([보내는 것과 보내지 않는 것](docs/otaru-mcp.md)), 그 도우미를 만든 회사의 개인정보 정책이 적용됩니다.
 
 ## 후원
 

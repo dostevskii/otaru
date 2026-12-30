@@ -588,6 +588,8 @@ constexpr Entry kTable[] = {
     {L"Descending", L"내림차순"},
     {L"Reading capture times %1%", L"촬영 시각 읽는 중 %1%"},
     {L"Cell size", L"칸 크기"},
+    {L"Square grid", L"정사각형 그리드"},
+    {L"Masonry grid", L"메이슨리 그리드"},
     {L"Info", L"정보"},
     {L"File name", L"파일명"},
     {L"Format", L"형식"},

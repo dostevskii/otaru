@@ -549,6 +549,8 @@ int main(int argc, char** argv) {
             CHECK(info.width == c.width && info.height == c.height && info.flip == flip);
             const Preview t = read_thumbnail(p, 32);
             CHECK(t.flip == 0 && t.width == (swap ? 24 : 32) && t.height == (swap ? 32 : 24));
+            const Preview wide = read_thumbnail(p, 32, true);   // the upright portrait 32 wide, the landscape as before
+            CHECK(wide.width == 32 && wide.height == (swap ? 43 : 24) && (swap || wide.bgra == t.bgra));
             Preview t_turned = t1;
             t_turned.flip = flip;
             CHECK(t.bgra == upright(t_turned).bgra);

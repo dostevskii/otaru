@@ -332,7 +332,7 @@ int main(int argc, char** argv) {
         const CardImage card = card_of(42);
         CHECK(!card.failed && card.key == 42 && card.width == 120 && card.height == 100);
 
-        // 6 thumbnails: the crop's shape (the long side 404)
+        // 6 thumbnails: the crop's shape (404 wide for a portrait, else the long side 404)
         const auto thumb_of = [&](Job j) {
             j.kind = JobKind::Thumb;
             size_t n;
@@ -349,8 +349,8 @@ int main(int argc, char** argv) {
             std::lock_guard lk(got.mu);
             return got.thumbs[n];
         };
-        const double tw = want.w * double(ThumbCache::kLongSide) / std::max(want.w, want.h),
-                     th = want.h * double(ThumbCache::kLongSide) / std::max(want.w, want.h);
+        const double side = ThumbCache::long_side(want.w, want.h);
+        const double tw = want.w * side / std::max(want.w, want.h), th = want.h * side / std::max(want.w, want.h);
         const auto shaped = [&](const ThumbImage& t) {   // the crop's shape (+-1 px), whatever its size
             return !t.failed && t.width > 0 && std::abs(t.width - t.height * double(want.w) / want.h) <= 1.5 &&
                    t.bgra.size() == size_t(t.width) * t.height * 4;

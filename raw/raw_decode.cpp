@@ -812,9 +812,17 @@ bool jpeg_uncorrected(const LensFileInfo& f) {
     return f.profile && f.profile->source == LensSource::SonyEmbedded && f.profile->distortion && f.tags.sony_dist_set == 0;
 }
 
-Preview read_thumbnail(const std::filesystem::path& file, int long_side) {
-    if (is_image_file(file)) return read_image_thumbnail(file, long_side);
+int portrait_long_side(int w, int h, int side) {
+    return h <= w || w <= 0 ? side : int(std::lround(side * std::min(double(h) / w, 2.5)));
+}
+
+Preview read_thumbnail(const std::filesystem::path& file, int long_side, bool portrait_wide) {
+    if (is_image_file(file)) return read_image_thumbnail(file, long_side, portrait_wide);
     auto lr = open_raw(file, nullptr);
+    if (portrait_wide) {
+        const auto& s = lr->imgdata.sizes;   // before the flip
+        long_side = s.flip & 4 ? portrait_long_side(s.height, s.width, long_side) : portrait_long_side(s.width, s.height, long_side);
+    }
     const int chosen = pick_jpeg(*lr, long_side), largest = pick_jpeg(*lr, 0);
     const auto& list = lr->imgdata.thumbs_list;
     // A listed size of 0 is "unknown" (some parsers leave it): the JPEG's own size decides in decode_embedded, not thumb_needs_raw

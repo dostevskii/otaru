@@ -77,6 +77,7 @@ std::optional<Thumb> FilmStore::read(uint64_t key) {
     for (int attempt = 0;; ++attempt) {
         try {
             Thumb t = read_thumb_jpeg(file);
+            if (ThumbCache::outdated(t)) return std::nullopt;   // write() replaces it
             const auto now = now_();
             const auto used = fs::last_write_time(file, ec);
             if (!ec && now - used > std::chrono::hours(24)) fs::last_write_time(file, now, ec);

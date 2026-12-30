@@ -565,6 +565,8 @@ enum class Str : int {
 
     // plan 14c task 6 (P14c-R13): the grid's header card
     GridCellSize,                  // the cell size slider's tool tip
+    GridSquare,                    // the layout buttons' tool tips (owner 2026-12-29)
+    GridMasonry,
 
     // plan 14c task 7 (P14c-R14): the Library right panel's Info section
     SecInfo,                       // the section's title

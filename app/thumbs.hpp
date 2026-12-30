@@ -40,11 +40,15 @@ public:
     // time saved 27-30 % of the peak but filled 3.2x slower, so four stay and plan 17d slimmed each half-size decode instead (measured
     // 201.8 MiB at 51 MP, raw::decode_half; the target was 300 MB).
     static constexpr int kLongSide = 404, kWorkers = 4, kJpegQuality = 85;
+    // A thumbnail's long side: kLongSide, but a portrait is kLongSide wide (owner 2026-12-30: sharp in the masonry's columns)
+    static int long_side(int upright_w, int upright_h);
+    // A portrait from before that, kLongSide high: read from disk it counts as not there and is made again
+    static bool outdated(const Thumb& t) { return t.height == kLongSide && t.width < t.height; }
     static constexpr size_t kMemoryBytes = size_t(256) << 20;
     static constexpr size_t kFilmMemoryBytes = size_t(128) << 20;   // the film layer's own LRU (P14b-R6)
     static constexpr uint64_t kDiskLimitBytes = 300ull << 20;       // P14c-R15: the embedded pictures' folder (not previews\film)
     static constexpr int kPruneEvery = 200;                         // disk writes between two prunes
-    // On the worker threads, several at once. Empty: raw::read_thumbnail(path, kLongSide); a throw becomes the error.
+    // On the worker threads, several at once. Empty: raw::read_thumbnail(path, kLongSide, true); a throw becomes the error.
     using Make = std::function<Thumb(const PhotoRef&)>;
     using KeyFn = std::function<void(const std::string&)>;
 

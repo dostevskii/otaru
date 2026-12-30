@@ -141,6 +141,7 @@ int main(int argc, char** argv) {
     w.set_ai_control(saved.ai_control);           // plan 33 task 4, the same; a self-test never reads app.json, so its window has it off
     w.set_copy_mask(saved.copy_mask);             // P14-R2: the Copy Settings window's last choice, the same
     w.set_grid_cell(saved.grid_cell);             // plan 14c task 6: the grid's cell size, the same
+    w.set_grid_masonry(saved.grid_masonry);       // the grid's layout, the same
     w.set_lut_last(saved.lut_size, saved.lut_input, saved.lut_output);   // plan 15 task 3: the LUT window's last choice, the same
     {   // P11-R14: the viewer overlays app.json kept (the clipping cover and the split start off), the same
         ViewMarks marks;

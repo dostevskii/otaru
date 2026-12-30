@@ -1,6 +1,6 @@
 #pragma once
 // The film thumbnails' disk folder (plan 14b task 2, P14b-R6): <catalog>\previews\film\<first 2 hex>\<16 hex>.jpg, JPEG 85
-// at ThumbCache::kLongSide, written through a temp name and a rename, pruned to 3/4 of 500 MiB oldest-used first.
+// at ThumbCache::long_side, written through a temp name and a rename, pruned to 3/4 of 500 MiB oldest-used first.
 // Qt-free, no window. Threads: every function may be called from any thread (writes are atomic renames).
 #include <atomic>
 #include <chrono>

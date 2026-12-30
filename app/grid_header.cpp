@@ -143,8 +143,8 @@ QString GridHeader::keywords_text() const {
     return qtr(Str::FilterKeywords) + QStringLiteral(": ") + names.join(QStringLiteral(", "));
 }
 
-void GridHeader::sync(const PhotoFilter& f, const FilterBook& book, SortSpec sort, int cell, const std::wstring& count) {
-    filter_ = f, lock_ = book.lock, sort_ = sort, cell_ = clamp_grid_cell(cell), count_ = count;
+void GridHeader::sync(const PhotoFilter& f, const FilterBook& book, SortSpec sort, int cell, const std::wstring& count, bool masonry) {
+    filter_ = f, lock_ = book.lock, sort_ = sort, cell_ = clamp_grid_cell(cell), masonry_ = masonry, count_ = count;
     lit_ = Lit{};
     for (size_t i = 0; i < 3; ++i) lit_.flag[i] = f.flags.contains(kFlags[i]);
     lit_.stars = f.rating_set() ? f.rating : 0;
@@ -186,6 +186,12 @@ GridHeader::Parts GridHeader::parts() const {
         return r;
     };
     p.slider = take(kHeadSlider, row, kHeadGroupGap, 0);
+    // the layout buttons only where the direction, the sort's box and the smallest search box still fit after them: they go first
+    const double layouts = 2 * kChipWide + kHeadChipGap + kHeadGroupGap;
+    if (x - layouts - (kHeadDir + kHeadChipGap + kHeadSort + kHeadGroupGap) - (kHeadSearchMin + kHeadGroupGap + kHeadCountMin) >= 0) {
+        p.layout[1] = take(kChipWide, kHeadChip, kHeadChipGap, 0);
+        p.layout[0] = take(kChipWide, kHeadChip, kHeadGroupGap, 0);
+    }
     p.sort_dir = take(kHeadDir, kHeadChip, kHeadChipGap, 0);
     p.sort_box = take(kHeadSort, std::ceil(kComboHeight), kHeadGroupGap, 0);
     // plan 26: the search box is as wide as the count's room allows (kHeadSearchMin..kHeadSearch); under the minimum it goes, before the sort box does
@@ -265,6 +271,8 @@ QString GridHeader::tip_at(QPointF at) const {
     if (in(p.lock)) return qtr(Str::ActFilterLock);
     if (in(p.clear)) return qtr(Str::ActFilterClear);
     if (in(p.sort_dir)) return qtr(sort_.desc ? Str::ActSortDesc : Str::ActSortAsc);
+    if (in(p.layout[0])) return qtr(Str::GridSquare);
+    if (in(p.layout[1])) return qtr(Str::GridMasonry);
     if (in(p.slider)) return qtr(Str::GridCellSize) + QStringLiteral(" (%1)").arg(cell_);
     return {};
 }
@@ -310,6 +318,11 @@ void GridHeader::mousePressEvent(QMouseEvent* e) {
         if (on_sort) on_sort({sort_.key, !sort_.desc});
         return;
     }
+    for (size_t i = 0; i < 2; ++i)
+        if (in(p.layout[i])) {
+            if (masonry_ != (i == 1) && on_masonry) on_masonry(i == 1);
+            return;
+        }
     if (in(p.slider)) {
         dragging_ = true;
         cell_ = cell_at_x(at.x());
@@ -424,6 +437,18 @@ void GridHeader::paintEvent(QPaintEvent*) {
         tri.lineTo(c.x(), c.y() + s * 2.5);
         tri.closeSubpath();
         p.fillPath(tri, ink);
+    }
+    for (size_t i = 0; i < 2; ++i) {   // the layouts: four even squares; two columns broken at different heights
+        if (!drawn(r.layout[i])) continue;
+        const QColor ink = chip(r.layout[i], masonry_ == (i == 1));
+        const QPointF c = r.layout[i].center();
+        p.setPen(Qt::NoPen);
+        p.setBrush(ink);
+        const double left = i ? 6 : 4, right = i ? 3 : 4;   // the upper block's height in each column
+        for (const auto& [x, h] : {std::pair{c.x() - 5, left}, {c.x() + 1, right}}) {
+            p.drawRect(style::snapped(p, QRectF(x, c.y() - 5, 4, h)));
+            p.drawRect(style::snapped(p, QRectF(x, c.y() - 5 + h + 2, 4, 8 - h)));
+        }
     }
     if (drawn(r.slider)) {   // the cell size: a track and a knob
         const double from = r.slider.left() + kHeadKnob / 2.0, length = r.slider.width() - kHeadKnob;

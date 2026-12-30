@@ -265,6 +265,28 @@ void check_disk(const fs::path& root) {
         CHECK(log.wait_ready(1));
     }
     CHECK(fs::exists(dir / (key(a) + ".jpg")));
+    {   // a portrait thumbnail from before they were 404 px wide is made again and its file replaced; one of today's is read
+        const PhotoRef old = ref(root, "old_portrait.ARW");
+        const fs::path file = dir / (key(old) + ".jpg");
+        std::error_code ec;
+        fs::remove(file, ec);
+        write_thumb_jpeg(file, solid(270, 404));
+        for (int round = 0; round < 2; ++round) {
+            Log log;
+            ThumbCache cache(dir, log.on_ready(), [&](const PhotoRef&) {
+                std::lock_guard lk(log.mu);
+                ++log.makes;
+                return solid(404, 606);
+            });
+            cache.want({old});
+            CHECK(log.wait_ready(1));
+            const auto t = cache.get(key(old));
+            CHECK(t && t->width == 404 && t->height == 606);
+            CHECK_EQ(log.makes, round == 0 ? 1 : 0);
+        }
+        CHECK_EQ(read_thumb_jpeg(file).width, 404);
+        fs::remove(file, ec);
+    }
     {   // the file is the picture as WIC writes it at quality 85 (BGR, no EXIF, no profile), byte for byte
         const fs::path q85 = root / "q85.jpg";
         std::error_code ec;
@@ -386,7 +408,7 @@ void check_parallel(const fs::path& root, const fs::path& samples) {
     std::vector<bool> failed(photos.size());
     for (size_t i = 0; i < photos.size(); ++i) {
         try {
-            alone[i] = raw::read_thumbnail(photos[i].path, ThumbCache::kLongSide);
+            alone[i] = raw::read_thumbnail(photos[i].path, ThumbCache::kLongSide, true);
         } catch (const raw::RawError&) {
             failed[i] = true;
         }

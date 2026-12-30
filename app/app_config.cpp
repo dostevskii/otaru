@@ -130,6 +130,7 @@ AppConfig load_app_config(const fs::path& file) {
     if (const auto it = j.find("grid_cell");
         it != j.end() && it->is_number_integer() && *it >= theme::kGridCellMin && *it <= theme::kGridCellMax)
         c.grid_cell = it->get<int>();
+    if (const auto it = j.find("grid_masonry"); it != j.end() && it->is_boolean()) c.grid_masonry = it->get<bool>();
     if (const int i = choice(j, "crop_aspect", kCropAspectNames); i >= 0) c.crop_aspect = AspectPreset(i);
     if (const auto it = j.find("crop_lock"); it != j.end() && it->is_boolean()) c.crop_lock = it->get<bool>();
     if (const auto it = j.find("mask_overlay"); it != j.end() && it->is_boolean()) c.mask_overlay = it->get<bool>();
@@ -257,6 +258,7 @@ void save_app_config(const fs::path& file, const AppConfig& c) {
     j["filmstrip"] = c.filmstrip;
     j["copy_sections"] = ids_of(c.copy_mask);
     j["grid_cell"] = c.grid_cell;
+    j["grid_masonry"] = c.grid_masonry;
     j["crop_aspect"] = kCropAspectNames[size_t(c.crop_aspect)];
     j["crop_lock"] = c.crop_lock;
     j["mask_overlay"] = c.mask_overlay;

@@ -374,6 +374,13 @@ else()
     message(STATUS "CC0 samples or the four FX3 photos not found: test 'raw_decode_hashes' is NOT registered")
 endif()
 
+# raw_finish (plan 37 task 2): the threaded end of LibRaw's decode gives the unmodified LibRaw's bytes at every thread count
+if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Panasonic_DC-S5_32.RW2)
+    otaru_test(raw_finish test_raw_finish.cpp ARGS ${OTARU_TEST_SAMPLES_DIR})
+    target_link_libraries(test_raw_finish PRIVATE libraw)
+    set_tests_properties(raw_finish PROPERTIES LABELS slow RUN_SERIAL TRUE)
+endif()
+
 # raw_xtrans_threads (plan 17 task 4c, owner 2026-12-05): the X-Trans demosaic gives the one-thread bits on every thread count
 if(fuji_raws AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Fujifilm_X-T5_14bit_14bit_compressed_32.RAF)
     otaru_test(raw_xtrans_threads test_raw_xtrans_threads.cpp ARGS ${OTARU_TEST_SAMPLES_DIR} ${OTARU_TEST_FUJI_DIR})

@@ -829,9 +829,9 @@ int selftest_transform(const Options& o) {
             auto reduced = std::make_shared<LoadedPhoto>();
             reduced->path = w->photo();
             reduced->source_long_side = std::max(dec.width, dec.height);
-            std::optional<WarpedImage> wi = reduce_aces_warped(dec, ThumbCache::kLongSide, s.geometry, s.lens, s.transform);
+            std::optional<WarpedImage> wi = reduce_aces_warped(dec, ThumbCache::long_side(dec.width, dec.height), s.geometry, s.lens, s.transform);
             note("warped", wi.has_value() && wi->made.transform == s.transform);
-            note("none_not_warped", !reduce_aces_warped(dec, ThumbCache::kLongSide, s.geometry, s.lens, Transform{}).has_value());   // N has no lens
+            note("none_not_warped", !reduce_aces_warped(dec, ThumbCache::long_side(dec.width, dec.height), s.geometry, s.lens, Transform{}).has_value());   // N has no lens
             if (wi) {
                 reduced->image = std::move(wi->image);
                 reduced->warped = wi->made;

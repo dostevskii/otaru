@@ -763,7 +763,7 @@ int selftest_lens(const Options& o) {
             auto reduced = std::make_shared<LoadedPhoto>();
             reduced->path = w->photo();
             reduced->source_long_side = std::max(dec.width, dec.height);
-            reduced->image = reduce_aces(dec, reduced_long_side(dec.width, dec.height, Geometry{}, ThumbCache::kLongSide));
+            reduced->image = reduce_aces(dec, reduced_long_side(dec.width, dec.height, Geometry{}, ThumbCache::long_side(dec.width, dec.height)));
             const auto post = [&](const RenderSettings& st, uint64_t key, bool from_open) {
                 Job j;
                 j.kind = JobKind::Thumb;

@@ -348,6 +348,7 @@ public:
     FolderIndex::Reader index_reader;
     int grid_cell() const { return grid_cell_; }
     void set_grid_cell(int px);
+    void set_grid_masonry(bool on);   // owner 2026-12-29: the grid's layout; saves nothing (main, from app.json)
     // File › Recent Folders, newest first: the open catalog's (open_catalog; nothing saved), each path normal_path'd
     // with no '\' at the end, a folder once whatever its case, at most kRecentFolders. The menu is made again at every
     // change.
