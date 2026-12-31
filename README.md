@@ -15,6 +15,9 @@ with a photo library and an editor around it.
 
 ![OTARU — Develop, a RAW file on film and paper](docs/screenshots/develop.png)
 
+> **The interface you see now is a development version.** It was made to build and test the features first, and is not the
+> finished design. A newly designed interface comes with version 1.0.0.
+
 ## What is OTARU?
 
 OTARU is a Windows photo app that takes a camera RAW file through the chain a colour
@@ -218,6 +221,9 @@ C++와 Vulkan compute로 만들어서, 슬라이더를 끄는 동안에도 그�
 카탈로그에 남고 되돌릴 수 있습니다.
 
 ## 화면
+
+> **지금의 화면은 개발 버전 UI입니다.** 기능을 먼저 만들고 시험하려고 짠 화면이며, 완성된 디자인이 아닙니다. 새로 디자인한
+> UI는 1.0.0에 들어갑니다.
 
 | Library — 그리드와 필름스트립 | Develop — 자르기와 각도 |
 | --- | --- |
