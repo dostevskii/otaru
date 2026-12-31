@@ -176,7 +176,7 @@ assistant receives what it asks for ([what is sent and what is not](docs/otaru-m
 
 OTARU is free and open source. If a photo you developed with it made you happy, you can buy its maker a coffee.
 
-**[♡ Sponsor on GitHub](https://github.com/sponsors/frwks-studio)**
+**[♡ Sponsor on GitHub](https://github.com/sponsors/frwks-studio)** · **[☕ Buy Me a Coffee](https://buymeacoffee.com/frwks.studio)**
 
 ## License
 
@@ -359,7 +359,7 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
 
 OTARU는 무료 오픈소스입니다. OTARU로 현상한 사진이 마음에 드셨다면 만든 사람에게 커피 한 잔을 후원해 주세요.
 
-**[♡ GitHub에서 후원하기](https://github.com/sponsors/frwks-studio)**
+**[♡ GitHub에서 후원하기](https://github.com/sponsors/frwks-studio)** · **[☕ Buy Me a Coffee에서 후원하기](https://buymeacoffee.com/frwks.studio)**
 
 ## 라이선스
 
