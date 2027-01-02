@@ -1,0 +1,19 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {
+    where();
+    if (row >= mrow || col >= mcol) return;
+    uint n = 0;
+    if (y >= 4 && x >= 4 && row < mrow - 4 && col < mcol - 4) {
+        float tr = drv[at(0)];
+        for (int d = 1; d < 8; d++) tr = min(tr, drv[at(d)]);
+        tr *= 8.0;
+        for (int d = 0; d < 8; d++) {
+            uint k = 0; int o = at(d);
+            for (int v = -1; v <= 1; v++) for (int h = -1; h <= 1; h++) if (drv[o + v * N + h] <= tr) k++;
+            n |= k << (4 * d);
+        }
+    }
+    homo[tile * NN + y * N + x] = n;
+}

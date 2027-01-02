@@ -17,19 +17,15 @@ namespace {
 struct FftPush {
     uint32_t n, lines, stride, line_stride, ns, radix, tw_offset, columns, groups_x;
     float scale;
+    uint32_t src0, dst0;
 };
-static_assert(sizeof(FftPush) == 40 && sizeof(FftPush) <= 128);
+static_assert(sizeof(FftPush) == 48 && sizeof(FftPush) <= 128);
 // fft_line.comp push constants.
 struct LinePush {
     uint32_t n, lines, per_group, c5, c3, c2;
     float scale;
 };
 static_assert(sizeof(LinePush) == 28);
-// transpose.comp push constants: src has `rows` rows of `cols`.
-struct TransposePush {
-    uint32_t rows, cols;
-};
-static_assert(sizeof(TransposePush) == 8);
 
 constexpr uint32_t kLocal = 256;   // fft_stockham.comp local_size_x
 constexpr uint32_t kHeader = 3;    // the DFT roots at the head of a twiddle table (fft_stockham.comp)
@@ -57,8 +53,7 @@ int fft_size(int n) {
 }
 
 Fft2d::Fft2d(gpu::Context& ctx)
-    : ctx_(ctx), stage_(ctx, gpu::shader_path("fft_stockham"), 3, sizeof(FftPush)),
-      transpose_(ctx, gpu::shader_path("transpose"), 2, sizeof(TransposePush)) {
+    : ctx_(ctx), stage_(ctx, gpu::shader_path("fft_stockham"), 3, sizeof(FftPush)) {
     if (ctx.max_compute_shared_memory() >= kLineMax * 2 * sizeof(float) && ctx.max_compute_invocations() >= 512 &&
         ctx.max_compute_size_x() >= 512)   // fft_line.comp: local_size_x = 512
         line_ = std::make_unique<gpu::Kernel>(ctx, gpu::shader_path("fft_line"), 3, sizeof(LinePush));
@@ -67,10 +62,6 @@ Fft2d::Fft2d(gpu::Context& ctx)
 void Fft2d::forward(gpu::Buffer& data, int nx, int ny) { run(data, nx, ny, false); }
 
 void Fft2d::inverse(gpu::Buffer& data, int nx, int ny) { run(data, nx, ny, true); }
-
-void Fft2d::forward_t(gpu::Buffer& data, int nx, int ny) { run_t(data, nx, ny, false); }
-
-void Fft2d::inverse_t(gpu::Buffer& data, int nx, int ny) { run_t(data, nx, ny, true); }
 
 // Table of an axis of length n: the roots exp(-2 pi i / 5), exp(-4 pi i / 5), exp(-2 pi i / 3), then per stage (radix
 // r, ns = product of the radices before it) exp(-2 pi i k q / (ns r)) at k (r - 1) + q - 1 for k < ns, 1 <= q < r.
@@ -105,38 +96,31 @@ gpu::Buffer& Fft2d::table(int n, const std::vector<int>& rad, bool inverse) {
     return *tw_.back().buf;
 }
 
-gpu::Buffer& Fft2d::scratch(VkDeviceSize bytes) {
-    if (!tmp_ || tmp_->size() < bytes) {
-        tmp_.reset();   // free the smaller one before allocating
-        tmp_ = std::make_unique<gpu::Buffer>(ctx_, bytes, gpu::Memory::Device);
-    }
-    return *tmp_;
+void Fft2d::reserve_scratch(VkDeviceSize bytes) {
+    if (!bytes || (tmp_ && tmp_->size() >= bytes)) return;
+    tmp_.reset();   // free the smaller one before allocating
+    tmp_ = std::make_unique<gpu::Buffer>(ctx_, bytes, gpu::Memory::Device);
 }
 
-// One dispatch per stage. The out-of-place stages alternate between src and the other buffer (dst, or partner when
-// src == dst); the last stage of an axis writes exactly what it reads, so it runs in place when that makes the result
-// land in dst: when the stage count is odd and src == dst, or even and src != dst. Without stages (n == 1) a copy.
-void Fft2d::stages(gpu::Buffer& src, gpu::Buffer& dst, gpu::Buffer& partner, int n, int lines, bool columns,
-                   const std::vector<int>& rad, gpu::Buffer& tw, float scale) {
-    const VkDeviceSize bytes = VkDeviceSize(n) * VkDeviceSize(lines) * 2 * sizeof(float);
-    if (rad.empty()) {
-        if (&src != &dst) gpu::copy_buffer(ctx_, src, dst, bytes);
-        return;
-    }
-    const bool in_place_last = (rad.size() % 2 == 1) == (&src == &dst);
+// One dispatch per stage. The stages alternate between data (its rows from `first` on) and tmp_ (from its start); the
+// last stage of an axis writes exactly what it reads, so it runs in place when the stage count is odd: the result lands
+// in data. Without stages (n == 1) nothing.
+void Fft2d::stages(gpu::Buffer& data, int first, int n, int lines, bool columns, const std::vector<int>& rad,
+                   gpu::Buffer& tw, float scale) {
     const uint64_t cells = uint64_t(n) * uint64_t(lines);
-    gpu::Buffer* a = &src;
-    gpu::Buffer* b = &src == &dst ? &partner : &dst;
+    gpu::Buffer* a = &data;
+    gpu::Buffer* b = tmp_.get();
+    const auto from = [&](const gpu::Buffer* x) { return x == &data ? uint32_t(first) * uint32_t(n) : 0u; };
     uint32_t ns = 1, off = kHeader;
     for (size_t i = 0; i < rad.size(); ++i) {
         const uint32_t r = uint32_t(rad[i]);
         const bool last = i + 1 == rad.size();
-        gpu::Buffer* out = last && in_place_last ? a : b;
+        gpu::Buffer* out = last && rad.size() % 2 == 1 ? a : b;
         const uint32_t groups = uint32_t((cells / r + kLocal - 1) / kLocal);   // one per r-point DFT
         // 2D grid to stay within 65535 groups per axis; rows of 1024 so the 2048x1024 fft unit already runs gy > 1
         const uint32_t gx = std::min(groups, 1024u), gy = (groups + gx - 1) / gx;
         const FftPush push{uint32_t(n), uint32_t(lines), columns ? uint32_t(lines) : 1u, columns ? 1u : uint32_t(n),
-                           ns, r, off, uint32_t(columns), gx, last ? scale : 1.0f};
+                           ns, r, off, uint32_t(columns), gx, last ? scale : 1.0f, from(a), from(out)};
         gpu::Buffer* bufs[] = {a, out, &tw};
         stage_.dispatch(bufs, &push, gx, gy);
         if (out == b) std::swap(a, b);
@@ -145,15 +129,23 @@ void Fft2d::stages(gpu::Buffer& src, gpu::Buffer& dst, gpu::Buffer& partner, int
     }
 }
 
-void Fft2d::rows(gpu::Buffer& src, gpu::Buffer& dst, int n, int lines, const std::vector<int>& rad, gpu::Buffer& tw,
-                 float scale) {
-    if (rad.empty() || !line_ || n > kLineMax) return stages(src, dst, *tmp_, n, lines, false, rad, tw, scale);
-    const uint32_t per = uint32_t(kLineMax / n);
-    uint32_t c[3] = {};
-    for (int r : rad) ++c[r == 5 ? 0 : r == 3 ? 1 : 2];
-    const LinePush push{uint32_t(n), uint32_t(lines), per, c[0], c[1], c[2], scale};
-    gpu::Buffer* bufs[] = {&src, &dst, &tw};
-    line_->dispatch(bufs, &push, (uint32_t(lines) + per - 1) / per);
+void Fft2d::lines(gpu::Buffer& data, int n, int count, bool inverse, float scale) {
+    std::vector<int> rad;
+    if (n < 2 || count < 1 || !radices(n, rad)) throw std::invalid_argument("Fft2d: n must be 2^a 3^b 5^c >= 2");
+    if (data.size() < VkDeviceSize(count) * row_bytes(n)) throw std::invalid_argument("Fft2d: buffer smaller than count rows");
+    if (tw_.size() > 16) tw_.clear();   // as in run
+    gpu::Buffer& tw = table(n, rad, inverse);
+    if (n <= line_max()) {
+        const uint32_t per = uint32_t(kLineMax / n);
+        uint32_t c[3] = {};
+        for (int r : rad) ++c[r == 5 ? 0 : r == 3 ? 1 : 2];
+        const LinePush push{uint32_t(n), uint32_t(count), per, c[0], c[1], c[2], scale};
+        gpu::Buffer* bufs[] = {&data, &data, &tw};
+        line_->dispatch(bufs, &push, (uint32_t(count) + per - 1) / per);
+        return;
+    }
+    reserve_scratch(lines_scratch(n, count, line_max()));
+    for (int y = 0, rows = band_rows(n); y < count; y += rows) stages(data, y, n, std::min(rows, count - y), false, rad, tw, scale);
 }
 
 namespace {
@@ -177,31 +169,10 @@ void Fft2d::run(gpu::Buffer& data, int nx, int ny, bool inverse) {
     if (tw_.size() > 16) tw_.clear();   // this call adds at most two
     gpu::Buffer& tx = table(nx, rx, inverse);
     gpu::Buffer& ty = table(ny, ry, inverse);
-    gpu::Buffer& tmp = scratch(VkDeviceSize(nx) * VkDeviceSize(ny) * 2 * sizeof(float));
+    reserve_scratch(VkDeviceSize(ny) * row_bytes(nx));
     const float s = inverse ? float(1.0 / (double(nx) * double(ny))) : 1.0f;   // on the last stage
-    stages(data, data, tmp, nx, ny, false, rx, tx, ry.empty() ? s : 1.0f);   // rows (along x), then columns (along y)
-    stages(data, data, tmp, ny, nx, true, ry, ty, s);
-}
-
-void Fft2d::run_t(gpu::Buffer& data, int nx, int ny, bool inverse) {
-    std::vector<int> rx, ry;
-    check_size(data, nx, ny, rx, ry);
-    if (rx.empty() && ry.empty()) return;   // 1x1: the identity, its own transpose
-
-    if (tw_.size() > 16) tw_.clear();   // as in run
-    // forward: along x (a = nx) on ny rows, transpose, along y (b = ny) on nx rows; inverse: the other way round
-    const int a = inverse ? ny : nx, b = inverse ? nx : ny;
-    const std::vector<int>& ra = inverse ? ry : rx;
-    const std::vector<int>& rb = inverse ? rx : ry;
-    gpu::Buffer& ta = table(a, ra, inverse);
-    gpu::Buffer& tb = table(b, rb, inverse);
-    gpu::Buffer& tmp = scratch(VkDeviceSize(nx) * VkDeviceSize(ny) * 2 * sizeof(float));
-    const float s = inverse ? float(1.0 / (double(nx) * double(ny))) : 1.0f;   // on the last pass with stages
-    rows(data, tmp, a, b, ra, ta, rb.empty() ? s : 1.0f);
-    const TransposePush tp{uint32_t(b), uint32_t(a)};
-    gpu::Buffer* bufs[] = {&tmp, &data};
-    transpose_.dispatch(bufs, &tp, (uint32_t(a) + 31) / 32, (uint32_t(b) + 31) / 32);
-    rows(data, data, b, a, rb, tb, s);
+    stages(data, 0, nx, ny, false, rx, tx, ry.empty() ? s : 1.0f);   // rows (along x), then columns (along y)
+    stages(data, 0, ny, nx, true, ry, ty, s);
 }
 
 }  // namespace otaru

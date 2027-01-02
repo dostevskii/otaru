@@ -47,6 +47,7 @@
 #include "app/library_steps.hpp"
 #include "engine/settings_json.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -61,7 +62,7 @@ constexpr CopyMask kAll = (CopyMask(1) << kCopyGroups) - 1;
 
 PhotoRef photo(size_t i, bool korean = false) {
     const std::wstring name = (korean ? L"사진_" : L"Photo_") + std::to_wstring(i) + L".ARW";
-    return {fs::path(L"C:\\otaru-lib-test") / (korean ? L"한글 폴더" : L"folder") / name, 24'000'000 + i, 1'700'000'000'000 + int64_t(i)};
+    return {fs::path(here(L"C:\\otaru-lib-test")) / (korean ? L"한글 폴더" : L"folder") / name, 24'000'000 + i, 1'700'000'000'000 + int64_t(i)};
 }
 std::vector<PhotoRef> photos(size_t n, bool korean = false) {
     std::vector<PhotoRef> v;

@@ -1,8 +1,10 @@
 // app_save_file (plan 33 task 0): every file the app saves, saved while another program reads it. A reader that lets go after 100 ms costs a short
 // wait and no failure; one that never does gives the error it always gave, the old file whole and no temp file, within the time limit; a read-only
 // file, a folder without rights and a missing folder fail at once. Everything is in a QTemporaryDir. --perf prints a flush of 2,000 records.
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 #include <QCoreApplication>
 #include <QProcess>
@@ -36,6 +38,9 @@
 #include "app/save_file.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#ifndef _WIN32
+#include "tests/held.hpp"
+#endif
 
 using namespace otaru;
 using namespace otaru::app;
@@ -53,11 +58,13 @@ std::string bytes(const fs::path& f) {
 void spit(const fs::path& f, const std::string& text) { std::ofstream(f, std::ios::binary) << text; }
 bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
+#ifdef _WIN32   // a reader that keeps a save from replacing its file is Windows' own; a Mac's rename goes past it
 constexpr DWORD kQtShare = FILE_SHARE_READ | FILE_SHARE_WRITE, kKindShare = kQtShare | FILE_SHARE_DELETE;   // QFile's sharing; a careful reader's
 
 HANDLE open_reader(const fs::path& f, DWORD share) {
     return CreateFileW(f.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 }
+#endif
 
 size_t temps_beside(const fs::path& file) {   // QSaveFile's "<name>.XXXXXX"
     size_t n = 0;
@@ -114,6 +121,12 @@ void check_kind(const Kind& k) {
     double ms = 0;
     std::string why = try_save(k, 1, ms);
     row(why.empty() && k.right(1), "the first save", why, ms);
+#ifndef _WIN32
+    before();
+    why = try_save(k, 2, ms);
+    row(why.empty() && k.right(2), "the second save, over the first", why, ms);
+    row(temps_beside(k.file) == 0, "no temp file", {}, 0);
+#else
 
     int n = 2;
     for (const DWORD share : {kQtShare, kKindShare}) {   // let go after 100 ms
@@ -156,10 +169,15 @@ void check_kind(const Kind& k) {
     row(ms < 250, "read-only: at once", why, ms);
     why = try_save(k, ++n, ms);
     row(why.empty() && k.right(n), "saved once it is writable", why, ms);
+#endif
 }
 
 void test_kinds(const fs::path& root) {
+#ifdef _WIN32
     const std::string denied = qt_error_string(ERROR_ACCESS_DENIED).toStdString();
+#else
+    const std::string denied;   // no save is refused here: the errors are not looked at
+#endif
     const fs::path app = root / L"app", photos = root / L"photos";
     fs::create_directories(app);
     fs::create_directories(photos);
@@ -322,9 +340,11 @@ void test_kinds(const fs::path& root) {
                 [&] { spit(stores.intent, "{\"version\":1,\"pairs\":[]}\n"); }});
 }
 
+#ifdef _WIN32
 void icacls(const fs::path& p, const QStringList& args) {
     CHECK(QProcess::execute(QStringLiteral("icacls"), QStringList{QString::fromStdWString(p.wstring())} + args + QStringList{QStringLiteral("/q")}) == 0);
 }
+#endif
 
 // Failures no reader makes: no wait.
 void test_at_once(const fs::path& root) {
@@ -339,6 +359,11 @@ void test_at_once(const fs::path& root) {
     save_app_config(f, AppConfig{});
     const std::string old = bytes(f);
 
+#ifndef _WIN32
+    fs::permissions(d, fs::perms::owner_write, fs::perm_options::remove);   // no new file in the folder
+    row("a folder without rights", f, "cannot write ");
+    fs::permissions(d, fs::perms::owner_write, fs::perm_options::add);
+#else
     icacls(d, {QStringLiteral("/deny"), QStringLiteral("*S-1-1-0:(WD)")});   // no new file in the folder
     row("a folder without rights", f, "cannot write ");
     icacls(d, {QStringLiteral("/remove:d"), QStringLiteral("*S-1-1-0")});
@@ -347,6 +372,7 @@ void test_at_once(const fs::path& root) {
     row("a file without rights", f, "cannot commit ");
     icacls(d, {QStringLiteral("/remove:d"), QStringLiteral("*S-1-1-0")});
     icacls(f, {QStringLiteral("/remove:d"), QStringLiteral("*S-1-1-0")});
+#endif
     CHECK(bytes(f) == old);
     CHECK(temps_beside(f) == 0);
 
@@ -368,6 +394,7 @@ void test_shallow_json() {
     CHECK(shallow_json(quoted) == quoted);   // brackets in a name are text
 }
 
+#ifdef _WIN32
 void test_stress(const fs::path& root) {
     const fs::path f = root / L"stress.json";
     const auto photos = [](int n) {
@@ -425,12 +452,20 @@ void test_stress(const fs::path& root) {
     CHECK(reads > 100);
     CHECK(temps_beside(f) == 0);
 }
+#endif
 
 // read_file while a save renames over the file: it is not there for some ms, with the save's temp file beside it. Waited for; never taken for "no such file".
 void test_read(const fs::path& root) {
     const fs::path f = root / L"read.json", temp = root / L"read.json.AbCdEf";
     const std::string text(200'000, 'x');
     std::string why;
+#ifndef _WIN32   // a Mac's rename leaves no moment without the file
+    spit(f, text);
+    {
+        const Held alone(f);
+        CHECK(!read_file(f, why, {}) && has(why, "cannot be opened: "));
+    }
+#else
     spit(temp, text);
     std::thread save([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -441,6 +476,7 @@ void test_read(const fs::path& root) {
     const HANDLE alone = open_reader(f, 0);
     CHECK(!read_file(f, why, {}) && has(why, "cannot be opened: "));
     CloseHandle(alone);
+#endif
     CHECK(read_file(f, why, {}) == text && why.empty());
 
     const Clock::time_point t = Clock::now();   // no file and no save: said at once
@@ -459,6 +495,7 @@ std::vector<PhotoRef> many(size_t n) {
     return v;
 }
 
+#ifdef _WIN32
 // 500 records, every one held for good: the waits of one flush are bounded together, and the ones after it do not start anew.
 void test_flush_bound(const fs::path& root) {
     constexpr size_t kHeld = 500;
@@ -540,6 +577,7 @@ void test_many_files_bound(const fs::path& root) {
     CHECK(ms > 400 && ms < 2500);   // two flushes; a wait for each shard would be 8 s
     for (const HANDLE h : held) CloseHandle(h);
 }
+#endif
 
 void perf(const fs::path& root) {
     const std::vector<PhotoRef> photos = many(2000);
@@ -572,8 +610,10 @@ int main(int argc, char** argv) {
     test_at_once(root);
     test_read(root);
     test_shallow_json();
+#ifdef _WIN32
     test_stress(root);
     test_flush_bound(root);
     test_many_files_bound(root);
+#endif
     return check_result();
 }

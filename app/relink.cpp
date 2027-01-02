@@ -15,6 +15,7 @@
 #include "app/film_key.hpp"
 #include "app/import_copy.hpp"   // scan_tree
 #include "app/library.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"
 
@@ -63,14 +64,14 @@ std::unordered_set<std::wstring> missing_paths(const std::vector<PhotoRef>& phot
     for (const PhotoRef& p : photos) {
         if (stop.load()) return out;
         const fs::path& n = p.path;   // as given: the catalog's paths are normal_path already (read and add), and every user of the set looks up that text
-        if (!asked.insert(n.native()).second) continue;   // a copy shares its master's path
-        const std::wstring& s = n.native();
+        if (!asked.insert(wide(n)).second) continue;   // a copy shares its master's path
+        const std::wstring& s = wide(n);
         if (last_root.empty() || !starts_with_ci(s, last_root)) {
-            const fs::path root = n.root_path();
-            const auto [it, fresh] = roots.try_emplace(fold_case(root.native()), false);
+            const fs::path root = disk_root(n);
+            const auto [it, fresh] = roots.try_emplace(fold_case(wide(root)), false);
             std::error_code ec;
             if (fresh) it->second = fs::exists(root, ec);
-            last_root = root.native();
+            last_root = wide(root);
             last_there = it->second;
         }
         std::error_code ec;
@@ -81,7 +82,7 @@ std::unordered_set<std::wstring> missing_paths(const std::vector<PhotoRef>& phot
 
 bool root_present(const fs::path& p) {
     std::error_code ec;
-    return fs::exists(normal_path(p).root_path(), ec);
+    return fs::exists(disk_root(normal_path(p)), ec);
 }
 
 std::vector<PhotoRef> scan_photos(const fs::path& root, bool subfolders, const std::atomic<bool>& stop, size_t max_entries, bool* capped,
@@ -136,7 +137,7 @@ std::vector<std::wstring> shot_differences(const IndexEntry& missing, const std:
 RelinkPlan plan_relink(const std::vector<MissingPhoto>& missing, const std::vector<RelinkCandidate>& candidates, const HeaderReader& reader,
                        const std::atomic<bool>& stop) {
     std::unordered_map<std::wstring, std::vector<size_t>> by_name;   // the file name, case folded -> candidate numbers
-    for (size_t i = 0; i < candidates.size(); ++i) by_name[fold_case(candidates[i].file.path.filename().native())].push_back(i);
+    for (size_t i = 0; i < candidates.size(); ++i) by_name[fold_case(wide(candidates[i].file.path.filename()))].push_back(i);
     std::unordered_map<std::wstring, std::optional<IndexEntry>> headers;   // a candidate's header is read once, by its path
 
     enum class Kind { Unreached, NeedsLocate, NotFound, Differs, Ambiguous, Pick };
@@ -154,14 +155,14 @@ RelinkPlan plan_relink(const std::vector<MissingPhoto>& missing, const std::vect
             v.kind = Kind::NeedsLocate;
             continue;
         }
-        const auto named = by_name.find(fold_case(mp.photo.path.filename().native()));
+        const auto named = by_name.find(fold_case(wide(mp.photo.path.filename())));
         if (named == by_name.end()) {
             v.kind = Kind::NotFound;
             continue;
         }
         std::vector<size_t> same;
         for (const size_t c : named->second) {
-            const auto [it, fresh] = headers.try_emplace(candidates[c].file.path.native());
+            const auto [it, fresh] = headers.try_emplace(wide(candidates[c].file.path));
             if (fresh) it->second = read_entry(candidates[c].file, reader);
             if (it->second && same_shot(*mp.entry, *it->second)) same.push_back(c);
         }
@@ -196,14 +197,14 @@ RelinkPlan plan_relink(const std::vector<MissingPhoto>& missing, const std::vect
 
 RelinkPlan pair_folder(const fs::path& old_folder, const fs::path& new_folder, const std::vector<MissingPhoto>& missing,
                        const HeaderReader& reader, const std::function<RelinkCandidate(const PhotoRef&)>& mark, const std::function<void()>& tick) {
-    std::wstring prefix = normal_path(old_folder).native();   // compared once per photo as text, no allocation
-    if (!prefix.empty() && prefix.back() != L'\\') prefix += L'\\';
+    std::wstring prefix = wide(normal_path(old_folder));   // compared once per photo as text, no allocation
+    if (!prefix.empty() && prefix.back() != kSlash) prefix += kSlash;
     const fs::path new_root = normal_path(new_folder);
 
     RelinkPlan plan;
     for (const MissingPhoto& mp : missing) {
         // R20: only photos under the old folder (itself or a subfolder); the new place is the same relative path
-        const std::wstring& old_path = mp.photo.path.native();
+        const std::wstring& old_path = wide(mp.photo.path);
         if (old_path.size() <= prefix.size() || !starts_with_ci(old_path, prefix)) continue;
         if (tick) tick();
         const fs::path target = new_root / old_path.substr(prefix.size());
@@ -232,11 +233,11 @@ RelinkPlan pair_folder(const fs::path& old_folder, const fs::path& new_folder, c
 std::vector<RelinkPair> with_copy_pairs(const std::vector<RelinkMatch>& matches, const std::vector<PhotoRef>& catalog) {
     std::unordered_map<std::wstring, std::vector<const PhotoRef*>> copies;   // a path -> its copies, in catalog (copy) order
     for (const PhotoRef& p : catalog)
-        if (p.copy) copies[p.path.native()].push_back(&p);
+        if (p.copy) copies[wide(p.path)].push_back(&p);
     std::vector<RelinkPair> out;
     for (const RelinkMatch& m : matches) {
         out.push_back({m.from, m.to, m.merge});
-        if (const auto it = copies.find(m.from.path.native()); it != copies.end())
+        if (const auto it = copies.find(wide(m.from.path)); it != copies.end())
             for (const PhotoRef* c : it->second) {
                 PhotoRef to = m.to;
                 to.copy = c->copy;
@@ -250,37 +251,37 @@ RelinkCheck check_relink(const std::vector<RelinkPair>& asked, RelinkStores& s) 
     std::unordered_map<std::wstring, const PhotoRef*> listed;   // member_path -> the entry
     std::unordered_map<std::wstring, size_t> per_path;          // a path -> its entries (master and copies)
     for (const PhotoRef& p : s.catalog.photos()) {
-        listed.emplace(member_path(p).native(), &p);
-        ++per_path[p.path.native()];
+        listed.emplace(wide(member_path(p)), &p);
+        ++per_path[wide(p.path)];
     }
     // final review I2: a copy the list does not hold is never judged here (its master is); the journal's copies of a master that goes are added at the end
     std::vector<RelinkPair> pairs;
     for (const RelinkPair& p : asked)
-        if (!p.from.copy || listed.contains(member_path(p.from).native())) pairs.push_back(p);
+        if (!p.from.copy || listed.contains(wide(member_path(p.from)))) pairs.push_back(p);
     std::unordered_set<std::wstring> members;   // every plain collection's members (normal already)
     for (const Collection& c : s.collections.list())
-        for (const fs::path& m : c.photos) members.insert(m.native());
+        for (const fs::path& m : c.photos) members.insert(wide(m));
     std::unordered_set<std::wstring> merging;   // the `to` paths of merge pairs: their copies' pairs may meet the untouched master entry
     for (const RelinkPair& p : pairs)
-        if (p.merge) merging.insert(normal_path(p.to.path).native());
+        if (p.merge) merging.insert(wide(normal_path(p.to.path)));
 
     const auto why_not = [&](const RelinkPair& p) -> std::optional<RelinkSkipWhy> {
-        if (const auto f = listed.find(member_path(p.from).native()); f == listed.end() || !(*f->second == p.from)) return RelinkSkipWhy::FromNotListed;
+        if (const auto f = listed.find(wide(member_path(p.from))); f == listed.end() || !(*f->second == p.from)) return RelinkSkipWhy::FromNotListed;
         try {
             s.edits.load(p.from);
         } catch (const std::exception&) {
             return RelinkSkipWhy::FromRecordUnreadable;
         }
         // re-review New 3: a store that cannot be written and holds something of `from` would fail stage 3 on every try (the catalog stuck read only)
-        if ((!s.metadata.writable() && !s.metadata.get(p.from.path).empty()) || (!s.collections.writable() && members.contains(member_path(p.from).native())))
+        if ((!s.metadata.writable() && !s.metadata.get(p.from.path).empty()) || (!s.collections.writable() && members.contains(wide(member_path(p.from)))))
             return RelinkSkipWhy::FromStoreReadOnly;
         PhotoRef to = p.to;
         to.path = normal_path(to.path);   // a found file's path may be spelt otherwise; the catalog's are normal
         std::error_code ec;
         if (!fs::is_regular_file(to.path, ec)) return RelinkSkipWhy::ToGone;   // the Task 1 review: checked again right before the change
-        const auto n = per_path.find(to.path.native());
+        const auto n = per_path.find(wide(to.path));
         if (n != per_path.end()) {   // a merge may meet exactly the untouched master entry
-            if (!merging.contains(to.path.native()) || n->second != 1 || !listed.contains(member_path(master_of(to)).native())) return RelinkSkipWhy::ToListed;
+            if (!merging.contains(wide(to.path)) || n->second != 1 || !listed.contains(wide(member_path(master_of(to))))) return RelinkSkipWhy::ToListed;
         }
         try {
             if (s.edits.load(to)) return RelinkSkipWhy::ToHasRecord;
@@ -288,7 +289,7 @@ RelinkCheck check_relink(const std::vector<RelinkPair>& asked, RelinkStores& s) 
             return RelinkSkipWhy::ToHasRecord;
         }
         if (!s.metadata.get(to.path).empty()) return RelinkSkipWhy::ToHasMetadata;
-        if (members.contains(member_path(to).native())) return RelinkSkipWhy::ToInCollection;
+        if (members.contains(wide(member_path(to)))) return RelinkSkipWhy::ToInCollection;
         return std::nullopt;
     };
     const auto normal_to = [](RelinkPair p) {
@@ -297,18 +298,18 @@ RelinkCheck check_relink(const std::vector<RelinkPair>& asked, RelinkStores& s) 
     };
     // I1: pairs against each other: never two photos onto one key, never a `to` that another pair moves away
     std::unordered_set<std::wstring> froms, tos, seen_from;   // member texts
-    for (const RelinkPair& p : pairs) froms.insert(member_path(p.from).native());
+    for (const RelinkPair& p : pairs) froms.insert(wide(member_path(p.from)));
     std::unordered_map<std::wstring, std::optional<RelinkSkipWhy>> verdict;   // from's path (a master and its copies) -> the first reason found
     for (const RelinkPair& p : pairs) {
-        const std::wstring t = member_path(normal_to(p).to).native();
+        const std::wstring t = wide(member_path(normal_to(p).to));
         const bool to_twice = !tos.insert(t).second;
-        const bool from_twice = !seen_from.insert(member_path(p.from).native()).second;
-        auto& v = verdict[p.from.path.native()];
+        const bool from_twice = !seen_from.insert(wide(member_path(p.from))).second;
+        auto& v = verdict[wide(p.from.path)];
         if (!v) v = to_twice || from_twice || froms.contains(t) ? std::optional(RelinkSkipWhy::ToInBatch) : why_not(p);
     }
     RelinkCheck out;
     for (const RelinkPair& p : pairs) {
-        if (const auto& v = verdict[p.from.path.native()]) out.skipped.push_back({p.from, *v});
+        if (const auto& v = verdict[wide(p.from.path)]) out.skipped.push_back({p.from, *v});
         else out.go.push_back(normal_to(p));   // M1: the spelling the checks saw
     }
     // final review I2: a virtual copy taken out of the list (Remove: its record, journal entries and memberships stay for an undo) follows its master, so the
@@ -316,19 +317,19 @@ RelinkCheck check_relink(const std::vector<RelinkPair>& asked, RelinkStores& s) 
     // not listed, not a member; a copy whose record cannot be read stays (it would stop the change half way).
     std::unordered_map<std::wstring, std::vector<PhotoRef>> held;   // a master's path -> its unlisted copies in the journal
     for (const PhotoRef& c : s.journal.journal_copies())
-        if (!listed.contains(member_path(c).native())) held[c.path.native()].push_back(c);
+        if (!listed.contains(wide(member_path(c)))) held[wide(c.path)].push_back(c);
     if (held.empty()) return out;
     const size_t masters = out.go.size();
     for (size_t i = 0; i < masters; ++i) {
         const RelinkPair p = out.go[i];   // (go grows below)
-        const auto it = p.from.copy ? held.end() : held.find(p.from.path.native());
+        const auto it = p.from.copy ? held.end() : held.find(wide(p.from.path));
         if (it == held.end()) continue;
         for (const PhotoRef& c : it->second) {
             if (!(master_of(c) == p.from)) continue;   // the copy of another version of the file
             PhotoRef to = p.to;
             to.copy = c.copy;
-            const std::wstring t = member_path(to).native();
-            if (!s.collections.writable() && members.contains(member_path(c).native())) continue;   // re-review New 3: its membership cannot move
+            const std::wstring t = wide(member_path(to));
+            if (!s.collections.writable() && members.contains(wide(member_path(c)))) continue;   // re-review New 3: its membership cannot move
             if (listed.contains(t) || members.contains(t) || !tos.insert(t).second) continue;
             try {
                 s.edits.load(c);
@@ -344,7 +345,6 @@ RelinkCheck check_relink(const std::vector<RelinkPair>& asked, RelinkStores& s) 
 
 namespace {
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 nlohmann::json ref_json(const PhotoRef& r) {
     nlohmann::json j{{"p", narrow(r.path.wstring())}, {"s", r.size}, {"m", r.mtime_ms}};
@@ -457,11 +457,11 @@ std::optional<std::wstring> finish_relink(RelinkStores& s, const RelinkHooks& h)
 size_t rename_caches(const fs::path& previews, const std::vector<std::pair<fs::path, fs::path>>& moves) {
     size_t moved = 0;
     try {
-        std::wstring root = normal_path(previews).native();
-        if (!root.empty() && root.back() != L'\\') root += L'\\';
+        std::wstring root = wide(normal_path(previews));
+        if (!root.empty() && root.back() != kSlash) root += kSlash;
         const auto inside = [&](const fs::path& p) {
             const fs::path n = normal_path(p);
-            return n.native().size() > root.size() && starts_with_ci(n.native(), root);   // normal_path resolved any ".."
+            return wide(n).size() > root.size() && starts_with_ci(wide(n), root);   // normal_path resolved any ".."
         };
         for (const auto& [from, to] : moves) {
             try {
@@ -506,7 +506,7 @@ std::vector<std::pair<fs::path, fs::path>> cache_moves(const RelinkPair& pair, c
     std::error_code ec;
     for (fs::directory_iterator it(previews / L"standard" / from_hex.substr(0, 2), ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
-        if (name.starts_with(prefix) && name.ends_with(".jxl"))
+        if (name.starts_with(prefix) && name.ends_with(".otp"))
             out.emplace_back(it->path(), previews / L"standard" / to_hex.substr(0, 2) / (to_prefix + name.substr(prefix.size())));
     }
     return out;
@@ -515,7 +515,7 @@ std::vector<std::pair<fs::path, fs::path>> cache_moves(const RelinkPair& pair, c
 // Each listed photo whose file has another size or time in `now`: f(the photo as listed, the file as it is now)
 template <class F>
 static void each_changed(const std::vector<PhotoRef>& now, const std::vector<PhotoRef>& listed, F&& f) {
-    std::unordered_map<std::wstring_view, const PhotoRef*> disk;
+    std::unordered_map<std::basic_string_view<fs::path::value_type>, const PhotoRef*> disk;
     disk.reserve(now.size());
     for (const PhotoRef& r : now)
         if (r.copy == 0) disk.emplace(r.path.native(), &r);
@@ -536,7 +536,7 @@ FollowResult follow_changed_files(const std::vector<PhotoRef>& now, const std::v
         std::vector<std::pair<PhotoRef, PhotoRef>> pairs;
     };
     std::vector<File> files;
-    std::unordered_map<std::wstring_view, size_t> at;   // path -> index in files
+    std::unordered_map<std::basic_string_view<fs::path::value_type>, size_t> at;   // path -> index in files
     each_changed(now, listed, [&](const PhotoRef& p, const PhotoRef& disk) {
         const auto [it, fresh] = at.emplace(disk.path.native(), files.size());
         if (fresh) files.push_back({disk, {}});

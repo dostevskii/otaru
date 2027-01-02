@@ -1,5 +1,5 @@
 #pragma once
-// The only Windows API calls in app/ (P7-R7), for the self-tests and the drag threshold; in platform_win.cpp.
+// The system calls of the app (P7-R7), for the self-tests and the drag threshold; in platform_win.cpp and platform_mac.mm.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -85,9 +85,17 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 // empty when Windows does not say. Only the path: nothing there is read or written.
 std::filesystem::path documents_folder();
 
-// Windows' own explorer.exe by its full path (GetWindowsDirectoryW): a bare name is also looked for in the current folder, where a photo
-// folder from someone else could hold another explorer.exe.
-std::filesystem::path explorer_exe();
+// `file` selected in its folder, in Explorer (by its full path: a bare name is also looked for in the current folder, where a photo folder from
+// someone else could hold another explorer.exe) or in the Finder.
+void reveal_file(const std::filesystem::path& file);
+
+// False while a dialog of the system's own (a file dialog) keeps that top-level window from being used
+bool window_enabled(uintptr_t native_window);
+
+// The native window the GPU's picture shows in, from the canvas widget's own: the same HWND on Windows, a CAMetalLayer over the view on a Mac (the
+// same one at every call). fit_canvas_surface: after the widget's size or its screen changed (nothing to do on Windows). The UI thread.
+uintptr_t canvas_surface(uintptr_t native_window);
+void fit_canvas_surface(uintptr_t native_window);
 
 // One OTARU self-test at a time (the 2026-11-14 incident): true when this process now holds the session-wide self-test
 // lock, kept until the process ends (a crash included); false when another process holds it.

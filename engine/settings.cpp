@@ -247,19 +247,19 @@ nlohmann::json curve_set_json(const CurveSet& s) {
     return j;
 }
 
-namespace {
-
-// o has exactly `keys`; else std::runtime_error("<at>: no \"k\"" or "<at>: unknown key \"k\"").
-void exact_keys(const nlohmann::json& o, std::initializer_list<const char*> keys, const std::string& at) {
+void exact_keys(const nlohmann::json& o, const std::vector<std::string_view>& keys, const std::string& at) {
     if (!o.is_object()) throw std::runtime_error(at + ": not an object");
-    for (const char* k : keys)
-        if (!o.contains(k)) throw std::runtime_error(at + ": no \"" + k + "\"");
+    for (const auto k : keys)
+        if (!o.contains(std::string(k))) throw std::runtime_error(at + ": no \"" + std::string(k) + "\"");
     for (const auto& [k, v] : o.items())
-        if (std::none_of(keys.begin(), keys.end(), [&](const char* x) { return k == x; }))
-            throw std::runtime_error(at + ": unknown key \"" + k + "\"");
+        if (std::find(keys.begin(), keys.end(), k) == keys.end()) throw std::runtime_error(at + ": unknown key \"" + k + "\"");
 }
 
-}  // namespace
+double number_at(const nlohmann::json& o, std::string_view key, const std::string& at) {
+    const nlohmann::json& v = o.at(std::string(key));
+    if (!v.is_number()) throw std::runtime_error(at + "." + std::string(key) + ": not a number");
+    return v.get<double>();
+}
 
 // curve_set_json's shape, every key required (P11-R5), then check_curves; errors name "<where>: <key>.<channel>".
 // A value of the wrong type throws nlohmann's type_error (render_settings_from names the key).

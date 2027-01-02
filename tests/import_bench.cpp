@@ -1,6 +1,13 @@
 // import_bench (plan 27 task 5, R16, rule 18): import's copy against CopyFileExW (B0) and CopyFileExW + FlushFileBuffers (B1), 100 photos.
 // Writes only under C:\tmp\otaru-import-bench\ and deletes only its own dst*\ folders there. `--src <folder>` reads that folder (read only)
 // instead of the made-up 100 photos (the owner's H2; the controller never passes it). Prints "perf: ..." lines; run it in release.
+#ifndef _WIN32   // the yardstick is CopyFileExW
+#include <cstdio>
+int main() {
+    std::printf("import_bench: Windows only\n");
+    return 0;
+}
+#else
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -148,3 +155,4 @@ int main(int argc, char** argv) {
     if (mi / m1 > 1.6) { std::printf("bench: GATE FAILED i1_over_b1 > 1.6\n"); return 1; }
     return 0;
 }
+#endif

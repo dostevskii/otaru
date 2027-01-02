@@ -154,7 +154,7 @@ int selftest_m7k2(const Options& o) {
             print_line("selftest-m7k2: data-dir refused: " + why, o.report);
             return 1;
         }
-        if (!outdir.native().starts_with(root.native())) {
+        if (!wide(outdir).starts_with(wide(root))) {
             print_line("selftest-m7k2: the output folder is not under the build tree", o.report);
             return 1;
         }
@@ -688,9 +688,10 @@ int selftest_m7k2(const Options& o) {
         // fix round 1 (M4): the samples' FNV as cca852d wrote them (base build, task 3b report; this GPU and driver only, as bitexact): the
         // switch changes nothing for Original, enlarging and the switch off
         const uint64_t h_ref = fnv(ref.data(), ref.size() * 2), h_off = fnv(off.data(), off.size() * 2);
-        why("hash_ref", h_ref == 0xe74cad8c9e9275e7ull);
-        why("hash_off", h_off == 0xdd8c726e157e7d58ull);
-        why("hash_enlarge", enlarge_hash == 0x67fa4d23eb75a162ull);
+        // 2026-12-31: the three made again with expose.comp `precise` (spec item 149); before: e74cad8c9e9275e7, dd8c726e157e7d58, 67fa4d23eb75a162
+        why("hash_ref", kMac || h_ref == 0xe7105a26977e9d59ull);
+        why("hash_off", kMac || h_off == 0x935c7beac1c3c6e1ull);
+        why("hash_enlarge", kMac || enlarge_hash == 0x72a9f216ceda7752ull);
         const Screen shown = release_now();
         why("screen", shown.frame == base_screen.frame && shown.nav == base_screen.nav && shown.scope == base_screen.scope);
         why("device", std::abs(shown.device_mib - base_screen.device_mib) <= 0.01 * base_screen.device_mib);
@@ -1026,6 +1027,41 @@ int selftest_m7k2(const Options& o) {
             why("scopes_print", scope_hash == scope_before && nav_hash == nav_before);
             neg_on(false);
             check("m7k2_negative_overlap", why.s.empty(), why.s);
+        }
+
+        // m7k2_rgb_follow (spec item 144): the mouse at rest left of the photo's middle: the top bar's RGB values follow what is shown there
+        {
+            Why why;
+            CanvasWidget* c = w.canvas();
+            const QPointF p(c->width() / 2.0 - 60, c->height() / 2.0 + 20);
+            const std::unique_ptr<QMouseEvent> move(mouse(c, QEvent::MouseMove, p));
+            QCoreApplication::sendEvent(c, move.get());
+            const auto shown = [&] {
+                idle();
+                settle(100);
+                return w.rgb_readout()->value();
+            };
+            const auto film = shown();
+            why("film", film.has_value());
+            held_backslash(true);
+            const auto none = shown();
+            why("backslash", none && none != film);
+            held_backslash(false);
+            why("backslash_back", shown() == film);
+            neg_on(true);
+            const auto negative = shown();
+            why("negative", negative && negative != film && negative != none);
+            neg_on(false);
+            why("negative_back", shown() == film);
+            w.action(Act::BeforeAfter)->trigger();
+            const auto before = shown();
+            why("split_left", before && before != film);
+            w.action(Act::BeforeAfter)->trigger();
+            why("split_back", shown() == film);
+            QEvent leave(QEvent::Leave);
+            QCoreApplication::sendEvent(c, &leave);
+            why("leave", !w.rgb_readout()->value());
+            check("m7k2_rgb_follow", why.s.empty(), why.s);
         }
 
         // m7k2_negative_same: the picture equals the photo's own scan_film switched on by the control (then Ctrl+Z); no History step is the negative's

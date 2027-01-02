@@ -1,0 +1,15 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+ivec3 l3(int o) { uvec2 v = lab[o]; return ivec3(int(v.x << 16) >> 16, int(v.x) >> 16, int(v.y << 16) >> 16); }
+void main() {
+    where();
+    if (y < 3 || x < 3 || row >= mrow - 3 || col >= mcol - 3) return;
+    const int dir[4] = int[4](1, N, N + 1, N - 1);
+    for (int d = 0; d < 8; d++) {
+        int o = at(d), f = dir[d & 3];
+        ivec3 s = 2 * l3(o) - l3(o + f) - l3(o - f);
+        int g = s.x, q = abs(g) * 500, sg = g < 0 ? -1 : 1, u = s.y + sg * (q / 232), w = s.z - sg * (q / 580);
+        drv[o] = float(g * g + u * u + w * w);
+    }
+}

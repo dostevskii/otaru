@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "app/curve_editor.hpp"
 #include "app/auto_exposure.hpp"
 #include "app/catalog.hpp"
 #include "app/controls.hpp"
@@ -376,12 +377,12 @@ int selftest_ae(const Options& o) {
                        "different. Photos whose Exposure you set keep their value. Turning it on again meters them "
                        "again.");
     const auto is_on_box = [&](const Box& b) {
-        return b.title == QStringLiteral("Auto Exposure") && b.text == on_text &&
+        return (kMac || b.title == QStringLiteral("Auto Exposure")) && b.text == on_text &&
                b.buttons == QStringList{QStringLiteral("Turn On"), QStringLiteral("Cancel")} &&
                b.default_button == QStringLiteral("Cancel") && b.escape_button == QStringLiteral("Cancel");
     };
     const auto is_off_box = [&](const Box& b) {
-        return b.title == QStringLiteral("Auto Exposure") && b.text == off_text &&
+        return (kMac || b.title == QStringLiteral("Auto Exposure")) && b.text == off_text &&
                b.buttons == QStringList{QStringLiteral("Turn Off"), QStringLiteral("Cancel")} &&
                b.default_button == QStringLiteral("Cancel") && b.escape_button == QStringLiteral("Cancel");
     };
@@ -389,9 +390,9 @@ int selftest_ae(const Options& o) {
     // off_default
     {
         const std::optional<FrameTimes> load = loaded();
-        const bool none = !w.ae_preview() && pump_until([&] { return w.loader()->held().size() >= 2; },
-                                                         Clock::now() + std::chrono::seconds(20)) &&
-                          w.loader()->ae_previews() == 0;   // A and its neighbour B decoded, no preview
+        const bool plot = w.adjustments().curve_editor("scene_curve")->on_screen();   // it wants A's preview (owner 2027-01-01)
+        const bool none = pump_until([&] { return w.loader()->held().size() >= 2; }, Clock::now() + std::chrono::seconds(20)) &&
+                          w.loader()->ae_previews() <= (plot ? 1 : 0);   // A and its neighbour B decoded, no preview for the metering
         const RenderSettings& st = w.history().start();
         const bool start = st.auto_exposure && st.ae_ev == 0 && st.exposure_ev == 0 && slider() == 0;
         check("off_default", at(0) && load && !load->settings.auto_exposure && load->settings.ae_ev == 0 && start &&
@@ -848,6 +849,7 @@ int selftest_ae(const Options& o) {
         // review M1: B was opened again; its preview comes from the loader (I1) or the timing fails
         const bool have = pump_until([&] { return w.ae_preview() != nullptr; }, Clock::now() + std::chrono::seconds(10));
         check("timing", have);
+        meters_quiet();
         const uint64_t calls_before_none = meter_calls();   // film None meters 0 EV, and is no metering (P-N4)
         check("meter_none", have && metered("") == 0 && meter_calls() == calls_before_none);
         for (int k = 0; k < 7; ++k) {

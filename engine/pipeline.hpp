@@ -143,7 +143,7 @@ public:
     // raw_halation; Develop: dir_corr, dir_corr_blur, cmy_pre_grain, with the grain on also grain_pre_usm, grain_usm;
     // PrintExpose: raw_print, raw_print_mist; Scan: xyz_pre_glare, xyz_glare; Encode: rgb_scan_blur, rgb_unsharp, with
     // an edit layer rgb_pre_edit, rgb_pre_detail, with a Tone Curve rgb_pre_tone). Expose
-    // also gives raw_light (after raw_boost) when the light before the film is on (P15-R7). Expose does not apply the Scene
+    // also gives raw_light (after raw_lens) when the light before the film is on (P15-R7). Expose does not apply the Scene
     // Curve (its input is rgb_pre); Encode ends with the Tone Curve (P11-R4).
     // inject: when non-null, its non-empty draws replace the generator's (grain_counts: Develop with the grain on).
     // Throws std::invalid_argument for a bad size (also of an injected draw), std::logic_error before configure(),
@@ -271,8 +271,8 @@ public:
     // amount, the gain or later fields runs CALIBRATE and HAZE_APPLY.
     // KM (plan 23, P23-R1, R5): the camera mist's result (expose's buffer just after the mist, before the lens blur), on drag
     // frames only (set_drag_lite) and only on the K1 path (no boost, identity Scene Curve), while the camera mist is on. Its key is
-    // K1's with the 14 fields read only after the mist (expose_effects': halation, scatter, lens_blur_um) reset (km_key_of): a K1
-    // miss whose KM key matches copies KM and goes on at the lens blur (no input copy, scene stage, expose.comp, boost, light or
+    // K1's with the fields read only after the mist (expose_effects': halation, scatter, lens_blur_um; the light before the film) reset (km_key_of): a K1
+    // miss whose KM key matches copies KM and goes on at the lens blur (no input copy, scene stage, expose.comp, boost or
     // mist). W x H x 12 B (about 69 MiB for a 3000 x 2000 preview), released at the first render with the camera mist off.
     // Masks (plan 24) are applied after K2. Plan 25b (P25b-R8): the id, show, amount, moire and parts of every mask whose moire pass runs,
     // with the frame and the upright size (MoireDigest), are in K1's key and KT's (K2, KM and KX hold K1's; K0 is before the moire pass);
@@ -298,6 +298,7 @@ public:
     // the whole render's. The whole picture is made as always with film None, masks, the enlarger mist, Texture or Clarity, or a blur after
     // K2 of sigma >= 3 (recursive): area_used() says which it was, of the last render. Empty optional: off.
     // std::invalid_argument from render_gpu for an area not inside the picture.
+    // With the camera mist on, these frames keep its result (KM) if the card has room for 12 B a pixel more; the next whole render frees it.
     void set_drag_area(std::optional<Rect> area) { drag_area_ = area; }
     bool area_used() const { return area_used_; }
     // The camera mist's spectra of a drag frame, without a picture: a drag frame that hits K2 builds none, so the first one that
@@ -369,7 +370,7 @@ private:
         SpatialDigest spatial;   // the fields expose reads; the develop, print and scan fields are reset
         Mat3 wb;                 // the white-balance matrix W actually used (identity when not wb_custom)
         CurveSet scene_curve;    // P11-R3: in K2's key through K1; K1 itself restarts only when it is identity
-        double curve_gain = 0;   // the gain before the Scene Curve; 0 when there is none
+        double curve_gain = 0;   // the gain before the Scene Curve or the date stamp (its light does not follow the gain); 0 without both
         std::string camera_filter;   // P13-R4: the filter multiplies the film sensitivity (the tc_lut)
         // P15-R7: the light before the film; all defaults when its pass does not run (an off part's fields are reset)
         LeakSettings leak;
@@ -424,7 +425,7 @@ private:
     // not give is not in it, so configure(Digested) drops KX's key (configure(RenderSettings) does not: its digest is the settings').
     KXKey kx_key() const;
     void configure_digest(Digested d);   // both configure()s
-    static K1Key km_key_of(K1Key k);   // KM's key (P23-R1): k with the fields read only after the mist at SpatialDigest{}'s values
+    static K1Key km_key_of(K1Key k);   // KM's key (P23-R1): k with the fields read only after the mist at their defaults
     K0Key k0_key() const;              // this render's exact K0 key
     KTKey kt_key(const Mat3& w) const;   // this render's exact KT key for W = w
     // The stage chain from the current input into work_b_ (= output()), recorded and not flushed. tap: copies the
@@ -475,10 +476,9 @@ private:
     // The Scene Curve (scene_curve.comp, P11-R3): out = curve(m . in), m = gain . aces_to_prophoto (. W); in is not
     // modified.
     void scene_curve(gpu::Buffer& in, gpu::Buffer& out, int width, int height, const Mat3& m);
-    // filming.expose (research B.1) with xyz = m * in: expose.comp (linear raw_film), boost, the light before the film
-    // (film_light.comp, P15-R7: only when light_on(); sub-tap raw_light; scaled by gain() / scale so the light is scene
-    // referred and the gain-1 K1 holds it unscaled), camera mist, lens
-    // blur, scatter, halation, to_log.comp with `scale` -> out. Uses in as scratch (its contents are lost). run_stage
+    // filming.expose (research B.1) with xyz = m * in: expose.comp (linear raw_film), boost, camera mist, lens blur, the light before the film
+    // (film_light.comp, P15-R7: only when light_on(); sub-tap raw_light; the leak scaled by gain() / scale: scene referred, so
+    // the gain-1 K1 holds it unscaled; the date stamp by 1 / scale: the same at any exposure), scatter, halation, to_log.comp with `scale` -> out. Uses in as scratch (its contents are lost). run_stage
     // passes m_first (in = ProPhoto rgb_pre) and scale 1; render passes its ACES matrix and to_log_scale().
     // k1: when non-null, receives a copy of the linear result before to_log (the stage cache K1).
     // km (P23-R1): when non-null and not km_hit, receives a copy of the result just after the camera mist (the stage cache KM);
@@ -487,7 +487,8 @@ private:
                 const TapFn& tap, double scale, gpu::Buffer* k1 = nullptr, gpu::Buffer* km = nullptr, bool km_hit = false);
     void to_log(gpu::Buffer& in, gpu::Buffer& out, int width, int height, double scale);   // to_log.comp; out may be in
     // Mist::apply for the camera (slot 0) or the enlarger mist (slot 1); a drag frame's at kMistDragScale. With lean_ (plan 31 task 8) the
-    // scratch image buffers, idle now, go first (the next blur makes them again), the spectra are in system memory, and the grid goes at once.
+    // scratch image buffers, idle now, go first (the next blur makes them again) and once more when the render ends, the spectra are in
+    // system memory, and the grid goes at once.
     void mist(gpu::Buffer& buf, int width, int height, const MistSettings& m, double pixel_size_um, int slot, bool one_lane);
     // True when the mists of a render of the input (the enlarger's on w x h at enlarger_px) would not fit the card the fast way: what this
     // pipeline would still take on top of our usage leaves less than kGpuHeadroom of our budget, or takes all programs together past 4/5 of

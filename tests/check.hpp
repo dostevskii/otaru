@@ -10,6 +10,14 @@ inline int& check_failures() {
 
 inline int check_result() { return check_failures() == 0 ? 0 : 1; }
 
+// The bits recorded in the tests are those of the owner's Windows PC: its graphics card, its driver, its C library. On another system they are
+// printed, not checked; there the comparison with the original (tests against the oracle) says whether the picture is right.
+#ifdef _WIN32
+inline constexpr bool kRecordedHere = true;
+#else
+inline constexpr bool kRecordedHere = false;
+#endif
+
 // Variadic so expressions with top-level commas (e.g. braced init lists) pass through.
 #define CHECK(...)                                                              \
     do {                                                                        \

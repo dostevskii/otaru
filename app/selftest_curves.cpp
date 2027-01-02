@@ -60,8 +60,8 @@ bool close_to(Vec2 a, Vec2 b, double e = 1e-6) { return std::abs(a[0] - b[0]) < 
 // - then Ctrl+Z to the start: after each, the history position, the window's settings and the Release frame's equal S[k]
 //   and the panel shows them (shows(), both editors' curves); Ctrl+Y to the end the same; the History rows' texts are
 //   step_label of each step, and the red step's is "Tone Curve Red";
-// - backdrops: the tone plot holds a histogram that is not empty, the scene plot a distribution (made once the section
-//   was pressed in) that is not empty and moves when the scene curve does;
+// - backdrops: the tone plot holds a histogram that is not empty, the scene plot a distribution (made once the plot
+//   is on the screen) that is not empty and moves when the scene curve does;
 // - extremes: the plots driven to the corners (ends, interior points past the removal margin, splits, region sliders at
 //   both ends of their tracks, 40 more presses): both curves pass check_curves and the record on disk reads;
 // - wb_rows (Task 9b): once open, the as-shot light is finite, both WB rows are on and Temperature shows what a History
@@ -270,15 +270,11 @@ int selftest_curves(const Options& o) {
         const std::string tag = scene ? "scene_" : "tone_";
         why.clear();
         w->adjustments().ensureWidgetVisible(e);
-        if (scene) {   // review I1: a tab click alone makes no preview and no backdrop; the first press does, on the AE thread
+        if (scene) {   // the plot on the screen has its backdrop with nothing pressed (owner 2027-01-01), made on the AE thread
             why.clear();
-            for (const int tab : {1, 0}) {
-                send(e, mouse(e, QEvent::MouseButtonPress, e->tab_rect(tab).center()));
-                send(e, mouse(e, QEvent::MouseButtonRelease, e->tab_rect(tab).center()));
-            }
-            settle(300);
-            note("tab_only", !w->ae_preview() && e->backdrop().empty() && w->loader()->ae_previews() == 0);
-            check("scene_idle", why.empty(), why);
+            note("unpressed", pump_until([&] { return w->ae_preview() != nullptr && !e->backdrop().empty(); },
+                                         Clock::now() + std::chrono::seconds(8)) && w->loader()->ae_previews() == 1);
+            check("scene_shown", why.empty(), why);
         }
         why.clear();
         // add
@@ -291,12 +287,15 @@ int selftest_curves(const Options& o) {
                            close_to(curves_of(w->settings(), scene).rgb.points[1], {0.5, 0.5}) &&
                            evaluate(curves_of(w->settings(), scene).rgb, 0.3) == evaluate(curves_of(before, scene).rgb, 0.3));
         note("name", step_label(rgb, w->settings(), Vec2{}, w->adjustments().profiles()) == title);
-        if (scene) {   // the loader's AE thread made the preview (nothing on the UI thread), and the plot shows it
-            note("preview", pump_until([&] { return w->ae_preview() != nullptr && !e->backdrop().empty(); },
-                                       Clock::now() + std::chrono::seconds(8)) &&
-                                w->loader()->ae_previews() == 1);
-        }
         check(tag + "add", why.empty(), why);
+        // far: a press off the curve makes the point there and bends the curve; Ctrl+Z takes it away
+        why.clear();
+        const RenderSettings one = w->settings();
+        click(e, {0.25, 0.75});
+        note("there", curves_of(w->settings(), scene).rgb.points.size() == 4 && close_to(curves_of(w->settings(), scene).rgb.points[1], {0.25, 0.75}));
+        w->undo();
+        note("undone", w->settings() == one);
+        check(tag + "far", why.empty(), why);
         // drag
         why.clear();
         drag(e, {0.5, 0.5}, {0.5, 0.7}, "drag");

@@ -48,9 +48,10 @@ ko.NoVulkan=이 PC에는 OTARU가 그래픽카드를 쓰는 데 필요한 Vulkan
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; the program's own data of an earlier version: films and shaders that are gone must not stay
+; the program's own data of an earlier version: films, shaders and fonts that are gone must not stay
 Type: filesandordirs; Name: "{app}\data"; Check: IsUpdate
 Type: filesandordirs; Name: "{app}\shaders"; Check: IsUpdate
+Type: filesandordirs; Name: "{app}\fonts"; Check: IsUpdate
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs

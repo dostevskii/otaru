@@ -1,0 +1,14 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // red and blue of the green 2 x 2 blocks
+    where();
+    if (y < 2 || x < 2 || row >= mrow - 2 || col >= mcol - 2 || (row - p.sgrow) % 3 == 0 || (col - p.sgcol) % 3 == 0) return;
+    int h = (row % 3 * 3 + col % 3) * 8;
+    for (int d = 0; d < 4; d++) {
+        int o = at(p.base + d), u = hext[h + 2 * d], w = hext[h + 2 * d + 1];
+        ivec3 s = un(rgb[o]), a = un(rgb[o + u]), b = un(rgb[o + w]);
+        ivec3 n = u + w != 0 ? (3 * s.g - 2 * a.g - b.g + 2 * a + b) / 3 : (2 * s.g - a.g - b.g + a + b) / 2;
+        rgb[o] = pk(ivec3(clip16(n.r), s.g, clip16(n.b)));
+    }
+}

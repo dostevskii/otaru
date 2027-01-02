@@ -19,6 +19,7 @@
 #include "app/lut_dialog.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -37,7 +38,7 @@ T* child(QDialog& d, const char* name) {
     return w;
 }
 
-const fs::path kStart = fs::path(L"C:/scratch/Pictures/OTARU/Portra 400_Portra Endura.cube");
+const fs::path kStart = fs::path(here(L"C:/scratch/Pictures/OTARU/Portra 400_Portra Endura.cube"));
 
 void test_defaults() {
     RenderSettings s;
@@ -88,11 +89,15 @@ void test_path() {
     CHECK(d.choice().path == kStart.parent_path() / "a.CUBE");
     file->setText(QStringLiteral("a.v2"));   // another extension: .cube follows
     CHECK(d.choice().path == kStart.parent_path() / "a.v2.cube");
-    file->setText(QStringLiteral("D:/other/x.cube"));
-    CHECK(d.choice().path == fs::path(L"D:/other/x.cube"));
+    file->setText(QString::fromStdString(here("D:/other/x.cube")));
+    CHECK(d.choice().path == fs::path(here(L"D:/other/x.cube")));
     auto* export_button = child<QPushButton>(d, "export");
     CHECK(export_button->isEnabled());
+#ifdef _WIN32
     for (const char* none : {"", "D:other/", "D:other", "folder/"}) {   // names no file, or stays relative: Export is off
+#else
+    for (const char* none : {"", "folder/"}) {   // "D:other" is a file's name there
+#endif
         file->setText(QString::fromLatin1(none));
         CHECK(d.choice().path.empty() && !export_button->isEnabled());
     }

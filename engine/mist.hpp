@@ -26,38 +26,40 @@ struct MistKernel {
 };
 MistKernel mist_kernel(const MistSettings& m, double pixel_size_um, int width, int height, bool one_lane = false);
 
-// The bytes a full-size Mist::apply takes, without making the kernel: the FFT grid (its scratch is as large again), the spectra, and the
-// kernel's upload while they are built. Zeros: off
+// The bytes a full-size Mist::apply takes, without making the kernel: the FFT's buffers (grid, band and scratch, below), the spectra, and
+// the kernel's upload while they are built. line_max: Mist::line_max(). Zeros: off
 struct MistBytes {
     uint64_t grid = 0, spectra = 0, kernel = 0;
     bool in_system = false;   // on_card()'s: some spectra are in system memory
 };
-MistBytes mist_bytes(const MistSettings& m, double pixel_size_um, int width, int height);
+MistBytes mist_bytes(const MistSettings& m, double pixel_size_um, int width, int height, int line_max = Fft2d::kLineMax);
 
 // out = (1 - p_s) img + p_s (K * reflect-padded img) in place on an H*W*3 float32 Device buffer (research B.3, C.5,
-// G.3, P5-R9) on one ny x nx = fft_size(H + 2R) x fft_size(W + 2R) complex grid, used twice (P8-R31: one grid
-// resident instead of three; the same operations on the same values, so the same bits). mist_pad.comp puts the
-// numpy-'reflect' padded image at (0, 0) (zeros elsewhere). First Z = R + iG: a forward FFT; mist_mul.comp splits it by
-// symmetry (X_R = (Z[k] + conj(Z[-k])) / 2, X_G = (Z[k] - conj(Z[-k])) / (2i)) into Y = K_R X_R + i K_G X_G in place
-// (k and -k by one invocation); an inverse FFT; mist_blend.comp takes the blurs Re Y, Im Y at (y + R, x + R) into R
-// and G. Then B the same way, multiplied by K_B, its blur Re B into B (the pad reads B, which the first blend left as
-// it was). one_lane (a BW image): one pass, R alone times K_B (= K_R), blended into R, G and B: equal lanes.
-// The FFTs are Fft2d's transposed path (plan 23 task 4): every spectrum, the image's and the kernel's, is transposed
-// (nx rows of ny), mist_mul.comp runs on that nx x ny grid, and inverse_t returns the natural grid to mist_blend.comp.
+// G.3, P5-R9) by an ny x nx = fft_size(H + 2R) x fft_size(W + 2R) complex FFT, used twice. First Z = R + iG; mist_mul.comp
+// splits its spectrum by symmetry (X_R = (Z[k] + conj(Z[-k])) / 2, X_G = (Z[k] - conj(Z[-k])) / (2i)) into
+// Y = K_R X_R + i K_G X_G in place (k and -k by one invocation); mist_blend.comp takes the blurs Re Y, Im Y into R and G.
+// Then B the same way, multiplied by K_B, its blur Re B into B (the pad reads B, which the first blend left as it was).
+// one_lane (a BW image): one pass, R alone times K_B (= K_R), blended into R, G and B: equal lanes.
+// The whole ny x nx grid is never in memory: the rows the padding adds are copies of the image's rows (or 0), so their
+// FFTs along x are too, and of the result only the image's rows are read. The grid is H rows of nx (the image padded
+// along x, mist_pad.comp). FFTs along x in place; then for a band of columns at a time (Fft2d::kBand bytes, kx and
+// -kx in the same one) mist_cols.comp pads them along y as rows of ny in band_, FFTs along y, mist_mul.comp, inverse
+// FFTs along y, mist_cols.comp puts the image's rows back into the grid; then inverse FFTs along x and the blend. The
+// same operations on the same values as on the whole grid, so the same bits.
 // The kernel spectra are real and even (the PSF is even on both axes), so one quadrant holds them (P23b-R2):
 // Q = (nx/2 + 1) x (ny/2 + 1) float32 per channel, channel c at c * Q, frequency (ky, kx) with kx <= nx/2, ky <= ny/2 at
 // kx * (ny/2 + 1) + ky; mist_mul.comp reads (ky, kx) at (min(ky, ny - ky), min(kx, nx - kx)). They are built (mist_kernel,
-// the kernel wrapped around the origin, a forward FFT, mist_real.comp) only when (m, pixel_size_um, width, height)
+// the kernel wrapped around the origin, a forward FFT the same way, of its rows 0 .. R, mist_real.comp) only when (m, pixel_size_um, width, height)
 // matches no cached entry of either slot (one entry serves both slots when their keys are the same). The cache is kept
 // per slot (P8-R31, A): besides the entry it uses now, a slot keeps at most one older entry, and that only while the two
 // hold at most 128 MiB together (preview-sized ones; two full-size spectra of one slot, up to 0.55 GB at 33 MP, never
 // sit side by side, while the camera's and the enlarger's both stay). An apply with inactive settings frees its slot's
-// entries. A build throws std::runtime_error when a channel's largest imaginary part (over the whole grid) exceeds 1e-5
-// of its largest real part. The grid (and the FFT's scratch) is owned and grow-only by bytes (Memory::Device) until
-// release_grid() frees both (P23b-R3), so a call with cached settings and size allocates nothing after one that left
+// entries. A build throws std::runtime_error when a channel's largest imaginary part (over kx <= nx/2) exceeds 1e-5
+// of its largest real part. The grid, the band and the FFT's scratch are owned and grow-only by bytes (Memory::Device)
+// until release_grid() frees them (P23b-R3), so a call with cached settings and size allocates nothing after one that left
 // them. A full-size apply (scale 1) ends with ctx.flush(): each mist of a full render is its own submit (P23b-R4, well
 // inside the driver's 2 s timeout); a drag frame (scale > 1) does not flush.
-// GPU memory budget (P23b-R10): before an apply allocates new Device buffers (spectra, grid, FFT scratch; an apply that
+// GPU memory budget (P23b-R10): before an apply allocates new Device buffers (spectra, grid, band, FFT scratch; an apply that
 // reuses what it holds asks nothing) it needs usage + need + 512 MiB <= budget (Context::memory_budget; without
 // VK_EXT_memory_budget it allocates as before). Short: every cached entry of another key is freed (either slot's) and
 // usage lowered by their bytes (our count), then asked again; still short: gpu::GpuMemoryShort, with nothing allocated
@@ -85,10 +87,11 @@ public:
     void warm(const MistSettings& m, int width, int height, double pixel_size_um, int slot, bool one_lane, int scale) {
         run(nullptr, width, height, m, pixel_size_um, slot, one_lane, scale, false);
     }
-    // Frees the grid and the FFT's scratch (P23b-R3; the spectra cache and the twiddle tables stay); the next apply
-    // allocates them again.
+    // Frees the grid, the band and the FFT's scratch (P23b-R3; the spectra cache and the twiddle tables stay); the next
+    // apply allocates them again.
     void release_grid();
     MistBytes on_card() const;   // what it holds there now, every cached spectrum
+    int line_max() const { return fft_.line_max(); }
 
 private:
     struct Spectra {   // a cache entry
@@ -108,12 +111,14 @@ private:
     void place(Spectra& e, std::unique_ptr<gpu::Buffer> to);   // e's spectra copied there, then the old ones freed
     void run(gpu::Buffer* buf, int width, int height, const MistSettings& m, double px, int slot, bool one_lane, int scale,
              bool lean);   // apply; buf null: warm
+    void reserve_grid(int nx, int ny, int height, int radius);   // grid_, band_ and the FFT's scratch, grown to this size
     gpu::Context& ctx_;
     Fft2d fft_;
-    gpu::Kernel pad_, real_, mul_, blend_;
+    gpu::Kernel pad_, cols_, real_, mul_, blend_;
     std::vector<Spectra> cache_;                // most recently used first
-    std::unique_ptr<gpu::Buffer> grid_;   // ny x nx complex64: Z = R + iG, then B (and a kernel channel in build); null
-                                          // after release_grid()
+    // The image's rows of nx complex64: Z = R + iG, then B (in build a kernel channel's rows 0 .. R); columns of it as
+    // rows of ny. Null after release_grid()
+    std::unique_ptr<gpu::Buffer> grid_, band_;
 };
 
 }  // namespace otaru

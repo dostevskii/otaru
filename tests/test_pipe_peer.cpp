@@ -3,6 +3,7 @@
 // The peers are this program itself, started again (`--client`, `--serve`, `--hold`), and a copy of it under another name and in another folder. Every pipe
 // has a name of its own for this run: never the one a real OTARU uses.
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -23,8 +24,14 @@
 #include "app/strings.hpp"
 #include "tests/check.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <sddl.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#include "app/files.hpp"
+#endif
 
 using namespace otaru::app;
 using Json = nlohmann::json;
@@ -32,7 +39,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
+#ifdef _WIN32
 const std::wstring kSelf = L"test_pipe_peer.exe";
+#else
+const std::wstring kSelf = L"test_pipe_peer";
+#endif
 const std::wstring kOther = L"test_pipe_peer_other.exe";
 
 bool until(const std::function<bool()>& done, int ms = 5000) {
@@ -47,6 +58,9 @@ bool until(const std::function<bool()>& done, int ms = 5000) {
 }
 
 std::wstring user_sid() {
+#ifndef _WIN32
+    return std::to_wstring(getuid());
+#else
     HANDLE token = nullptr;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
     std::vector<char> b(1024);
@@ -58,6 +72,7 @@ std::wstring user_sid() {
     const std::wstring sid = text;
     LocalFree(text);
     return sid;
+#endif
 }
 
 void test_name() {
@@ -125,7 +140,11 @@ int client(const QString& name) {   // connects, asks, prints the answer's text 
 }
 
 int hold(const std::wstring& name) {   // an OTARU that took the mutex first
+#ifdef _WIN32
     CreateMutexW(nullptr, FALSE, (L"Global\\" + name).c_str());
+#else
+    CHECK(hold_name(name));
+#endif
     printf("held\n");
     fflush(stdout);
     char c;
@@ -142,7 +161,7 @@ QString run(const fs::path& exe, const QStringList& args) {
     return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
 }
 
-const std::wstring kRun = L"otaru-ai-test-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+const std::wstring kRun = L"otaru-ai-test-" + std::to_wstring(QCoreApplication::applicationPid()) + L"-";
 QString q(const std::wstring& s) { return QString::fromStdWString(s); }
 
 void test_who(const fs::path& other_name, const fs::path& other_folder) {
@@ -174,14 +193,14 @@ void test_who(const fs::path& other_name, const fs::path& other_folder) {
     s.connectToServer(server.serverName());
     CHECK(until([&] { return server.hasPendingConnections(); }));
     QLocalSocket* const end = server.nextPendingConnection();
-    void* const at_server = reinterpret_cast<void*>(end->socketDescriptor());
-    void* const at_client = reinterpret_cast<void*>(s.socketDescriptor());
+    const qintptr at_server = end->socketDescriptor();
+    const qintptr at_client = s.socketDescriptor();
     const int64_t now = now_filetime();
     CHECK(is_peer(at_server, PipeEnd::Client, kSelf, now) && is_peer(at_client, PipeEnd::Server, kSelf, now));
     CHECK(!is_peer(at_server, PipeEnd::Client, L"otaru-mcp.exe", now) && !is_peer(at_client, PipeEnd::Server, L"otaru.exe", now));
     CHECK(!is_peer(at_server, PipeEnd::Client, kSelf, now - 10'000'000ll * 3600));   // this process did not run an hour ago
     CHECK(!is_peer(at_client, PipeEnd::Server, kSelf, now - 10'000'000ll * 3600));
-    CHECK(!is_peer(INVALID_HANDLE_VALUE, PipeEnd::Client, kSelf, now));
+    CHECK(!is_peer(qintptr(-1), PipeEnd::Client, kSelf, now));   // no pipe (INVALID_HANDLE_VALUE)
 }
 
 void test_bad_peers() {
@@ -279,7 +298,15 @@ void test_bad_peers() {
         t.start();
         gap.start();
         qint64 longest = 0;
-        while (PeekNamedPipe(reinterpret_cast<HANDLE>(s.socketDescriptor()), nullptr, 0, nullptr, nullptr, nullptr) && t.elapsed() < 5000) {   // Qt's own state stands still: it does not read
+        const auto open_still = [&] {   // the other end has not hung up
+#ifdef _WIN32
+            return PeekNamedPipe(reinterpret_cast<HANDLE>(s.socketDescriptor()), nullptr, 0, nullptr, nullptr, nullptr) != 0;
+#else
+            pollfd f{int(s.socketDescriptor()), POLLOUT, 0};
+            return poll(&f, 1, 0) >= 0 && !(f.revents & POLLHUP);
+#endif
+        };
+        while (open_still() && t.elapsed() < 5000) {   // Qt's own state stands still: it does not read
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
             longest = std::max(longest, gap.restart());
             QThread::msleep(1);
@@ -352,7 +379,9 @@ int main(int argc, char** argv) {
     CHECK(!ec);
     fs::copy_file(this_program(), other_folder, ec);
     CHECK(!ec);
-    qputenv("PATH", QFileInfo(app.applicationFilePath()).absolutePath().replace('/', '\\').toLocal8Bit() + ";" + qgetenv("PATH"));
+#ifdef _WIN32
+    qputenv("PATH",QFileInfo(app.applicationFilePath()).absolutePath().replace('/', '\\').toLocal8Bit() + ";" + qgetenv("PATH"));
+#endif
 
     test_name();
     test_messages();
@@ -360,5 +389,7 @@ int main(int argc, char** argv) {
     test_bad_peers();
     test_first_holder();
     fs::remove(other_name, ec);
+    QDir tmp_dir(QDir::tempPath());   // a Mac's app::hold_name keeps a file for each name, and these names are this run's own
+    for (const QString& f : tmp_dir.entryList({QString::fromStdWString(kRun) + QStringLiteral("*.lock")}, QDir::Files)) tmp_dir.remove(f);
     return check_result();
 }

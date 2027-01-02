@@ -71,7 +71,7 @@ void test_identity_parts() {
     // an off effect's other keys do not matter
     m = {};
     m.stamp.format = "yyyy_mm_dd";
-    m.stamp.corner = "tl";
+    m.stamp.corner = "flip";
     m.stamp.size = 2;
     m.stamp.ev = 6;
     m.leak.amount = 3;
@@ -111,7 +111,7 @@ void test_check() {
     // every boundary and every name is accepted, on or off
     for (const char* s : {"none", "black", "white", "film35", "film", "film120", "slide"})
         for (const char* f : {"yy_mm_dd", "dd_mm_yy", "yyyy_mm_dd"})
-            for (const char* c : {"camera", "br", "bl", "tr", "tl"})
+            for (const char* c : {"camera", "flip"})
                 for (const char* e : {"auto", "roll_end", "bands", "wash", "holes", "edge", "streaks", "window", "front"}) {
                     FilmMarks m;
                     m.border.style = s;
@@ -134,7 +134,7 @@ void test_check() {
 void test_json() {
     FilmMarks m;
     m.border = {"film35", 0.12};
-    m.stamp = {true, "dd_mm_yy", "natura_classica", "tl", 2.5, -1.5};
+    m.stamp = {true, "dd_mm_yy", "natura_classica", "flip", 2.5, -1.5};
     m.leak = {true, "edge", 3.25, 0.75, 4294967295u};
     const Json j = film_marks_json(m);
     CHECK_EQ(j.at("border").size(), size_t(2));
@@ -163,14 +163,16 @@ void test_json() {
     for (const Json& bad : {Json(-1), Json(4294967296.0), Json(1.5), Json("3"), Json(nullptr)})
         CHECK(starts(err([&](Json& b) { b["leak"]["seed"] = bad; }), "where: marks.leak.seed: "));
     CHECK_EQ(film_marks_from(film_marks_json(FilmMarks{}), "t").leak.seed, 0u);
-    // written before the cameras: the default camera; the old default corner is the camera's own place, a chosen one stays
-    for (const auto& [was, now] : {std::pair{"br", "camera"}, {"bl", "bl"}, {"tr", "tr"}, {"tl", "tl"}}) {
+    // written before the cameras: the default camera; the four corners of before become the two places
+    for (const auto& [was, now] : {std::pair{"br", "camera"}, {"bl", "camera"}, {"tr", "camera"}, {"tl", "flip"}}) {
         Json old = film_marks_json(FilmMarks{});
         old["stamp"].erase("camera");
         old["stamp"]["corner"] = was;
         old["stamp"]["ev"] = 3.5;
         const FilmMarks r = film_marks_from(old, "t");
         CHECK(r.stamp.camera == "contax_t2" && r.stamp.corner == now && r.stamp.ev == 2.5);
+        old["stamp"]["camera"] = "af600_qd";   // written with the cameras, before 0.4.0
+        CHECK(film_marks_from(old, "t").stamp.corner == now);
     }
 }
 
@@ -235,15 +237,14 @@ void test_stamp_mask() {
     // placement on 6000 x 4000 and the same photo upright: the margins measured on the scans
     const Rect land{0, 0, 6000, 4000}, port{0, 0, 4000, 6000};
     const StampMask lying{814, 144, 7, {}}, up{144, 814, 7, {}};   // an 800 x 130 date with its pad of 7
-    CHECK(stamp_origin(land, lying, t2, "camera", 0) == std::pair{6000 - 844 - 800 - 7, 4000 - 312 - 130 - 7});
-    CHECK(stamp_origin(land, lying, t2, "br", 0) == stamp_origin(land, lying, t2, "camera", 0));
-    CHECK(stamp_origin(land, lying, t2, "tl", 0) == std::pair{844 - 7, 312 - 7});
-    CHECK(stamp_origin(port, up, t2, "camera", 3) == std::pair{4000 - 312 - 130 - 7, 844 - 7});   // upper right
-    CHECK(stamp_origin(port, up, t2, "camera", 1) == std::pair{312 - 7, 6000 - 844 - 800 - 7});   // lower left
+    CHECK(stamp_origin(land, lying, t2, 0) == std::pair{6000 - 844 - 800 - 7, 4000 - 312 - 130 - 7});
+    CHECK(stamp_origin(land, lying, t2, 2) == std::pair{844 - 7, 312 - 7});
+    CHECK(stamp_origin(port, up, t2, 3) == std::pair{4000 - 312 - 130 - 7, 844 - 7});   // upper right
+    CHECK(stamp_origin(port, up, t2, 1) == std::pair{312 - 7, 6000 - 844 - 800 - 7});   // lower left
     StampSettings s;
-    CHECK(stamp_turn(s, 0) == 0 && stamp_turn(s, 1) == 1 && stamp_turn(s, 2) == 0 && stamp_turn(s, 3) == 3);
-    s.corner = "br";   // a chosen corner is upright
-    CHECK(stamp_turn(s, 3) == 0);
+    CHECK(stamp_turn(s, 0) == 0 && stamp_turn(s, 1) == 3 && stamp_turn(s, 2) == 0 && stamp_turn(s, 3) == 3);
+    s.corner = "flip";
+    CHECK(stamp_turn(s, 0) == 2 && stamp_turn(s, 1) == 1 && stamp_turn(s, 2) == 2 && stamp_turn(s, 3) == 1);
     CHECK_EQ(stamp_digit_height(t2, 6000, 4000, 1.0), 122);
     CHECK_EQ(stamp_digit_height(natura, 6000, 4000, 1.0), 90);
     CHECK_EQ(stamp_digit_height(t2, 64, 48, 0.5), 3);

@@ -38,15 +38,17 @@ struct Refusal : std::runtime_error {
 
 struct Options {
     std::filesystem::path catalog, export_dir, config;   // empty: not given
+    // no catalog: every one that OTARU has opened on this PC (owner 2026-12-31), as app.json knows them
     std::string problem;                                 // the arguments cannot be used: every tool but list_settings answers this
 };
-// R1: --catalog <folder.otaru> [--export-dir <folder>] [--config <app.json>]. Never throws and looks at no file.
+// R1: [--catalog <folder.otaru>] [--export-dir <folder>] [--config <app.json>]. Never throws and looks at no file.
 Options read_options(const std::vector<std::wstring>& args);
 // R11 at the start, for the person who registers the server: says on stderr when export_photos will refuse the folder (it looks again itself). Reads the
-// catalog and may wait for a sleeping drive: on a thread of its own. Never throws.
+// catalogs and may wait for a sleeping drive: on a thread of its own. Never throws.
 void check_export_dir(const Options& options);
 
-// The seven tools, always in the same order. The catalog is opened by the first call that needs it.
+// The seven tools, always in the same order, and list_catalogs before them when no catalog was given. A catalog is opened by the first call that needs it.
+// The first answer that tells something of the user's photos carries "notice": where it goes, for the AI to pass on.
 std::vector<Tool> make_tools(const Options& options);
 
 // One line for each argument that does not fit the schema, all of them.

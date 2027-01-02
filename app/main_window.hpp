@@ -95,6 +95,7 @@ class CompareView;
 class EdgeGrip;
 class GridHeader;
 class ViewIcons;
+class WipeIcons;
 class HistoryList;
 class PresetList;
 class PresetScroll;
@@ -160,6 +161,9 @@ enum class Act { OpenPhoto, Export, Exit, Undo, Redo, Loupe, Develop, Fit, Actua
                  RemoveRejected,    // plan 26 task 4 (P26-R12): Library > Remove Rejected Photos from Catalog… (Ctrl+Backspace); off in Develop
                  FindMissing,       // plan 28 task 5 (R9): Library > Find Missing Photos… (no key); on while a catalog has a missing photo
                  AiControl,         // plan 33 task 4 (R14): Settings › Allow AI Control, checkable, off at first
+                 AiCatalogs,        // owner 2027-01-01: Settings › Catalogs AI Can See…, its window
+                 ImageWipe,         // owner 2027-01-01: View > Image Wipe (Ctrl+W, checkable), on while exactly two photos are selected
+                 ConfirmRemove,     // Settings › Ask Before Removing from Catalog, checkable, on at first
                  Count };           // sentinel, always last: actions_ and retranslate's kText are sized by it (a new Act goes before it)
 enum class PickFor { PointColor, WhiteBalance };   // plan 16 task 6: the canvas's one pick mode, for whom (the last one asked)
 enum class Mode { Grid, Loupe, Develop, Compare };   // P9-R15: Library is Grid or Loupe; plan 15b task 3: or Compare (two photos side by side)
@@ -438,7 +442,10 @@ public:
     // otaru-mcp.exe may ask the two questions below over a pipe of this Windows user (ai_channel.hpp). `problem` (one English line, never a path) is why
     // nothing was done: the photo, its History and its record are then as they were.
     void set_ai_control(bool on);
+    void set_network_places(std::vector<std::wstring> v) { network_places_ = std::move(v); }   // app.json's, before the start catalog (saves nothing)
     bool ai_control() const { return ai_control_; }
+    void set_ai_catalogs(bool all, std::vector<std::filesystem::path> ticked);   // AppConfig's two; app.json at once when config_path is set
+    void read_ai_catalogs();   // from app.json: before every other save, so that none brings back what a second OTARU window took away; the AI control too, which then goes off here
     bool ai_listening() const;
     AiAnswer ai_current();   // the open photo's id, file name and settings: its own, never a preset's under the mouse. The picture comes later (ai_request)
     // The changes, all or none, as ONE History step "ai_change" made by settings_changed; none when the photo has these values already ("changed": false)
@@ -561,7 +568,7 @@ public:
     // Plan 29 task 3: what an export with "open the folder" does when it has been written: the default selects the file in Explorer
     // (explorer.exe /select,); self-tests put their own here, so that no test opens a window.
     std::function<void(const std::filesystem::path&)> reveal_in_explorer;
-    void set_confirm_remove(bool on) { confirm_remove_ = on; }   // main(): app.json's
+    void set_confirm_remove(bool on);   // main(): app.json's; Act::ConfirmRemove's check follows
     // owner 2026-12-14: the Presets rows' height (logical px) set by dragging the line under them, app.json "presets_height"; 0: automatic (the rows, five
     // at most). main(): app.json's (set_presets_height shows the rows again at once); presets_grip() is the line's grab zone.
     void set_presets_height(int px);
@@ -585,12 +592,16 @@ public:
     // zoomed, the Navigator keeps the zoom.
     void fit();
     void actual_size();   // zoom_to(1): Ctrl+1, View › 100%, the Navigator header's 100%
-    // 1 or 3: that zoom around the current centre (fitted: the image's centre), clamped; click_zoom() = zoom, app.json
+    // Spec item 154: the picture covers the canvas (nothing without the photo's size); the zoom follows the canvas's size. A click there is click_zoom()
+    // and a click at that zoom comes back here.
+    void fill();
+    // One of kZoomLevels: that zoom around the current centre (fitted: the image's centre), clamped; click_zoom() = zoom, app.json
     // at once when config_path is set and the click zoom changed (final fix 2, M2); no undo step. Nothing without the
     // photo's size (on_size).
-    void zoom_to(int zoom);
-    int click_zoom() const { return click_zoom_; }   // the zoom a click on the fitted photo goes to: the last chosen
-    void set_click_zoom(int zoom) { click_zoom_ = zoom; }   // main's restore from app.json (nothing saved)
+    void zoom_to(double zoom);
+    double click_zoom() const { return click_zoom_; }   // the zoom a click on the fitted photo goes to: the last chosen
+    void set_click_zoom(double zoom);   // main's restore from app.json (nothing saved)
+    const std::array<QAction*, 14>& zoom_actions() const { return zoom_actions_; }   // Fit, Fill, then kZoomLevels
     const ViewState& view() const { return view_; }
     QSize photo_size() const { return {img_w_, img_h_}; }   // on_size's; 0x0 before it and without a photo (the RAW's oriented size)
     // plan 15c task 5 (P15c-R5, R7, R9, R10): crop mode, one History step per geometry change. The size of the picture the canvas shows: the turned frame in
@@ -871,6 +882,7 @@ public:
     // hooks by default, a self-test sets its own.
     std::function<std::optional<std::wstring>(const std::wstring& current)> ask_preset_name;
     std::function<bool(const std::wstring& name)> confirm_delete_preset;
+    std::function<bool()> confirm_ai_control;   // owner 2026-12-31: before the switch goes on: what goes to the AI program's maker
     PresetList* preset_list() const { return preset_list_; }
     // plan 34 task 2: the settings of the preset previewed on the viewer and the Navigator while the mouse rests on its row; null: none, the photo's own
     const RenderSettings* preset_preview() const { return preset_preview_ ? &*preset_preview_ : nullptr; }
@@ -899,7 +911,7 @@ public:
     std::unique_ptr<QMimeData> drag_mime(size_t pressed) const;   // kPhotosMime with drag_paths; null: nothing to carry
     // The grid's drag: the pixmap, QDrag::exec. Owner H3: none when the button is already up (the drag would follow the pointer until
     // the next click, and that click would drop it), and a running one is cancelled when it finds the button up on two ticks in a row.
-    void start_drag(size_t pressed);
+    void start_drag(size_t pressed, ThumbStrip* from);   // from: the grid, in Compare also the filmstrip
     std::function<bool()> left_down;   // the primary button is down (platform's left_button_down); self-tests: report it up
     std::function<void()> drag_seam;   // self-tests: called in place of the QDrag once start_drag has its photos
     size_t drags_started() const { return drags_started_; }   // self-tests: QDrag::exec calls so far
@@ -984,10 +996,23 @@ public:
     Mode mode() const { return mode_; }
     bool in_develop() const { return develop_; }
     // plan 15b task 3 (P15b-R2): the three view icons (left end of the info line) and the Compare view in the middle card
-    // (instead of the canvas and the grid; the GPU presents nothing there, as in the grid). compare_shown(): the source indices of its two sides.
+    // (instead of the canvas and the grid; the GPU presents nothing there, as in the grid). Left: the reference, a photo
+    // dropped there, which stays (owner 2027-01-01); right: the current photo. compare_shown(): their source indices.
     ViewIcons* view_icons() const { return view_icons_; }
+    // Image Wipe (owner 2027-01-01, as DaVinci Resolve's): two photos selected, the open one is A (the first chosen), the other B. A drag on the
+    // viewer moves the line (wipe_drag). B is rendered whole, as an export of it, and drawn as A is, so both can be zoomed. nullopt: off. A view
+    // state, never a History step; it ends when the selection is no longer two photos.
+    // While "Without Film" is on (owner 2027-01-01) it is the open photo alone instead: A with its film, B without; it ends when that is turned off (the
+    // button, film None), not by the let-go of `\` or another window. post false: the caller posts the View.
+    void set_wipe(std::optional<WipeKind> k, bool post = true);
+    const std::optional<Wipe>& wipe() const { return wipe_; }
+    bool wipe_showing() const;   // on, B is there, and no tool has the canvas
+    bool view_marks_shown_wipe() const { return wipe_posted_; }   // a self-test's: the canvas was asked to draw it
+    WipeIcons* wipe_icons() const { return wipe_icons_; }
     CompareView* compare_view() const { return compare_; }
     ComparePair compare_shown() const { return compare_pair_; }
+    void set_reference(const PhotoRef& p);   // Compare's left side, until another one (not saved: a new start has none)
+    void drop_reference(const std::vector<std::filesystem::path>& files);   // files from outside: into the catalog, the first one the reference
     bool compare_thumb_for_test(const ThumbImage& t) { return compare_thumb(t); }   // self-tests: false = the answer goes on to the film thumbnails
     void set_panels(bool left, bool right);   // F7 / F8 / Tab; the right panel shows only in Develop
     QWidget* left_panel() const;    // the left Card (kLeftPanelWidth)
@@ -1008,6 +1033,7 @@ public:
     // so the corners show no lighter notch; the mean of the ground at the card's top-left pixel and the one above it.
     QColor canvas_outside() const;
     TopBar* top_bar() const { return top_; }
+    RgbReadout* rgb_readout() const { return readout_; }   // in top_bar()
     ModeSwitch* mode_switch() const { return modes_; }   // in top_bar()
     Panel& adjustments() const { return *panel_; }
     // As M6 (P6-R15): every text in the new language, then app.json when config_path is set.
@@ -1089,6 +1115,8 @@ private:
     void align_view_buttons();   // the last (300%) button's text ends where the Navigator's picture does
     void retranslate();    // menus, actions, the top bar's texts, info line and title in the current language
     void save_config();    // when config_path is set; a failure goes to the info line
+    void tell_ai_unsaved();
+    void write_config();   // save_config without the look at read_ai_catalogs
     // P9-R6: the first folder among the dropped paths opens (open_folder); with none, open_files(all of them)
     void open_drop(const std::vector<std::filesystem::path>& paths);
     // P9-R6: the strip's photos (P9-R14), current() 0 (final review M1: a throw in show_index leaves no index past the
@@ -1129,15 +1157,22 @@ private:
     // The wish to the cache: the grid's in Grid (P9-R15), then the strip's while its card shows; none at the close
     void want_thumbs();
     // plan 15b task 3 (P15b-R2): the Compare view. schedule_compare: refresh_compare after ms (mode Compare only), also the retry tick. refresh_compare:
-    // compare_pair (+ the right cell Left / Right chose), the sides' names and marks, and for each side whose photo, edits, size or switch changed a
+    // the reference and the current photo, the sides' names and marks, and for each side whose photo, edits, size or switch changed a
     // request: decode (one worker, reduce_aces at the cell's device px, at most 2048) then the Thumb job (post_thumb_reduced, the film thumbnails' path)
     // with a thumb_key of its own (high bit); a reply for an older request is dropped, a job the schedule replaced is posted again after kCompareRetry.
     void schedule_compare(int ms = 0);
+    // Image Wipe: show_wipe: the icons, the menu and the key follow the selection. sync_wipe (50 ms after a change): B's render asked for again when
+    // its photo, record, the exposure switch or the gamut changed, on wipe_worker_: the decode, a Batch job, its pixels in 8 bits
+    void show_wipe();
+    void sync_wipe();
+    bool wipe_ready() const;   // two photos are selected, or the open one is shown without its film
+    bool film_wipe() const { return wipe_ && wipe_film_; }
+    void wipe_made(const std::string& sig, std::shared_ptr<const WipePicture> p, const std::wstring& why, bool dropped);
+    std::optional<size_t> wipe_other() const;   // B's index while two photos are selected and the open one is among them
     void refresh_compare();
     void pump_compare();                             // starts the decode of the first side that needs one, when none runs
     void compare_decoded(int side, const std::string& sig, std::shared_ptr<const LoadedPhoto> lp);
     bool compare_thumb(const ThumbImage& t);         // the GPU thread's answer; true: a Compare slot was waiting for it (else it goes on to the film thumbnails)
-    void compare_step(int d);                        // Left / Right in Compare: the right cell's photo moves in the source
     bool post_thumb_reduced(const RenderSettings& s, bool ae, uint64_t key, std::shared_ptr<const LoadedPhoto> reduced);   // any thread
     std::unique_ptr<ThumbCache> make_thumbs(const std::filesystem::path& dir);   // its on_ready queued to this window
     // The new cache t (make_thumbs) in place, the strip pointed at it (its wish asked of it), then the old one ended
@@ -1220,6 +1255,7 @@ private:
     // canvas; the arrow until the photo's size is known and its first picture shown (photo_shown). On every canvas
     // hover, post_view, on_size, photo_shown, open_photo and load_failed.
     void refresh_cursor();
+    void refresh_probe();   // the RGB readout's place (spec item 144): the canvas pixel under the mouse, to the GPU thread when it moved
     void pick_color(int x, int y);   // P12-R7: the eyedropper's click, device px
     // plan 16 task 6 (P16-R10, R11): the white balance eyedropper. on: Develop first (Library goes there), Point Color's pick off; refused (all off) without a
     // photo with an as-shot light, in crop mode and while a slider is held. pick_wb: the click at device px (x, y): the patch on the photo that point shows
@@ -1324,6 +1360,7 @@ private:
     void walk_metadata_group_ui(const LibraryGroup& group, bool undo, bool move_journal);
     void membership_change(uint64_t id, bool add, const std::vector<PhotoRef>& targets);
     size_t drags_started_ = 0;
+    QString drag_pressed_;   // the cell under that drag, as its line in kPhotosMime: the reference when several photos are dragged
     void refresh_collection_source();   // the shown collection's photos again (its members changed), the open photo kept
     void leave_shown_collection();      // leave_collection_source() inside a try: a throw goes to the info line
     void leave_collection_source();     // the shown collection is gone: the folder, else All Photos
@@ -1393,6 +1430,8 @@ private:
     InfoLine* info_ = nullptr;
     TopBar* top_ = nullptr;
     ModeSwitch* modes_ = nullptr;
+    RgbReadout* readout_ = nullptr;   // in the top bar's middle
+    std::optional<std::pair<uint64_t, PictureArea>> probed_;   // refresh_probe's last place
     Card* left_ = nullptr;
     Card* middle_ = nullptr;
     Card* right_ = nullptr;
@@ -1412,6 +1451,19 @@ private:
     QWidget* compare_box_ = nullptr;          // plan 15b task 3: in middle_, shown in Compare; compare_ in it
     CompareView* compare_ = nullptr;
     ViewIcons* view_icons_ = nullptr;         // over the info line's left end
+    WipeIcons* wipe_icons_ = nullptr;         // right of them while two photos are selected
+    std::array<QAction*, 4> wipe_actions_{};  // View > Wipe Style
+    QMenu* wipe_menu_ = nullptr;
+    std::optional<Wipe> wipe_;
+    bool wipe_film_ = false;                  // B is the open photo without its film (set with wipe_)
+    bool wipe_posted_ = false;                // the last View job had it
+    WipeKind wipe_kind_ = WipeKind::Horizontal;   // the last one chosen: Ctrl+W's
+    std::string wipe_sig_;                    // what B's picture is, or will be, of; empty: nothing asked
+    std::string wipe_of_;                     // its photo's key
+    std::shared_ptr<const WipePicture> wipe_picture_;
+    std::unique_ptr<QThread> wipe_worker_;
+    bool wipe_busy_ = false;                  // it runs, its finished() not handled yet
+    QTimer wipe_timer_;                       // single shot: sync_wipe
     struct CompareSlot {                      // one cell's request: what it shows (sig) and where the request is
         enum class State { Idle, Decode, Decoding, Render, Done, Failed } state = State::Idle;
         std::string sig;                      // photo key, settings, ae, gamut, long side: the same sig is the same picture
@@ -1425,9 +1477,7 @@ private:
     };
     std::array<CompareSlot, 2> compare_slots_;
     ComparePair compare_pair_;                // the source indices shown now
-    std::string compare_ctx_;                 // selection, source and the pair as refresh_compare left them: a change drops compare_right_ and the pair
-    size_t compare_cur_ = npos;               // the current photo at that refresh
-    size_t compare_right_ = npos;             // Left / Right's choice for the right cell (npos: compare_pair's)
+    std::optional<PhotoRef> reference_;       // the left side's photo; the source need not show it
     QTimer compare_timer_;                    // single shot: refresh_compare
     std::unique_ptr<QThread> compare_decoder_;   // one decode at a time
     bool compare_busy_ = false;                  // it runs, its finished() not handled yet
@@ -1439,7 +1489,8 @@ private:
     std::optional<int> right_from_;           // right_width() at a drag's press
     SectionHeader* nav_head_ = nullptr;   // the Navigator section's header
     QHBoxLayout* nav_head_row_ = nullptr;   // it and the view buttons
-    std::array<QToolButton*, 3> view_buttons_{};   // Fit, 100%, 300%: show_view_buttons; the last: align_view_buttons
+    std::array<QToolButton*, 3> view_buttons_{};   // Fit or Fill, 100%, the other zoom: show_view_buttons
+    QToolButton* zoom_arrow_ = nullptr;            // the zoom menu beside them: align_view_buttons
     Navigator* navigator_ = nullptr;
     SectionHeader* history_head_ = nullptr;
     QScrollArea* history_scroll_ = nullptr;
@@ -1502,7 +1553,7 @@ private:
     std::array<QAction*, size_t(Act::Count)> actions_{};   // sized by the sentinel: it twice ended before the last Act (ShowInExplorer, ResetSettings, ExportLut) and action() read and wrote past it
     // File, Edit, View, Settings, Language, Theme, Help, File › Recent Folders, File › Open Recent Catalog, Settings ›
     // Output gamut, titled
-    std::array<std::pair<QMenu*, Str>, 22> menus_{};   // plus Task 10's five View submenus (Library, Filter, Filter > Rating: plan 14b)
+    std::array<std::pair<QMenu*, Str>, 24> menus_{};   // plus View's Zoom and Task 10's five submenus (Library, Filter, Filter > Rating: plan 14b)
     // View › Composition Overlay (Off + the 7 guides, Guide order), Aspect Overlay (Off + kAspects), Overlay Color
     // (kGuideColours), Overlay Opacity (kGuideOpacities), Mask Opacity (kAspectOpacities): exclusive groups of table-made actions
     std::array<QAction*, 8> guide_actions_{};
@@ -1637,7 +1688,6 @@ private:
     std::pair<std::string, std::string> ae_loader_key_;
     std::shared_ptr<const AePreview> ae_preview_;   // ae_preview()
     bool scene_asked_ = false;     // this photo's preview was asked of the loader for the scene plot
-    bool scene_engaged_ = false;   // P11-R6: the owner pressed in the Scene Curve section (update_scene_backdrop)
     std::optional<std::pair<CurveSet, double>> scene_key_;   // what the scene backdrop shows, for the preview below
     uint64_t scene_for_gen_ = 0;   // ae_preview_gen_ of the preview the backdrop shows (final review M8: a counter, not a pointer: a new preview can reuse a freed address)
     uint64_t ae_preview_gen_ = 0;  // counts every change of ae_preview_ (set_ae_preview)
@@ -1659,12 +1709,20 @@ private:
     std::optional<OutputGamut> gamut_option_;     // set_gamut_option's (self-tests)
     ViewState view_;
     ViewMarks marks_;   // set_view_marks'; view_.marks is it with the UI colour path's colours
-    // P11-R17: the zoom text on screen (empty: none), the zoom it names ({one_to_one, zoom}, 0 fitted) and the timer that
+    // P11-R17: the zoom text on screen (empty: none), the zoom it names (zoom_key) and the timer that
     // takes it off
     std::wstring zoom_text_;
-    std::pair<bool, int> zoom_shown_{false, 0};
+    double zoom_shown_ = 0;
+    double zoom_key() const { return !view_.one_to_one ? 0 : view_.fill ? -1 : view_.zoom; }   // 0 fitted, -1 filled
     QTimer* zoom_timer_ = nullptr;
-    int click_zoom_ = 1;   // P8-R28: zoom_to's last; app.json "click_zoom"
+    double click_zoom_ = 1;   // P8-R28: zoom_to's last; app.json "click_zoom"
+    // spec item 154: the Navigator header's third button is the last zoom chosen beside 100 %; the first Fit or Fill, whichever was last
+    double slot_zoom_ = 3;
+    bool base_fill_ = false;
+    std::array<QAction*, 14> zoom_actions_{};   // View › Zoom ▸ and the header's arrow: Fit, Fill, then kZoomLevels
+    QAction* fill_action_ = nullptr;            // View › Fill
+    QMenu* zoom_menu_ = nullptr;
+    std::optional<std::pair<double, double>> carry_centre_;   // the centre as shares of the last photo, for the next one's size (on_size)
     InfoOverlay info_overlay_ = InfoOverlay::Off;   // P8-R29; app.json "info_overlay"
     ExportSettings export_settings_;                    // plan 30 task 1; app.json "export" (the template, colour space, resize, keep grain, default path, open folder and the rest)
     ExportWatermark export_watermark_;                  // plan 16b task 3; app.json "export_watermark"
@@ -1839,6 +1897,7 @@ private:
     void reveal(const std::filesystem::path& file);
     QMetaObject::Connection screen_dpi_, screen_geometry_;   // the current screen's signals
     bool closing_ = false;                   // stop_rendering() has begun: a second close is ignored
+    bool switching_ = false;                 // open_catalog: the new catalog's thumbnail cache is in, its photos not yet: no thumbnails are asked for
     std::shared_ptr<const BorderRing> border_ring_;   // plan 35: the film border drawn last, and what was asked for last
     BorderKey border_asked_;
     std::unique_ptr<BorderWorker> border_worker_;     // its answers are queued to this window
@@ -1848,6 +1907,14 @@ private:
     struct AiControl;                 // plan 33 task 4, main_window.cpp: the pipe's questions and the pictures they wait for
     std::unique_ptr<AiControl> ai_;   // made when the switch is first on
     bool ai_control_ = false;
+    bool ai_control_saved_ = false;   // app.json's: another OTARU window may have it on
+    bool ai_control_unsaved_ = false, ai_catalogs_unsaved_ = false;   // the choice is not in app.json yet (the write failed): the next save writes it instead of reading the old one
+    bool ai_all_catalogs_ = false;   // these two: as app.json has them now, also after another OTARU window changed it (read_ai_catalogs)
+    std::vector<std::filesystem::path> ai_catalogs_;
+    std::vector<std::wstring> network_places_;   // app.json "network_places"
+    bool catalog_declined_ = false;              // the last open_catalog ended at the user's no to a network location
+    void keep_network_places();                  // the open catalog's are this PC's own: the user said yes, or put the photos there
+    bool network_places_agreed(const Catalog& c);
     std::wstring ai_catalog_;         // R15: what real_folder says of the open catalog, read when it opened
     std::string ai_refusal() const;   // R16: why a change cannot be made now; empty: it can
     // P11-R12: the cards. Declared after render_, so the AE worker is joined before it goes (stop_rendering too).

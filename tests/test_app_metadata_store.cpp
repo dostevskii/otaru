@@ -1,8 +1,5 @@
 // app_metadata_store (plan 25 task 1, P25-R1, R2): metadata.json, the MetadataStore and the value rules (normalize, keywords). Pure, no window.
 // argv[1] is a scratch folder under the build folder: no catalog, preset file or photo folder of the user's is touched.
-#define NOMINMAX
-#include <windows.h>
-
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +13,7 @@
 
 #include "app/metadata_store.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 using nlohmann::json;
@@ -44,7 +42,7 @@ void spit(const fs::path& p, const std::string& text) {
 }
 
 using Kw = std::vector<std::wstring>;
-fs::path P(size_t i) { return fs::path(L"C:\\otaru-meta-test\\folder") / (L"Photo_" + std::to_wstring(i) + L".ARW"); }
+fs::path P(size_t i) { return fs::path(here(L"C:\\otaru-meta-test\\folder")) / (L"Photo_" + std::to_wstring(i) + L".ARW"); }
 PhotoMetadata M(Kw k, const std::wstring& title = {}) {
     PhotoMetadata m;
     m.keywords = std::move(k);
@@ -66,10 +64,10 @@ void test_round_trip() {
     const MetadataStore back(f);
     CHECK(back.writable() && !back.read_error() && back.all().size() == 2);
     CHECK(back.get(P(1)) == full && back.get(P(2)) == M({L"only"}) && back.get(P(3)).empty() && back.get(P(99)).empty());
-    CHECK(back.get(L"c:/otaru-meta-test/folder/Photo_1.ARW") == full);   // another spelling: drive letter case and /
+    CHECK(back.get(here(L"c:/otaru-meta-test/folder/Photo_1.ARW")) == full);   // another spelling: drive letter case and /
     const json j = json::parse(slurp(f));
     CHECK(j.at("version") == 1 && j.at("photos").size() == 2);
-    const json& one = j.at("photos").at("C:\\otaru-meta-test\\folder\\Photo_2.ARW");
+    const json& one = j.at("photos").at(here("C:\\otaru-meta-test\\folder\\Photo_2.ARW"));
     CHECK(one == json{{"k", json::array({"only"})}});   // no empty field, no empty photo
     CHECK(metadata_json(PhotoMetadata{}) == "{}");
     CHECK(metadata_from_json(metadata_json(full)) == std::optional<PhotoMetadata>(full));
@@ -111,7 +109,9 @@ void test_fields_rules() {
           n.fields[size_t(MetaField::Country)].size() == 256);
     PhotoMetadata sp;   // a cut never ends in a space or inside a surrogate pair
     sp.fields[size_t(MetaField::Title)] = std::wstring(255, L'a') + L"\U0001F600";
+#ifdef _WIN32   // UTF-16's pairs; a Mac's wchar_t holds the whole letter
     CHECK(normalize(sp).fields[0] == std::wstring(255, L'a'));
+#endif
     PhotoMetadata ws;
     ws.fields[size_t(MetaField::Title)] = std::wstring(255, L'a') + L"  b";
     CHECK(normalize(ws).fields[0] == std::wstring(255, L'a'));
@@ -155,10 +155,10 @@ void test_broken_read_only() {
 
 void test_newer_version() {
     const fs::path f = fresh("newer");
-    const std::string text = "{\"version\":2,\"photos\":{\"C:\\\\a\\\\1.ARW\":{\"k\":[\"Kyoto\"],\"title\":\"T\",\"future\":1}}}";
+    const std::string text = here("{\"version\":2,\"photos\":{\"C:\\\\a\\\\1.ARW\":{\"k\":[\"Kyoto\"],\"title\":\"T\",\"future\":1}}}");
     spit(f, text);
     MetadataStore st(f);
-    CHECK(!st.writable() && !st.read_error() && st.get(L"C:\\a\\1.ARW") == M({L"Kyoto"}, L"T"));
+    CHECK(!st.writable() && !st.read_error() && st.get(here(L"C:\\a\\1.ARW")) == M({L"Kyoto"}, L"T"));
     bool threw = false;
     try {
         st.set(Changes{{P(1), M({L"a"})}});
@@ -178,10 +178,10 @@ void test_version_values() {
                           {"2", false},    {"true", true},    {"null", true},                   {"1.0", true}};
     for (const Case& c : cases) {
         const fs::path f = fresh("version_values");
-        const std::string text = std::string("{\"version\":") + c.version + ",\"photos\":{\"C:\\\\a\\\\1.ARW\":{\"k\":[\"Kyoto\"]}}}";
+        const std::string text = here(std::string("{\"version\":") + c.version + ",\"photos\":{\"C:\\\\a\\\\1.ARW\":{\"k\":[\"Kyoto\"]}}}");
         spit(f, text);
         MetadataStore st(f);
-        CHECK(!st.writable() && st.read_error() == c.read_error && st.get(L"C:\\a\\1.ARW") == M({L"Kyoto"}));   // the values are still read
+        CHECK(!st.writable() && st.read_error() == c.read_error && st.get(here(L"C:\\a\\1.ARW")) == M({L"Kyoto"}));   // the values are still read
         bool threw = false;
         try {
             st.set(Changes{{P(1), M({L"a"})}});

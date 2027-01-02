@@ -1,6 +1,9 @@
 // app_strings / app_config: the UI language table and its saved choice (plan 6 task 12, P6-R15). Pure, no window.
 #include <cstdlib>
 #include <cwctype>
+#ifndef _WIN32
+#include <QDir>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -15,6 +18,12 @@
 #include "app/copy_settings.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+
+#ifdef __APPLE__   // a text with the system's name for something in it, as app/strings.cpp
+#define SYS(win, mac) mac
+#else
+#define SYS(win, mac) win
+#endif
 
 using namespace otaru::app;
 namespace fs = std::filesystem;
@@ -97,8 +106,8 @@ void test_strings() {
         {Str::StatusNoPhotos, L"No photos OTARU can open here", L"OTARU가 열 수 있는 사진이 없습니다"},
         {Str::ErrorFolder, L"Could not open the folder: ", L"폴더를 열 수 없습니다: "},
         {Str::ProjectLabel, L"Project Otaru", L"Project Otaru"},   // P9-R25: the menu bar's app name, both languages
-        {Str::StatusReady, L"Press Ctrl+O to open a folder, or drop photos or a folder here",
-         L"폴더를 열려면 Ctrl+O를 누르거나 사진이나 폴더를 끌어다 놓으세요"},
+        {Str::StatusReady, SYS(L"Press Ctrl+O to open", L"Press ⌘O to open") L" a folder, or drop photos or a folder here",
+         SYS(L"폴더를 열려면 Ctrl+O를", L"폴더를 열려면 ⌘O를") L" 누르거나 사진이나 폴더를 끌어다 놓으세요"},
     };
     for (const auto& s : source_texts) CHECK(tr(s.id, Lang::En) == s.en && tr(s.id, Lang::Ko) == s.ko);
     // Plan 9 task 5 (P9-R14): the film strip.
@@ -111,7 +120,7 @@ void test_strings() {
         {Str::StripPhotos, L"%1 photos", L"사진 %1장"},
         {Str::StripPhoto, L"%1 photo", L"사진 %1장"},
         {Str::ThumbNoPreview, L"No preview", L"미리보기 없음"},
-        {Str::ThumbShowInExplorer, L"Show in Explorer", L"탐색기에서 위치 열기"},
+        {Str::ThumbShowInExplorer, SYS(L"Show in Explorer", L"Show in Finder"), SYS(L"탐색기에서 위치 열기", L"Finder에서 보기")},
         {Str::ThumbCopyPath, L"Copy File Path", L"파일 경로 복사"},
     };
     for (const auto& s : strip_texts) CHECK(tr(s.id, Lang::En) == s.en && tr(s.id, Lang::Ko) == s.ko);
@@ -144,6 +153,8 @@ void test_strings() {
         {Str::ColourYellow, L"Yellow", L"노랑"},
         {Str::ColourCyan, L"Cyan", L"청록"},
         {Str::ActFit, L"Fit", L"맞춤"},   // the zoom text "Fit 23%" / "맞춤 23%"
+        {Str::ActFill, L"Fill", L"채움"},
+        {Str::MenuZoom, L"Zoom", L"배율"},
     };
     for (const auto& s : overlay_texts) CHECK(tr(s.id, Lang::En) == s.en && tr(s.id, Lang::Ko) == s.ko);
     CHECK(int(Str::GuideCentre) - int(Str::GuideThirds) == int(otaru::app::Guide::Centre) - int(otaru::app::Guide::Thirds));
@@ -354,8 +365,8 @@ void test_strings() {
         {Str::CatalogQuit, L"Quit", L"끝내기"},
         {Str::StatusCatalog, L"Catalog: ", L"카탈로그: "},
         {Str::ErrorCatalogSave, L"Could not save the catalog: ", L"카탈로그를 저장할 수 없습니다: "},
-        {Str::CatalogNoDocuments, L"Windows did not report a Documents folder, so there is no default catalog.",
-         L"Windows가 문서 폴더를 알려 주지 않아 기본 카탈로그가 없습니다."},   // fix round 1 (M4)
+        {Str::CatalogNoDocuments, SYS(L"Windows", L"macOS") L" did not report a Documents folder, so there is no default catalog.",
+         SYS(L"Windows가", L"macOS가") L" 문서 폴더를 알려 주지 않아 기본 카탈로그가 없습니다."},   // fix round 1 (M4)
         {Str::CatalogNotNamed, L"This folder is not an OTARU catalog (its name must end in .otaru): ",
          L"OTARU 카탈로그가 아닙니다(폴더 이름이 .otaru로 끝나야 합니다): "},
     };
@@ -446,11 +457,8 @@ void test_strings() {
         {stamp_camera_name(1), L"Konica BiGmini F", L"Konica BiGmini F"},
         {stamp_camera_name(2), L"Nikon AF600 QD", L"Nikon AF600 QD"},
         {stamp_camera_name(3), L"Fujifilm NATURA CLASSICA", L"Fujifilm NATURA CLASSICA"},
-        {stamp_corner_name(0), L"By camera", L"카메라가 찍는 자리"},
-        {stamp_corner_name(1), L"Bottom right", L"오른쪽 아래"},
-        {stamp_corner_name(2), L"Bottom left", L"왼쪽 아래"},
-        {stamp_corner_name(3), L"Top right", L"오른쪽 위"},
-        {stamp_corner_name(4), L"Top left", L"왼쪽 위"},
+        {stamp_corner_name(0), L"On Camera", L"정방향"},
+        {stamp_corner_name(1), L"Flip Camera", L"역방향"},
         {Str::BorderStyle, L"Style", L"스타일"},
         {Str::BorderWidth, L"Width", L"두께"},
         {border_style_name(0), L"None", L"없음"},
@@ -585,11 +593,19 @@ void test_config() {
         write(f, bad);
         CHECK(load_app_config(f) == AppConfig{});
     }
-    // P8-R28: the click zoom, 100 % (1) by default; 300 is read as 3, any other value keeps 100 %.
+    // P8-R28: the click zoom, 100 % (1) by default; 300 is read as 3, 6 as 1/16 (spec item 154), a percent no level has keeps 100 %.
     CHECK(AppConfig{}.click_zoom == 1);
     write(f, R"({"click_zoom":300})");
     CHECK(load_app_config(f).click_zoom == 3);
-    for (const char* other : {R"({"click_zoom":200})", R"({"click_zoom":"300"})", R"({"click_zoom":100})"}) {
+    write(f, R"({"click_zoom":6})");
+    CHECK(load_app_config(f).click_zoom == 1.0 / 16);
+    {
+        AppConfig third;
+        third.click_zoom = 1.0 / 3;
+        save_app_config(f, third);
+        CHECK(load_app_config(f).click_zoom == 1.0 / 3);
+    }
+    for (const char* other : {R"({"click_zoom":250})", R"({"click_zoom":"300"})", R"({"click_zoom":100})"}) {
         write(f, other);
         CHECK(load_app_config(f) == AppConfig{});
     }
@@ -804,6 +820,34 @@ void test_config() {
         d.ai_control = true;
         save_app_config(f, d);
         CHECK(load_app_config(f) == d);
+    }
+
+    // Settings › Catalogs AI Can See (owner 2027-01-01): nothing at first and for a wrong value; the ticks are kept beside "all"
+    {
+        namespace fs = std::filesystem;
+        using otaru::app::ai_may_see, otaru::app::opened_catalogs;
+        const fs::path root = fs::temp_directory_path(), one = root / L"One.otaru", two = root / L"둘.otaru", three = root / L"Three.otaru";
+        CHECK(!ai_may_see({}, one));
+        for (const char* other : {R"({"ai_all_catalogs":"yes"})", R"({"ai_all_catalogs":1})", R"({"ai_catalogs":true})", R"({"ai_catalogs":[1,"",null]})"}) {
+            write(f, other);
+            CHECK(load_app_config(f) == AppConfig{});
+        }
+        AppConfig d;
+        d.last_catalog = one;
+        d.recent_catalogs = {two, one};
+        d.last_photos[otaru::app::last_photo_key(two)] = {root / L"x.jpg", 0};
+        d.ai_catalogs = {two, three};
+        save_app_config(f, d);
+        CHECK(load_app_config(f) == d);
+        CHECK(!ai_may_see(d, one) && ai_may_see(d, two) && ai_may_see(d, three));
+        CHECK(opened_catalogs(d) == std::vector<fs::path>({otaru::app::normal_path(one), otaru::app::normal_path(two), otaru::app::normal_path(three)}));
+        d.ai_all_catalogs = true;
+        save_app_config(f, d);
+        CHECK(load_app_config(f) == d && ai_may_see(d, one));
+#ifdef _WIN32
+        d.recent_catalogs = {L"\\\\server\\share\\Net.otaru"};
+        CHECK(opened_catalogs(d).size() == 3);
+#endif
     }
 
     // Plan 11 task 10 (P11-R14): the seven overlay keys, each saved as chosen and read back; clipping and the split are not
@@ -1124,6 +1168,16 @@ void test_config() {
             save_app_config(g, on);
             CHECK(load_app_config(g).presets_height == 130 && load_app_config(g) == on);
         }
+        {
+            write(f, R"({"network_places":["\\\\nas\\photo",3,"",null]})");
+            CHECK(load_app_config(f).network_places == std::vector<std::wstring>{L"\\\\nas\\photo"});
+            write(f, R"({"network_places":"x"})");
+            CHECK(load_app_config(f).network_places.empty());
+            AppConfig on;
+            on.network_places = {L"\\\\nas\\photo", L"\\\\pc\\d"};
+            save_app_config(g, on);
+            CHECK(load_app_config(g) == on);
+        }
         CHECK(AppConfig{}.standard_limit_gib == 10);   // plan 22c (R3): the saved previews' limit, GiB; a whole number is held to 1..20, anything else is 10
         for (const char* bad : {R"({})", R"({"standard_limit_gib":"5"})", R"({"standard_limit_gib":7.5})", R"({"standard_limit_gib":null})", R"({"standard_limit_gib":true})"}) {
             write(f, bad);
@@ -1299,8 +1353,12 @@ void test_config() {
               b.export_settings.collision == Collision::Overwrite);
     }
 
+#ifdef _WIN32
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");   // only looked at, never touched
     CHECK(local != nullptr);
+#else
+    const std::wstring local = QDir::homePath().toStdWString() + L"/Library/Application Support";
+#endif
     auto lower = [](std::wstring s) {
         for (wchar_t& c : s) c = wchar_t(towlower(c));
         return s;

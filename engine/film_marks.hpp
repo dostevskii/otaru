@@ -17,7 +17,7 @@ struct StampSettings {
     bool active = false;
     std::string format = "yy_mm_dd";   // yy_mm_dd | dd_mm_yy | yyyy_mm_dd
     std::string camera = "contax_t2";  // contax_t2 | bigmini_f | af600_qd | natura_classica: whose digits, size, margins and light
-    std::string corner = "camera";     // camera (where that camera prints it, sideways on a portrait photo) | br | bl | tr | tl (upright)
+    std::string corner = "camera";     // camera (held the right way up) | flip (held upside down): stamp_turn
     double size = 1.0;                 // 0.5..3, times the camera's own digit height
     double ev = 2.5;                   // -2..8, stops above an 18% grey
     friend bool operator==(const StampSettings&, const StampSettings&) = default;

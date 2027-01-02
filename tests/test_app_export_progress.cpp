@@ -20,6 +20,7 @@
 #include "app/style.hpp"
 #include "app/theme.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 namespace fs = std::filesystem;
@@ -40,7 +41,7 @@ QString text_of(QWidget& d, const char* name) { return get<QLabel>(d, name)->tex
 BatchProgress at(size_t done, size_t total, std::optional<double> left, bool waiting = false) {
     BatchProgress p;
     p.done = done, p.total = total, p.seconds_left = left, p.waiting = waiting;
-    p.file = L"C:\\Photos\\Kyoto 2026\\RAW\\_DSC3615.ARW";
+    p.file = here(L"C:\\Photos\\Kyoto 2026\\RAW\\_DSC3615.ARW");
     return p;
 }
 
@@ -154,9 +155,9 @@ void test_background_button() {
     s.offer_background();
     s.show_progress(at(1, 4, std::nullopt));
     s.show_stopping();
-    CHECK(shown_in(s, "run_background") && !get<QPushButton>(s, "run_background")->isEnabled());
+    CHECK(shown_in(s, "run_background") && get<QPushButton>(s, "run_background")->isEnabled());   // the app is free again although the stop takes long
     s.show_progress(at(2, 4, std::nullopt));
-    CHECK(!get<QPushButton>(s, "run_background")->isEnabled());
+    CHECK(get<QPushButton>(s, "run_background")->isEnabled());
     s.show_result(result(BatchStop::Cancelled, 2, 0, 0, 2));
     CHECK(!shown_in(s, "run_background"));
 }

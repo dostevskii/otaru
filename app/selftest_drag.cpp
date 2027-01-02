@@ -723,12 +723,14 @@ int selftest_drag(const Options& o) {
     const QSize canvas = w.canvas()->device_size();
     const double frame_median = median_of(frame_ms);
     const bool frames = !frame_ms.empty();   // --record-frames still needs Drag frames (Task 10 fix round 1, I1)
-    const bool fast = frame_median >= 0 && frame_median <= o.frame_limit;
+    const int mac_limit = qEnvironmentVariableIntValue("OTARU_FRAME_LIMIT");   // tests/CMakeLists.txt, on a Mac only
+    const int frame_limit = mac_limit > 0 ? mac_limit : o.frame_limit;
+    const bool fast = frame_median >= 0 && frame_median <= frame_limit;
     // P12-R12 (plan 12 task 10): the first Drag frame of a gated run is within the limit too: the preview was warmed after the Load
     // plan 21 task 4b: a first Drag frame that built lens_src_ (a photo's first transform Drag) is held to T4's 250 ms, the next one to 33 ms
     // plan 20b (P20b-R12, M2): the Manual rows' first frame on a photo with no profile is held to 200 ms
     const bool first_ok = !frames || o.record_frames || (view_drag && !o.crop_mode) ||   // crop_angle outside the mode: its first frame is the mode coming on (printed, final review F3)
-                          (src_built ? frame_ms.front() <= (manual_run ? 200 : 250) && (frame_ms.size() < 2 || frame_ms[1] <= o.frame_limit) : frame_ms.front() <= o.frame_limit);
+                          (src_built ? frame_ms.front() <= (mac_limit > 0 ? 3 * mac_limit : manual_run ? 200 : 250) && (frame_ms.size() < 2 || frame_ms[1] <= frame_limit) : frame_ms.front() <= frame_limit);
     // P9-R19 (plan 9 task 10: two's GPU target); -1 is "not available", not a pass (fix round 1, M1)
     const bool gpu = !o.gates || (stats.budget_usage_mib >= 0 && stats.budget_usage_mib <= 6400);   // 6144 until 2026-12-29: a drag's mists are full size now (+150 to 200 MiB)
     const bool clean = !o.validate || stats.validation_errors == 0;
@@ -823,7 +825,7 @@ int selftest_drag(const Options& o) {
     if (reduced) fail += " WRONG (" + std::to_string(reduced) + " drag frames not of the full size)";
     if (!frames) fail += " WRONG (no drag frames)";
     else if (!fast)
-        fail += " (frame median over " + std::to_string(o.frame_limit) + " ms" + (o.record_frames ? ": recorded only)" : ") WRONG");
+        fail += " (frame median over " + std::to_string(frame_limit) + " ms" + (o.record_frames ? ": recorded only)" : ") WRONG");
     if (src_built) {
         char built[64];
         std::snprintf(built, sizeof built, " lens_src_built second_frame_ms=%.2f", frame_ms.size() > 1 ? frame_ms[1] : -1.0);

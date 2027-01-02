@@ -37,4 +37,15 @@ struct SplitPlan {
 };
 SplitPlan split_plan(double img_w, double scale, double ox, int cw);
 
+// Where a view draws a picture of img_w x img_h: fitted (the inset free) or zoomed
+display::CanvasView view_of(const ViewState& v, int img_w, int img_h, int canvas_w, int canvas_h, display::FitInset inset);
+// Image Wipe: the view of B (bw x bh) beside v's A (aw x ah): fitted for itself, or at the same zoom with the same share of it in the middle
+ViewState wipe_view(ViewState v, int aw, int ah, int bw, int bh);
+// The canvas pixels the line goes over: the box round both pictures
+display::CanvasRect wipe_area(const ViewState& v, int aw, int ah, int bw, int bh, int canvas_w, int canvas_h, display::FitInset inset);
+// pos after a drag of (dx, dy) device px: the line goes with the hand, round and round (0..2)
+double wipe_drag(const Wipe& w, double dx, double dy, const display::CanvasRect& area);
+// CanvasMarks::wipe of B's draw over A's
+std::array<float, 3> wipe_share(const Wipe& w, const display::CanvasRect& area);
+
 }  // namespace otaru::app

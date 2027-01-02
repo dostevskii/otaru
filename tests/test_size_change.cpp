@@ -201,11 +201,12 @@ int main() {
             struct Run {
                 std::vector<float> full, again, reduced;
                 uint64_t peak;
+                int64_t left;   // what they left on the card
                 int64_t host;   // what the first two renders left in system memory, or took from it
             };
             const double px = otaru::pixel_size_um(s.film_format_mm, w, h);
             const otaru::MistBytes cam = otaru::mist_bytes(s.mist, px, w, h), print = otaru::mist_bytes(s.enlarger_mist, px, w, h);
-            const uint64_t fast = 2 * std::max(cam.grid, print.grid) + cam.spectra + print.spectra + 4 * img.size() * sizeof(float);
+            const uint64_t fast = std::max(cam.grid, print.grid) + cam.spectra + print.spectra + 4 * img.size() * sizeof(float);
             otaru::Pipeline pipe(ctx, baked);
             pipe.configure(s);
             const auto run = [&](bool tight, uint64_t held = 0) {   // held: the spectra on the card
@@ -223,6 +224,7 @@ int main() {
                     pipe.read_output(*o);
                 }
                 r.peak = ctx.counters().device_peak - d0;
+                r.left = int64_t(ctx.counters().device_bytes) - int64_t(d0);
                 r.host = int64_t(ctx.counters().host_bytes) - int64_t(h0);
                 r.reduced.resize(size_t(1944) * 1296 * 3);
                 pipe.render_reduced_grain(1944, 1296, r.reduced);
@@ -230,6 +232,7 @@ int main() {
                 return r;
             };
             const int64_t both = int64_t(cam.spectra + print.spectra);
+            const bool two = ctx.host_room(uint64_t(both));   // a Mac has one memory: the spectra stay, the picture is the same
             const Run tight = run(true), room = run(false), tight2 = run(true, uint64_t(both));
             const auto mib = [](auto b) { return double(b) / (1 << 20); };
             std::printf("card_short: peak %.0f MiB, with room %.0f, short again %.0f; spectra %.0f MiB, to system memory %.0f, %.0f, %.0f\n", mib(tight.peak),
@@ -237,7 +240,8 @@ int main() {
             CHECK(tight.full == room.full && tight.again == room.full && room.again == room.full && tight2.full == room.full);
             CHECK(tight.reduced == room.reduced && tight2.reduced == room.reduced);
             CHECK(nonfinite(room.full) == 0 && tight.peak + uint64_t(both) < room.peak);
-            CHECK(tight.host == both && room.host == -both && tight2.host == both);
+            CHECK(two ? tight.host == both && room.host == -both && tight2.host == both : !tight.host && !room.host && !tight2.host);
+            CHECK(!two || tight.left < int64_t(img.size() * sizeof(float)));   // no scratch image buffer stays: the preview's mists need the room
 
             // The other programs' share decides too (4/5 of the card), and everything a render makes before its mists counts: noise reduction (K0),
             // Dehaze (KT), a moire and exposure mask (its m) with Texture and Clarity. The first render of a new pipeline, when the fast way's
@@ -286,14 +290,14 @@ int main() {
                             p.render_gpu();
                             ctx.flush();
                             std::printf("card_short: %s, after it %+lld MiB: %s\n", name, (long long)(o >> 20), ctx.counters().host_bytes < was ? "back" : "stays");
-                            CHECK((ctx.counters().host_bytes < was) == (o < (int64_t(-512) << 20)));
+                            CHECK((ctx.counters().host_bytes < was) == (two && o < (int64_t(-512) << 20)));
                         }
                     }
                     ctx.faults_for_test() = {};
                     return lean;
                 };
                 CHECK(!first(0));   // nothing else on the card
-                CHECK(first(int64_t(8) << 20));
+                CHECK(first(int64_t(8) << 20) == two);
                 CHECK(!first(int64_t(-1024) << 20));
             }
         }

@@ -18,6 +18,7 @@
 
 #include "app/library.hpp"   // normal_path
 #include "app/film_store.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 
@@ -30,18 +31,47 @@ namespace {
 
 constexpr std::wstring_view kSuffix = L".otaru";
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 // save_file: a crash leaves the old file or the new one, never half of one. Empty on success, else why.
 std::string write_atomic(const fs::path& file, const std::string& text) { return save_file(file, text).why; }
 
 // a is b or inside b (case ignored, as Windows compares)
 bool same_or_inside(const fs::path& a, const fs::path& b) {
-    const std::wstring x = fold_case(a.native()), y = fold_case(b.native());
+    const std::wstring x = fold_case(wide(a)), y = fold_case(wide(b));
     return x == y || (x.size() > y.size() && x.starts_with(y) && x[y.size()] == fs::path::preferred_separator);
 }
 
 }  // namespace
+
+std::vector<std::wstring> Catalog::network_places() const {
+    std::vector<std::wstring> out;
+    std::unordered_set<std::wstring> seen;
+    const auto add = [&](const fs::path& p) {
+        if (std::wstring place = network_place(p); !place.empty() && seen.insert(fold_case(place)).second) out.push_back(std::move(place));
+    };
+    for (const PhotoRef& p : photos_) add(p.path);
+    for (const fs::path& p : recent_) add(p);
+    const auto walk = [&](const auto& self, const nlohmann::json& j) -> void {   // any text that reads as such a path, wherever it stands
+        if (j.is_string()) add(widen(j.get_ref<const std::string&>()));
+        if (!j.is_structured()) return;
+        for (const auto& [key, v] : j.items()) {
+            if (j.is_object()) add(widen(key));
+            self(self, v);
+        }
+    };
+    std::string unread;   // a file that cannot be read puts nothing back either
+    for (const fs::path& dir : {library_dir(), library_dir() / L"steps"}) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (fold_case(wide(it->path().extension())) != L".json") continue;
+            const auto text = read_file(it->path(), unread);
+            // a JSON text that starts with a slash of either kind is always written "\ or "/ : the large files of a catalog without one are not parsed
+            if (!text || (text->find("\"\\") == std::string::npos && text->find("\"/") == std::string::npos)) continue;
+            if (const auto j = nlohmann::json::parse(shallow_json(*text), nullptr, false); !j.is_discarded()) walk(walk, j);
+        }
+    }
+    return out;
+}
 
 fs::path default_catalog_path(const fs::path& documents) {
     return documents.empty() ? fs::path() : documents / L"OTARU" / L"OTARU_Catalog.otaru";
@@ -164,7 +194,7 @@ std::unique_ptr<Catalog> Catalog::open_as(const fs::path& dir, bool create, bool
         const auto pv = pj.is_object() ? pj.find("version") : pj.end();
         const auto list = pj.is_object() ? pj.find("photos") : pj.end();
         if (pv != pj.end() && pv->is_number_integer() && *pv > 2)
-            fail(CatalogFault::Newer, "library\photos.json made by a newer OTARU");
+            fail(CatalogFault::Newer, "library\\photos.json made by a newer OTARU");
         if (pv == pj.end() || !pv->is_number_integer() || *pv < 1 || list == pj.end() || !list->is_array())
             fail(CatalogFault::Unreadable, "library\\photos.json is not {\"version\":1 or 2,\"photos\":[...]}");
         std::unordered_set<std::wstring> seen;
@@ -184,9 +214,9 @@ std::unique_ptr<Catalog> Catalog::open_as(const fs::path& dir, bool create, bool
             try {
                 r.path = normal_path(r.path);   // as add_photos' refs are: one photo is one key, however the file spelled it
             } catch (const std::exception&) {
-                fail(CatalogFault::Unreadable, "library\photos.json holds a path that cannot be resolved");
+                fail(CatalogFault::Unreadable, "library\\photos.json holds a path that cannot be resolved");
             }
-            if (seen.insert(member_path(r).native()).second) c->photos_.push_back(std::move(r));
+            if (seen.insert(wide(member_path(r))).second) c->photos_.push_back(std::move(r));
         }
         sort_by_folder_then_name(c->photos_);
     }
@@ -250,14 +280,14 @@ size_t Catalog::add_photos(const std::vector<PhotoRef>& v) {
     must_be_writable();
     std::unordered_map<std::wstring, size_t> at;   // (path, copy) -> index in photos_
     at.reserve(photos_.size() + v.size());
-    for (size_t i = 0; i < photos_.size(); ++i) at.emplace(member_path(photos_[i]).native(), i);
+    for (size_t i = 0; i < photos_.size(); ++i) at.emplace(wide(member_path(photos_[i])), i);
     size_t added = 0;
     bool changed = false;
     const bool copies = std::ranges::any_of(photos_, [](const PhotoRef& p) { return p.copy != 0; });
     std::unordered_map<std::wstring, const PhotoRef*> masters;   // plan 16: a master's values -> its copies have them (one an undo listed again with older ones too)
     for (const PhotoRef& r : v) {
-        if (copies && r.copy == 0) masters[r.path.native()] = &r;
-        const auto [it, fresh] = at.emplace(member_path(r).native(), photos_.size());
+        if (copies && r.copy == 0) masters[wide(r.path)] = &r;
+        const auto [it, fresh] = at.emplace(wide(member_path(r)), photos_.size());
         if (fresh) {
             photos_.push_back(r);
             ++added;
@@ -270,7 +300,7 @@ size_t Catalog::add_photos(const std::vector<PhotoRef>& v) {
     if (!masters.empty())
         for (PhotoRef& p : photos_)
             if (p.copy != 0)
-                if (const auto it = masters.find(p.path.native());
+                if (const auto it = masters.find(wide(p.path));
                     it != masters.end() && (p.size != it->second->size || p.mtime_ms != it->second->mtime_ms)) {
                     p.size = it->second->size;
                     p.mtime_ms = it->second->mtime_ms;
@@ -291,9 +321,9 @@ size_t Catalog::remove_photos(const std::vector<PhotoRef>& copies) {
 size_t Catalog::remove_listed(const std::vector<PhotoRef>& v) {
     must_be_writable();
     std::unordered_set<std::wstring> gone;
-    for (const PhotoRef& r : v) gone.insert(member_path(r).native());
+    for (const PhotoRef& r : v) gone.insert(wide(member_path(r)));
     const size_t was = photos_.size();
-    std::erase_if(photos_, [&](const PhotoRef& p) { return gone.contains(member_path(p).native()); });
+    std::erase_if(photos_, [&](const PhotoRef& p) { return gone.contains(wide(member_path(p))); });
     if (photos_.size() == was) return 0;
     write_photos();
     return was - photos_.size();
@@ -317,15 +347,15 @@ void Catalog::relink(const std::vector<CatalogRelink>& v) {
     must_be_writable();
     std::unordered_map<std::wstring, size_t> at;   // (path, copy) -> index in photos_
     at.reserve(photos_.size());
-    for (size_t i = 0; i < photos_.size(); ++i) at.emplace(member_path(photos_[i]).native(), i);
+    for (size_t i = 0; i < photos_.size(); ++i) at.emplace(wide(member_path(photos_[i])), i);
     std::vector<bool> gone(photos_.size());
     bool changed = false;
     for (const CatalogRelink& c : v) {
-        const auto f = at.find(member_path(c.from).native());
+        const auto f = at.find(wide(member_path(c.from)));
         if (f == at.end() || gone[f->second]) continue;   // done before (a merge too: its `to` entry is the relinked one now)
         if (c.merge) {
-            if (const auto t = at.find(member_path(master_of(c.to)).native()); t != at.end() && t->second != f->second) gone[t->second] = true;
-        } else if (const auto t = at.find(member_path(c.to).native()); t != at.end() && !gone[t->second] && t->second != f->second) {
+            if (const auto t = at.find(wide(member_path(master_of(c.to)))); t != at.end() && t->second != f->second) gone[t->second] = true;
+        } else if (const auto t = at.find(wide(member_path(c.to))); t != at.end() && !gone[t->second] && t->second != f->second) {
             continue;   // `to` is listed already (a replay after `from` was listed again): never one photo twice
         }
         photos_[f->second] = c.to;

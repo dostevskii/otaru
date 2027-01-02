@@ -1,9 +1,6 @@
 // app_collections (plan 14c task 3, P14c-R0, R5, R6, R7): collections.json, the CollectionStore, the membership groups (undo_collection_group,
 // redo_collection_group) and the list steps (new, rename, delete: apply_collection_list_step) that undo and redo go through. Pure, no window.
 // argv[1] is a scratch folder under the build folder: no catalog, preset file or photo folder of the user's is touched.
-#define NOMINMAX
-#include <windows.h>
-
 #include <QByteArray>
 #include <QFile>
 
@@ -29,8 +26,11 @@
 #include "app/controls.hpp"
 #include "app/copy_settings.hpp"
 #include "app/library_steps.hpp"
+#include "engine/paths.hpp"
 #include "engine/settings_json.hpp"
 #include "tests/check.hpp"
+#include "tests/held.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -70,7 +70,7 @@ bool throws_as(F f) {
     return false;
 }
 
-fs::path P(size_t i) { return fs::path(L"C:\\otaru-col-test\\folder") / (L"Photo_" + std::to_wstring(i) + L".ARW"); }
+fs::path P(size_t i) { return fs::path(here(L"C:\\otaru-col-test\\folder")) / (L"Photo_" + std::to_wstring(i) + L".ARW"); }
 PhotoRef R(size_t i) { return {P(i), 24'000'000 + i, 1'700'000'000'000 + int64_t(i)}; }
 std::vector<fs::path> paths(std::initializer_list<size_t> v) {
     std::vector<fs::path> out;
@@ -113,10 +113,10 @@ void test_file() {
     // a name with a Korean text and the member paths round-trip as UTF-8
     const fs::path k = fresh("file_korean");
     CollectionStore st(k);
-    st.create(L"여행 사진", {fs::path(L"C:\\사진\\한글_1.ARW")});
+    st.create(L"여행 사진", {fs::path(here(L"C:\\사진\\한글_1.ARW"))});
     const CollectionStore back(k);
     CHECK(back.list().size() == 1 && back.list()[0].name == L"여행 사진" && back.list()[0].photos.size() == 1 &&
-          back.list()[0].photos[0] == fs::path(L"C:\\사진\\한글_1.ARW"));
+          back.list()[0].photos[0] == fs::path(here(L"C:\\사진\\한글_1.ARW")));
 }
 
 void test_add_take() {
@@ -190,13 +190,6 @@ void test_names() {
     CHECK(throws_as<std::invalid_argument>([&] { st.rename(1, L""); }) && st.find(1)->name == L"Tokyo");
 }
 
-// The file held open with no sharing (a backup client, an AV scan): QFile cannot open it for reading until the handle goes.
-struct Held {
-    HANDLE h;
-    explicit Held(const fs::path& f) : h(CreateFileW(f.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)) {}
-    ~Held() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
-};
-
 // A collections.json that is there but cannot be opened (final review I1): none shown, read only, and no write can overwrite it.
 void test_unreadable() {
     const fs::path f = fresh("unreadable");
@@ -204,7 +197,7 @@ void test_unreadable() {
     spit(f, text);
     {
         const Held held(f);
-        CHECK(held.h != INVALID_HANDLE_VALUE);
+        CHECK(held.held());
         CollectionStore st(f);
         CHECK(st.list().empty() && st.read_error() && !st.writable());
         CHECK(throws_as<std::runtime_error>([&] { st.create(L"New"); }));
@@ -257,10 +250,10 @@ void test_broken_newer() {
 void test_paths() {
     CollectionStore st(fresh("paths"));
     const uint64_t id = st.create(L"A");
-    CHECK(st.add(id, {fs::path(L"C:\\otaru-col-test\\folder\\Photo_1.ARW")}).size() == 1);
-    CHECK(st.add(id, {fs::path(L"c:/otaru-col-test/folder/Photo_1.ARW")}).empty());      // the drive letter's case, forward slashes
-    CHECK(st.add(id, {fs::path(L"C:\\otaru-col-test\\x\\..\\folder\\Photo_1.ARW")}).empty());
-    CHECK(st.take(id, {fs::path(L"c:/otaru-col-test/folder/Photo_1.ARW")}).size() == 1 && st.find(id)->photos.empty());
+    CHECK(st.add(id, {fs::path(here(L"C:\\otaru-col-test\\folder\\Photo_1.ARW"))}).size() == 1);
+    CHECK(st.add(id, {fs::path(here(L"c:/otaru-col-test/folder/Photo_1.ARW"))}).empty());      // the drive letter's case, forward slashes
+    CHECK(st.add(id, {fs::path(here(L"C:\\otaru-col-test\\x\\..\\folder\\Photo_1.ARW"))}).empty());
+    CHECK(st.take(id, {fs::path(here(L"c:/otaru-col-test/folder/Photo_1.ARW"))}).size() == 1 && st.find(id)->photos.empty());
 }
 
 void test_size() {
@@ -268,7 +261,7 @@ void test_size() {
     CollectionStore st(f);
     const uint64_t id = st.create(L"Big");
     std::vector<fs::path> many;
-    for (size_t i = 0; i < 3708; ++i) many.push_back(fs::path(L"D:\\Photos\\2026\\Trip\\DSC") / (std::to_wstring(100000 + i) + L".ARW"));
+    for (size_t i = 0; i < 3708; ++i) many.push_back(fs::path(here(L"D:\\Photos\\2026\\Trip\\DSC")) / (std::to_wstring(100000 + i) + L".ARW"));
     const auto t0 = std::chrono::steady_clock::now();
     CHECK(st.add(id, many).size() == 3708);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -576,7 +569,11 @@ void test_long_name_twice() {
     st.create_smart(pair, rules_a());
     CHECK(st.list()[1].name == std::wstring(60, L'x') + L" (2)");
     CHECK(st.list()[10].name == std::wstring(59, L'x') + L" (11)");
+#ifdef _WIN32
     CHECK(st.list()[12].name == std::wstring(59, L'y') + L" (2)");   // never half a pair
+#else
+    CHECK(st.list()[12].name == std::wstring(59, L'y') + L"\U0001F4F7" + L" (2)");   // one unit there: the cut falls after it
+#endif
     st.rename(3, full);
     CHECK(st.find(3)->name == std::wstring(60, L'x') + L" (3)");
     const CollectionStore again(f);
@@ -584,7 +581,11 @@ void test_long_name_twice() {
     CHECK(again.list() == st.list());
     CHECK(CollectionStore::cut_name(full) == full && CollectionStore::cut_name(pair) == pair);
     CHECK(CollectionStore::cut_name(full + L"x") == full);
+#ifdef _WIN32
     CHECK(CollectionStore::cut_name(std::wstring(63, L'y') + L"\U0001F4F7") == std::wstring(63, L'y'));
+#else
+    CHECK(CollectionStore::cut_name(std::wstring(63, L'y') + L"\U0001F4F7") == std::wstring(63, L'y') + L"\U0001F4F7");   // 64 units there
+#endif
 }
 
 void test_bad_rules() {
@@ -775,7 +776,7 @@ void test_membership() {
     CHECK(r.changed == 0 && r.skipped == 3 && !why.empty() && w.find(wid)->photos == paths({1, 2, 3}));
     // a read-only store
     const fs::path nf = fresh("membership_newer");
-    spit(nf, R"({"version":3,"collections":[{"id":1,"name":"A","photos":["C:\\otaru-col-test\\folder\\Photo_1.ARW"]}]})");
+    spit(nf, here(R"({"version":3,"collections":[{"id":1,"name":"A","photos":["C:\\otaru-col-test\\folder\\Photo_1.ARW"]}]})"));
     CollectionStore newer(nf);
     r = undo_collection_group(newer, group_of(1, "add", refs({1})), refs({1}));
     CHECK(r.changed == 0 && r.skipped == 1 && newer.list()[0].photos.size() == 1);
@@ -864,7 +865,7 @@ Snap snap(const CollectionStore& s, const Mem& mem) {
     }
     for (const Collection& c : s.list()) {
         std::set<std::wstring> m;
-        for (const fs::path& p : c.photos) m.insert(p.native());
+        for (const fs::path& p : c.photos) m.insert(wide(p));
         out.v.emplace_back(c.id, c.name, std::move(m));
     }
     return out;

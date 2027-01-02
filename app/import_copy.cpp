@@ -46,7 +46,7 @@ bool same_content(const PhotoRef& a, const PhotoRef& b) {
     }
 }
 
-std::wstring name_size_key(const PhotoRef& p) { return fold_case(p.path.filename().native()) + L"|" + std::to_wstring(p.size); }
+std::wstring name_size_key(const PhotoRef& p) { return fold_case(wide(p.path.filename())) + L"|" + std::to_wstring(p.size); }
 
 struct ScanState {
     const std::atomic<bool>& stop;
@@ -133,7 +133,7 @@ std::vector<PhotoRef> picked_photos(const std::vector<fs::path>& picked, size_t*
             ++skip;
             continue;
         }
-        if (seen.insert(fold_case(r.path.native())).second) v.push_back(r);
+        if (seen.insert(fold_case(wide(r.path))).second) v.push_back(r);
     }
     if (skipped) *skipped = skip;
     return v;
@@ -155,7 +155,7 @@ std::optional<int64_t> capture_ms(const fs::path& file) {
 }
 
 bool same_photo(const PhotoRef& a, const PhotoRef& b) {
-    return fold_case(a.path.filename().native()) == fold_case(b.path.filename().native()) && same_content(a, b);
+    return fold_case(wide(a.path.filename())) == fold_case(wide(b.path.filename())) && same_content(a, b);
 }
 
 fs::path date_folder(int32_t day) {
@@ -222,7 +222,7 @@ std::vector<ImportItem> plan_import(const std::vector<PhotoRef>& found, const Im
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::vector<std::wstring> names;
     names.reserve(items.size());
-    for (const ImportItem& i : items) names.push_back(fold_case(i.src.path.filename().native()));
+    for (const ImportItem& i : items) names.push_back(fold_case(wide(i.src.path.filename())));
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         return std::tie(items[a].day, items[a].taken_ms, names[a]) < std::tie(items[b].day, items[b].taken_ms, names[b]);
     });
@@ -231,10 +231,10 @@ std::vector<ImportItem> plan_import(const std::vector<PhotoRef>& found, const Im
     std::set<std::wstring> claimed;   // the names this batch took, case folded
     for (const size_t i : order) {
         ImportItem& it = items[i];
-        if (it.state == ItemState::InDestination) claimed.insert(fold_case(it.target.native()));
+        if (it.state == ItemState::InDestination) claimed.insert(fold_case(wide(it.target)));
         if (it.state == ItemState::New && o.mode == ImportMode::Copy) {
-            it.target = free_name(wanted[i], [&](const fs::path& p) { return claimed.count(fold_case(p.native())) != 0; });
-            claimed.insert(fold_case(it.target.native()));
+            it.target = free_name(wanted[i], [&](const fs::path& p) { return claimed.count(fold_case(wide(p))) != 0; });
+            claimed.insert(fold_case(wide(it.target)));
         }
         out.push_back(std::move(it));
     }
@@ -302,18 +302,18 @@ ImportResult run_import(const std::vector<ImportItem>& items, const ImportOption
                         return progress(p);
                     };
                     CopyResult c = copy_verified(it.src.path, it.target, h);
-                    if (c.temp_left) r.temp_left.push_back(fs::path(it.target.native() + L".otaru-part"));   // the end notice lists it in the app's language (ImportTempLeft); c.temp_note stays out of the text
+                    if (c.temp_left) r.temp_left.push_back(fs::path(wide(it.target) + L".otaru-part"));   // the end notice lists it in the app's language (ImportTempLeft); c.temp_note stays out of the text
                     switch (c.outcome) {
                         case CopyOutcome::Copied:
                             r.ready.push_back(photo_ref(it.target));
                             ++r.copied;
                             r.bytes += c.bytes;
-                            if (fold_case(it.target.filename().native()) != fold_case(it.src.path.filename().native())) r.renamed.emplace_back(it.src.path, it.target);
+                            if (fold_case(wide(it.target.filename())) != fold_case(wide(it.src.path.filename()))) r.renamed.emplace_back(it.src.path, it.target);
                             break;
                         case CopyOutcome::Cancelled: r.stop = ImportStop::Cancelled; break;
                         case CopyOutcome::SourceFailed:   // the card is gone: ERROR_DEV_NOT_EXIST, NOT_READY, NO_MEDIA_IN_DRIVE, DEVICE_NOT_CONNECTED
                             if (c.error == 55 || c.error == 21 || c.error == 1112 || c.error == 1167) r.stop = ImportStop::SourceGone;
-                            else if (const fs::path root = it.src.path.root_path(); !root.empty() && !fs::exists(root, ec)) r.stop = ImportStop::SourceGone;   // M3: the whole reader is gone (its letter too): one stop, not a failure per photo
+                            else if (const fs::path root = disk_root(it.src.path); !root.empty() && !fs::exists(root, ec)) r.stop = ImportStop::SourceGone;   // M3: the whole reader is gone (its letter too): one stop, not a failure per photo
                             else fail(it, with_arg(Str::ImportReadFailed, c.text));
                             break;
                         case CopyOutcome::TargetFailed:   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
@@ -396,11 +396,11 @@ void write_last_import(const fs::path& file, const std::vector<PhotoRef>& photos
 void rekey_last_import(const fs::path& file, const std::vector<std::pair<fs::path, fs::path>>& members) {
     std::vector<fs::path> list = read_last_import(file);   // empty: missing, unreadable or newer (left alone)
     std::unordered_map<std::wstring, fs::path> to;
-    for (const auto& [a, b] : members) to.emplace(normal_path(a).native(), normal_path(b));
+    for (const auto& [a, b] : members) to.emplace(wide(normal_path(a)), normal_path(b));
     bool changed = false;
     std::vector<PhotoRef> out;   // path-only refs: member_path(r) is the text itself
     for (fs::path& p : list) {
-        if (const auto it = to.find(normal_path(p).native()); it != to.end() && it->second.native() != p.native()) {
+        if (const auto it = to.find(wide(normal_path(p))); it != to.end() && wide(it->second) != wide(p)) {
             p = it->second;
             changed = true;
         }

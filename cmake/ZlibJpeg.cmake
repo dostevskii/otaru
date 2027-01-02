@@ -11,6 +11,9 @@ file(GLOB ZLIB_SOURCES ${ZLIB_DIR}/*.c)
 add_library(otaru_zlib STATIC ${ZLIB_SOURCES})
 target_include_directories(otaru_zlib PUBLIC ${ZLIB_DIR})
 target_compile_options(otaru_zlib PRIVATE -w)
+if(APPLE)
+    target_compile_definitions(otaru_zlib PRIVATE HAVE_UNISTD_H)   # what its configure script finds out
+endif()
 
 # libjpeg-turbo: its CMake refuses add_subdirectory() (CMakeLists.txt:69), so it is built by ExternalProject_Add with the same
 # compilers into the build tree. No SIMD: it only serves lossy DNGs, speed does not matter, and the result must be the same on

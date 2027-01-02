@@ -11,7 +11,11 @@
 //   7  the Release of 2 again after all that: the same output
 //   8  mask_frame_job: a Release with masks, in normal and crop mode, is an own Pipeline's with set_masks_of (the 3 x 3 of the geometry / view_geometry,
 //      the photo's full upright size)
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "mcp/system.hpp"   // HiddenWindow: a Metal layer of no window
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -49,11 +53,13 @@ namespace fs = std::filesystem;
 namespace {
 
 void pump() {
+#ifdef _WIN32
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+#endif
 }
 
 template <class Pred>
@@ -76,7 +82,9 @@ struct Got {
     std::vector<ExportDone> exports;
 };
 
+#ifdef _WIN32
 LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+#endif
 
 }  // namespace
 
@@ -92,6 +100,7 @@ int main(int argc, char** argv) {
     const fs::path file = argv[1], scratch = argv[2];
     fs::create_directories(scratch);
 
+#ifdef _WIN32
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -99,7 +108,11 @@ int main(int argc, char** argv) {
     RegisterClassW(&wc);
     HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"OTARU render_geometry", WS_OVERLAPPEDWINDOW, 0, 0, 800, 600,
                                 nullptr, nullptr, wc.hInstance, nullptr);   // never shown
-    CHECK(hwnd != nullptr);
+#else
+    const otaru::mcp::HiddenWindow window;
+    const uintptr_t hwnd = window.native;
+#endif
+    CHECK(hwnd);
     if (!hwnd) return check_result();
 
     Got got;
@@ -460,7 +473,9 @@ int main(int argc, char** argv) {
     rt->stop();
     CHECK(wait_for([&] { return rt->finished(); }, 60));
     rt.reset();
+#ifdef _WIN32
     DestroyWindow(hwnd);
+#endif
     pump();
     std::error_code ec;
     fs::remove(scratch, ec);   // only when empty

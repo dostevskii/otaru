@@ -11,12 +11,12 @@ layout(local_size_x = 16, local_size_y = 16) in;
 layout(std430, binding = 0) readonly buffer SrcF { float srcf[]; };
 layout(std430, binding = 1) readonly buffer SrcU { uint srcu[]; };
 layout(std430, binding = 2) readonly buffer Lut { vec4 lut[]; };   // n^3, red fastest
-layout(std430, binding = 3) writeonly buffer Dst { uint dst[]; };
+layout(std430, binding = 3) buffer Dst { uint dst[]; };
 // n, then per picture x, y, w, h and the word its pixels start at, then the pictures' premultiplied packed B8G8R8A8 pixels
 layout(std430, binding = 4) readonly buffer Ov { uint ov[]; };
-// P11-R13 (display/canvas.cpp): 0 segment count, 1 flags (1 mask, 2 clip, 4 split, 8 turn, 16 mask overlay), 2 mask colour, 3 guide
+// P11-R13 (display/canvas.cpp): 0 segment count, 1 flags (1 mask, 2 clip, 4 split, 8 turn, 16 mask overlay, 32 wipe), 2 mask colour, 3 guide
 // colour, 4 and 5 the clip's low and high colours, 6 split column, 8..11 the mask rectangle, 12..14 clip black, 15..17 clip white
-// (floats), 18..23 the turn's cos, sin, ax, ay, cx, cy (floats, P15c-R5), 24 and 25 the overlay m's width and height, 26..28 its
+// (floats), 7, 30 and 31 the wipe's a, b and c (floats): this picture's share of a pixel is a * x + b * y + c, 0..1, the rest is what dst holds, 18..23 the turn's cos, sin, ax, ay, cx, cy (floats, P15c-R5), 24 and 25 the overlay m's width and height, 26..28 its
 // colour (sRGB-encoded floats), 29 its opacity (float) (plan 24), 32.. the segments' x0, y0, x1, y1 (floats, image px)
 layout(std430, binding = 5) readonly buffer Mk { uint mk[]; };
 // Plan 24 (P24-R13): the mask overlay's m, mk[24] x mk[25] float32 row-major; read only with flag 16
@@ -60,16 +60,17 @@ uint framed(uvec2 g, uint c) {
 }
 
 // P8-R29, P11-R13: the overlay pictures, in order, over colour c at pixel g when g lies in [x, x + w) x [y, y + h): o + (1 - a)
-// * c per channel (o premultiplied), rounded; n = 0: none. Plan 35: a picture whose offset word has the high bit (the film
-// border) holds sRGB colours, which go through the monitor LUT first.
+// * c per channel (o premultiplied), rounded; n = 0: none. Plan 35: the word of a picture's place is twice the place, + 1 for one (the film
+// border) that holds sRGB colours, which go through the monitor LUT first. (Not the high bit: Apple's
+// Metal compiler drops the & that takes it off, and the picture is read from nowhere.)
 vec3 apply_lut(vec3 c);
 uint overlaid(uvec2 g, uint c) {
     for (uint i = 0u; i < ov[0]; ++i) {
         uint b = 1u + 5u * i;
         uvec2 at = g - uvec2(ov[b], ov[b + 1u]);   // left of or above the picture it wraps to a huge value: outside too
         if (at.x >= ov[b + 2u] || at.y >= ov[b + 3u]) continue;
-        vec4 o = unpack(ov[(ov[b + 4u] & 0x7FFFFFFFu) + at.y * ov[b + 2u] + at.x]);
-        if (ov[b + 4u] >= 0x80000000u && p.lut_n > 0u && o.a > 0.0) o.rgb = apply_lut(o.rgb / o.a) * o.a;
+        vec4 o = unpack(ov[(ov[b + 4u] >> 1) + at.y * ov[b + 2u] + at.x]);
+        if ((ov[b + 4u] & 1u) != 0u && p.lut_n > 0u && o.a > 0.0) o.rgb = apply_lut(o.rgb / o.a) * o.a;
         c = pack(vec4(o.rgb + (1.0 - o.a / 255.0) * unpack(c).rgb, 255.0));
     }
     return c;
@@ -179,10 +180,18 @@ vec3 apply_lut(vec3 c) {
     return c000 + w0 * (a - c000) + w1 * (b - a) + w2 * (c111 - b);
 }
 
+// The pixel's word; a wipe (share < 1) lays it over the picture drawn before
+void put(uint o, uint px, float share) { dst[o] = share < 1.0 ? pack(mix(unpack(dst[o]), unpack(px), share)) : px; }
+
 void main() {
     uvec2 g = gl_GlobalInvocationID.xy;
     if (g.x >= p.canvas_w || g.y >= p.canvas_h || g.x < p.x0 || g.x >= p.x1) return;
     uint o = g.y * p.canvas_w + g.x;
+    float share = 1.0;
+    if ((mk[1] & 32u) != 0u) {
+        share = clamp(mkf(7) * (float(g.x) + 0.5) + mkf(30) * (float(g.y) + 0.5) + mkf(31), 0.0, 1.0);
+        if (share <= 0.0) return;
+    }
     float ix0 = p.ox + float(g.x) * p.scale, iy0 = p.oy + float(g.y) * p.scale;   // footprint in image coordinates
     float cx = ix0 + 0.5 * p.scale, cy = iy0 + 0.5 * p.scale;
     vec2 frame = vec2(cx, cy);   // where the marks are drawn
@@ -204,8 +213,8 @@ void main() {
             }
         }
     }
-    if (cover <= 0.0) { dst[o] = overlaid(g, framed(g, p.bg)); return; }
-    if (cover == 1.0 && (cx < 0.0 || cy < 0.0 || cx >= p.img_w || cy >= p.img_h)) { dst[o] = overlaid(g, framed(g, p.bg)); return; }
+    if (cover <= 0.0) { put(o, overlaid(g, framed(g, p.bg)), share); return; }
+    if (cover == 1.0 && (cx < 0.0 || cy < 0.0 || cx >= p.img_w || cy >= p.img_h)) { put(o, overlaid(g, framed(g, p.bg)), share); return; }
     vec2 s = vec2(p.sx, p.sy);
     ivec2 os = osize();
     vec3 c = vec3(0.0);
@@ -241,5 +250,5 @@ void main() {
     uvec3 q = uvec3(round(clamp(c, 0.0, 1.0) * 255.0));
     uint px = marked(g, framed(g, q.b | (q.g << 8) | (q.r << 16) | (255u << 24)), enc, frame);
     if (cover < 1.0) px = pack(mix(unpack(framed(g, p.bg)), unpack(px), cover));
-    dst[o] = overlaid(g, px);
+    put(o, overlaid(g, px), share);
 }

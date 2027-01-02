@@ -14,8 +14,10 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
 
 #include <QString>
 #include <QStringEncoder>
@@ -26,6 +28,7 @@
 #include "engine/paths.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 namespace fs = std::filesystem;
@@ -85,7 +88,9 @@ void clean(const fs::path& dir) {   // only what this test makes, by exact name
     std::error_code ec;
     for (const wchar_t* f : kFiles) fs::remove(dir / f, ec);
     for (const wchar_t* f : kSubFiles) fs::remove(dir / L"sub.ARW" / f, ec);
+#ifdef _WIN32
     fs::remove(dir / L"odd" / kLoneSurrogate, ec);
+#endif
     fs::remove(dir / L"sub.ARW", ec);   // only when empty
     fs::remove(dir / L"odd", ec);
     fs::remove(dir, ec);
@@ -96,7 +101,9 @@ void make(const fs::path& dir) {
     fs::create_directories(dir / L"odd");
     for (const wchar_t* f : kFiles) std::ofstream(dir / f, std::ios::binary) << (fs::path(f) == L"b2.arw" ? "abc" : "x");
     for (const wchar_t* f : kSubFiles) std::ofstream(dir / L"sub.ARW" / f, std::ios::binary) << "x";
+#ifdef _WIN32   // a Mac's disk takes no name that is not UTF-8
     std::ofstream(dir / L"odd" / kLoneSurrogate, std::ios::binary) << "x";
+#endif
     using namespace std::chrono;
     fs::last_write_time(dir / L"b2.arw", file_clock::from_sys(sys_days{year{2026} / 1 / 12}));
 }
@@ -120,18 +127,19 @@ void test_identity() {
     CHECK(photo_key(PhotoRef{L"D:\\x\\IMG_1.ARW", 25, 1700000000000}) != photo_key(PhotoRef{L"D:\\x\\IMG_1.JPG", 25, 1700000000000}));   // RAW+JPEG pair: two identities (T6 review M4)
     {   // T6-R1: OriginalPaths: path compared with the case folded and . / .. resolved
         OriginalPaths o;
-        o.set({L"D:\\x\\IMG_1.JPG"});
-        CHECK(o.contains(L"d:/x/img_1.jpg") && o.contains(L"D:\\x\\y\\..\\IMG_1.jpg") && !o.contains(L"D:\\x\\IMG_1.ARW"));
-        o.add(L"D:\\x\\IMG_1.ARW");
-        CHECK(o.contains(L"d:\\X\\img_1.arw"));
-        o.add(L"D:\\x\\CAFÉ.JPG");   // the case of a letter outside ASCII is folded too; its accent is not
-        CHECK(o.contains(L"D:\\x\\café.jpg") && !o.contains(L"D:\\x\\cafe.jpg"));
+        o.set({here(L"D:\\x\\IMG_1.JPG")});
+        CHECK(o.contains(here(L"d:/x/img_1.jpg")) && o.contains(here(L"D:\\x\\y\\..\\IMG_1.jpg")) && !o.contains(here(L"D:\\x\\IMG_1.ARW")));
+        o.add(here(L"D:\\x\\IMG_1.ARW"));
+        CHECK(o.contains(here(L"d:\\X\\img_1.arw")));
+        o.add(here(L"D:\\x\\CAFÉ.JPG"));   // the case of a letter outside ASCII is folded too; its accent is not
+        CHECK(o.contains(here(L"D:\\x\\café.jpg")) && !o.contains(here(L"D:\\x\\cafe.jpg")));
         o.set({});
-        CHECK(!o.contains(L"D:\\x\\IMG_1.JPG"));
+        CHECK(!o.contains(here(L"D:\\x\\IMG_1.JPG")));
     }
     CHECK(leak_seed_of(PhotoRef{L"D:\\x\\b.ARW", 25, 1700000000000}) != leak_seed_of(r));
     const PhotoRef k{L"D:\\사진\\a.ARW", 25, 1700000000000};   // the path's UTF-8 bytes
     CHECK_EQ(photo_key(k), hex16(fnv1a64("D:\\\xEC\x82\xAC\xEC\xA7\x84\\a.ARW\n25\n1700000000000")));
+#ifdef _WIN32   // a path of UTF-16 units; the Mac's paths are UTF-8 and take no surrogate
     // Fix round 1 (Minor 1): an unpaired UTF-16 surrogate never throws and becomes U+FFFD (EF BF BD), neither
     // dropped (which would be the text of a real "a.ARW") nor anything else.
     const PhotoRef s{L"D:\\x\\a\xD800.ARW", 25, 1700000000000};
@@ -139,14 +147,29 @@ void test_identity() {
     CHECK(key_or_error(s) != photo_key(r));
     CHECK_EQ(key_or_error(PhotoRef{L"D:\\x\\a\xD800", 25, 1700000000000}),   // also last in the text
              hex16(fnv1a64("D:\\x\\a\xEF\xBF\xBD\n25\n1700000000000")));
-    CHECK(normal_path(L"c:/x/../y/a.ARW").native() == L"C:\\y\\a.ARW");
+#endif
     CHECK(normal_path(L"rel.ARW").is_absolute());
+#ifdef _WIN32
+    CHECK(normal_path(L"c:/x/../y/a.ARW").native() == L"C:\\y\\a.ARW");
+    // a share path keeps its server and share (libstdc++ would make C:\srv\... of it); ".." stops at the share; path text only, no network access
+    CHECK(normal_path(L"\\\\srv\\share\\P\\.\\x\\..\\a.ARW").native() == L"\\\\srv\\share\\P\\a.ARW");
+    CHECK(normal_path(L"//srv/Share/P/a.ARW").native() == L"\\\\srv\\Share\\P\\a.ARW");
+    CHECK(normal_path(L"\\\\srv\\share\\..\\..\\a.ARW").native() == L"\\\\srv\\share\\a.ARW");
+    for (const wchar_t* p : {L"\\\\srv\\share", L"\\\\srv\\share\\", L"\\\\srv\\share\\P\\.."}) CHECK(normal_path(p).native() == L"\\\\srv\\share");
+    CHECK(network_place(L"C:\\P\\a.ARW").empty() && network_place(L"//srv/Share/P/a.ARW") == L"\\\\srv\\Share");
+    CHECK(network_place(L"\\\\?\\UNC\\srv\\s\\a.ARW") == L"\\\\?\\UNC\\srv\\s");
+    CHECK(normal_path(normal_path(L"//srv/share/P//b.ARW")) == normal_path(L"\\\\srv\\share\\P\\b.ARW"));
+    CHECK(disk_root(L"\\\\srv\\share\\P\\a.ARW").native() == L"\\\\srv\\share\\" && disk_root(L"\\\\srv\\share").native() == L"\\\\srv\\share\\");
+    CHECK(disk_root(L"D:\\P\\a.ARW").native() == L"D:\\" && root_text(L"D:\\P\\a.ARW") == L"D:" && root_text(L"\\\\srv\\share\\P\\a.ARW") == L"\\\\srv\\share");
+#else
+    CHECK(normal_path("/x/../y/a.ARW") == fs::path("/y/a.ARW"));
+#endif
     for (auto e : {L"a.ARW", L"a.arw", L"a.Cr3", L"a.dng", L"a.3fr", L"a.NEF", L"_DSC0001.ARW", L"D:\\._x\\a.ARW",
                     L"a.jpg", L"B.JPEG", L"c.Tif", L"d.TIFF", L"e.png", L"f.HEIC", L"g.heif"})   // plan 17 task 6 (P17-R2): the picture files too
-        CHECK(is_photo_file(e));
+        CHECK(is_photo_file(here(std::wstring(e))));
     for (auto e : {L"a.txt", L"a.gif", L"a.webp", L"a.jxl", L"ARW", L"a", L"a.jpg.txt", L"a.jpgx"}) CHECK(!is_photo_file(e));
     // Fix round 1 (Minor 3): a Mac AppleDouble side file (._<name>) is never a photo.
-    for (auto e : {L"._a.ARW", L"._DSC0001.arw", L"D:\\x\\._DSC0001.ARW", L"._a.jpg", L"._a.HEIC"}) CHECK(!is_photo_file(e));
+    for (auto e : {L"._a.ARW", L"._DSC0001.arw", L"D:\\x\\._DSC0001.ARW", L"._a.jpg", L"._a.HEIC"}) CHECK(!is_photo_file(here(std::wstring(e))));
     CHECK(photo_patterns().find(L"*.jpg") != std::wstring::npos && photo_patterns().find(L"*.heif") != std::wstring::npos &&
           photo_patterns().find(L"*.arw") != std::wstring::npos && photo_patterns().find(L"*.tiff") != std::wstring::npos);
     CHECK(count_text(0) == L"0" && count_text(999) == L"999" && count_text(1000) == L"1,000" &&
@@ -166,7 +189,7 @@ void test_list(const fs::path& dir) {
     CHECK_EQ(photo_key(photo_ref(slash / L"b2.arw")), photo_key(v[1]));
     CHECK(photo_ref(slash / L"b2.arw").path.native() == v[1].path.native());
     CHECK_EQ(keys(list_folder(slash)), keys(v));
-    std::wstring lower = dir.native();   // drive letter in lower case (F5)
+    std::wstring lower = dir.wstring();   // drive letter in lower case (F5)
     if (lower.size() > 1 && lower[1] == L':') lower[0] = wchar_t(towlower(lower[0]));
     CHECK_EQ(photo_key(photo_ref(fs::path(lower) / L"b2.arw")), photo_key(v[1]));
     CHECK_EQ(keys(list_folder(lower)), keys(v));
@@ -174,7 +197,7 @@ void test_list(const fs::path& dir) {
         const fs::path was = fs::current_path();
         fs::current_path(dir);
         CHECK_EQ(photo_key(photo_ref(L"b2.arw")), photo_key(v[1]));
-        CHECK_EQ(photo_key(photo_ref(L"sub.ARW\\..\\b2.arw")), photo_key(v[1]));
+        CHECK_EQ(photo_key(photo_ref(fs::path(L"sub.ARW") / L".." / L"b2.arw")), photo_key(v[1]));
         CHECK_EQ(keys(list_folder(L".")), keys(v));
         fs::current_path(was);
     }
@@ -221,7 +244,7 @@ void test_copies() {
     CHECK(v.size() == 4 && v[0] == at(L"a.ARW", 0) && v[1] == at(L"a.ARW", 1) && v[2] == at(L"a.ARW", 2) && v[3] == at(L"b.ARW", 0));
 
     CHECK(member_path(m) == fs::path(L"C:\\p\\a.ARW"));   // member_path_text
-    CHECK(member_path(at(L"a.ARW", 3)).native() == L"C:\\p\\a.ARW|3");
+    CHECK(member_path(at(L"a.ARW", 3)).wstring() == L"C:\\p\\a.ARW|3");
 
     {   // with_copies_merge
         const std::vector<PhotoRef> cat = {at(L"a.ARW", 0), at(L"a.ARW", 1), at(L"b.ARW", 0), at(L"c.ARW", 1)};
@@ -262,6 +285,7 @@ void test_copies() {
 // in a real file name is listed, sorted and keyed without a throw, and the path keeps the disk's name.
 void test_odd_names(const fs::path& dir) {
     CHECK(list_files({dir / L"._A1.NEF"}).empty());
+#ifdef _WIN32
     const fs::path odd = dir / L"odd" / kLoneSurrogate;
     if (!fs::exists(odd)) {
         std::cerr << "note: the file system refused a lone-surrogate name; only the pure key check ran\n";
@@ -274,6 +298,7 @@ void test_odd_names(const fs::path& dir) {
     CHECK(o[0] == photo_ref(odd));
     CHECK_EQ(key_or_error(o[0]).size(), size_t(16));
     CHECK_EQ(key_or_error(photo_ref(odd)), key_or_error(o[0]));
+#endif
 }
 
 // Plan 17 task 6: a folder of mixed formats lists RAW and picture files together in the one natural order (case ignored; the collator puts "_" first, as it always did for _DSC names).
@@ -297,15 +322,23 @@ void test_mixed(const fs::path& dir) {
 void test_original_aliases(const fs::path& dir) {
     const fs::path root = dir / L"alias_guard", real = root / L"Photos_Long_Folder_Name", junction = root / L"J";
     std::error_code ec;
+#ifdef _WIN32
     std::system(("\"rmdir \"" + narrow(junction.wstring()) + "\" >nul 2>nul\"").c_str());   // a link left by a crashed run: the link only
-    fs::remove_all(root, ec);
+#endif
+    fs::remove_all(root, ec);   // (a Mac's link is removed itself, never its target)
     fs::create_directories(real);
     const fs::path photo = real / L"IMG_Long_Photo_Name_0001.JPG";
     std::ofstream(photo, std::ios::binary) << "x";
     OriginalPaths o;
     o.set({normal_path(photo)});
+#ifdef _WIN32
     const std::string mk = "mklink /J \"" + narrow(junction.wstring()) + "\" \"" + narrow(real.wstring()) + "\" >nul 2>nul";
     const bool made = std::system(("\"" + mk + "\"").c_str()) == 0 && fs::exists(junction / L"IMG_Long_Photo_Name_0001.JPG");
+#else
+    fs::create_directory_symlink(real, junction, ec);
+    const bool made = fs::exists(junction / L"IMG_Long_Photo_Name_0001.JPG");
+    CHECK(made);
+#endif
     if (made) {
         CHECK(o.contains(junction / L"IMG_Long_Photo_Name_0001.JPG"));
         CHECK(o.contains(junction / L"img_long_photo_name_0001.jpg"));
@@ -315,6 +348,7 @@ void test_original_aliases(const fs::path& dir) {
     } else {
         std::printf("junction: could not be made on this PC (mklink /J failed); not tested\n");
     }
+#ifdef _WIN32
     wchar_t sh[MAX_PATH] = {};
     const DWORD n = GetShortPathNameW(photo.c_str(), sh, MAX_PATH);
     if (n > 0 && n < MAX_PATH && fs::path(sh).filename() != photo.filename()) {
@@ -325,6 +359,9 @@ void test_original_aliases(const fs::path& dir) {
     }
     CHECK(made || n > 0);
     if (made) std::system(("\"rmdir \"" + narrow(junction.wstring()) + "\"\"").c_str());   // the link only, never its target
+#else
+    fs::remove(junction, ec);
+#endif
     fs::remove(real / L"IMG_Long_Photo_Name_0001.JPG", ec);
     fs::remove(real / L"IMG_Other_0002.JPG", ec);
     fs::remove(real, ec);
@@ -340,7 +377,9 @@ void test_shared_text() {
         std::wstring w;
         for (uint32_t n = next() % 12; n > 0; --n) {
             const uint32_t k = next() % 4;
-            w += wchar_t(k == 0 ? 0x20 + next() % 0x5F : k == 1 ? 0xD800 + next() % 0x800 : k == 2 ? 0xAC00 + next() % 0x2BA4 : 1 + next() % 0xFFFF);
+            // a Mac's wchar_t holds a whole code point: no lone surrogates there, whole characters past the BMP instead
+            w += wchar_t(k == 0 ? 0x20 + next() % 0x5F : k == 1 ? (otaru::kMac ? 0x1F300 : 0xD800) + next() % 0x800 : k == 2 ? 0xAC00 + next() % 0x2BA4
+                                                                                                     : 1 + next() % (otaru::kMac ? 0xD7FF : 0xFFFF));
         }
         QStringEncoder qt(QStringEncoder::Utf8, QStringConverter::Flag::Stateless);
         const QByteArray b = qt(QString::fromStdWString(w));

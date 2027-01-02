@@ -43,9 +43,15 @@ QString native(const fs::path& p) { return QDir::toNativeSeparators(QString::fro
 // A junction at link to target (both under the scratch folder).
 bool junction(const fs::path& link, const fs::path& target) {
     made.push_back(link);
+#ifdef _WIN32
     return QProcess::execute(QStringLiteral("cmd.exe"),
                              {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), native(link),
                               native(target)}) == 0;
+#else
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+    return !ec;
+#endif
 }
 
 void tidy() {
@@ -153,6 +159,7 @@ int main(int argc, char** argv) {
                                  file(cat / L"collections.json.AbC123"),
                                  file(cat_edits / L"0123456789abcdef.json"),
                                  file(cat_previews / L"0123456789abcdef.jpg"),
+                                 file(cat_standard / L"0123456789abcdef_00112233445566ff_40x30_20x15.otp"),   // plan 37
                                  file(cat_standard / L"0123456789abcdef_00112233445566ff_40x30_20x15.jxl"),   // plan 22c
                                  file(cat_standard / L"0123456789abcdef_00112233445566ff_40x30_20x15.png"),   // plan 22
                                  file(cat_standard / L"0123456789abcdef.3.tmp"),
@@ -163,7 +170,7 @@ int main(int argc, char** argv) {
                                  file(cat_library / L"steps" / L"12.json"),   // plan 14b: library\steps\ (a file per group)
                                  file(cat_library / L"steps" / L"7.json.AbC123")};
     const fs::path cat_kept[] = {file(cat / L"keep.txt"), file(cat_previews / L"notes.txt"), file(cat_library / L"notes.txt"), file(cat_library / L"steps" / L"x12.json"),
-                                 file(cat_standard / L"notes.jxl"),
+                                 file(cat_standard / L"notes.otp"),
                                  file(cat / L"catalog.jsonx"), file(cat / L"0123456789abcdef.json"), file(cat / L"collections.jsonx")};
     clean_data_dir(cat, root);
     for (const fs::path& g : cat_gone) CHECK(!fs::exists(g));

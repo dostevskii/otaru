@@ -83,6 +83,9 @@ public:
     std::filesystem::path collections_file() const { return dir_ / L"collections.json"; }
     // plan 25 task 1: the keywords and Metadata fields (MetadataStore's file); inside library\, so save_as already copies it.
     std::filesystem::path metadata_file() const { return library_dir() / L"metadata.json"; }
+    // Every network_place its files name, each once (the case aside): the photos, the recent folders, and what every .json file of library\ and library\steps\ could
+    // put back into the list. Reads those files; looks at no path.
+    std::vector<std::wstring> network_places() const;
     std::wstring name() const;   // the folder's name without ".otaru" (the screen's name)
     const std::vector<std::filesystem::path>& recent_folders() const { return recent_; }   // newest first, at most 10
     // The memory value, then catalog.json written again at once through QSaveFile (a temp file renamed over it), its

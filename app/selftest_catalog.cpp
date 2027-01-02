@@ -237,6 +237,7 @@ int selftest_catalog(const Options& o) {
     // there before the frame is logged), FNV-1a over the float bits; declared before the window, which outlives none of it
     std::mutex release_mu;
     std::vector<uint64_t> release_hashes;
+    QString other_text;   // the last of the other boxes
     MainWindow w(/*activate=*/false);
     start_on_film(w);   // the gamut is a film render's (film None has no gamut compression: its pixels are the same in both)
     w.show_box = [&](QMessageBox& m) {
@@ -248,6 +249,8 @@ int selftest_catalog(const Options& o) {
         }
         if (!texts.contains(qs(tr(Str::CatalogQuit)))) {
             ++other_boxes;
+            other_text = m.text();
+            if (to) to->click();
             return;
         }
         start_texts.push_back(m.text());
@@ -494,12 +497,13 @@ int selftest_catalog(const Options& o) {
     {
         // The photo's folder opened in A (A and B hold the photo's thumbnail only), then A -> B untimed (cache 1, B),
         // then three timed switches B -> A -> B -> A (caches 2, 3, 4), each once the old cache holds a RAW start: its
-        // held reads let go just before the switch, which waits for them.
+        // held reads let go just before the switch, which waits for them. B lists nothing, so the folder is opened there too.
         std::vector<double> ms;
         std::string why;   // a step that failed: its number and r(aw) / o(pened) / a(t)
         w.open_folder(photo_dir);
         w.on_thumb_start = hook(b / L"previews", 1);
         if (!w.open_catalog(b, false)) why += "b,";
+        w.open_folder(photo_dir);
         fs::path now = b;
         for (size_t k = 1; k <= 3; ++k) {
             const fs::path to = now == a ? b : a;
@@ -512,6 +516,7 @@ int selftest_catalog(const Options& o) {
             if (!raw || !opened || !at(to))
                 why += std::format("{}{}{}{},", k, raw ? "" : "r", opened ? "" : "o", at(to) ? "" : "a");
             now = to;
+            if (now == b) w.open_folder(photo_dir);
         }
         w.on_thumb_start = {};
         release(4);
@@ -573,6 +578,35 @@ int selftest_catalog(const Options& o) {
         const auto before = names_in(x_dir);
         check("not_named", !w.open_catalog(x_dir, false) && w.catalog_problem().starts_with(tr(Str::CatalogNotNamed)) &&
                                at(a) && names_in(x_dir) == before);
+    }
+
+    // network: a catalog that names a server this PC has not used is opened only after a yes, and asks once (localhost: no other computer is reached)
+    {
+        const fs::path net = c.parent_path() / (c.stem().wstring() + L"-net.otaru");
+        fs::create_directories(net / L"library");
+        std::ofstream(net / L"catalog.json", std::ios::binary) << R"({"version":2,"name":"N","recent_folders":[]})";
+        std::ofstream(net / L"library" / L"photos.json", std::ios::binary)
+            << R"({"version":1,"photos":[{"p":"\\\\localhost\\otaru-none\\a.jpg","s":1,"m":1}]})";
+        const size_t boxes = other_boxes;
+        const bool no = !w.open_catalog(net, false) && at(a) && other_boxes == boxes + 1 && other_text.contains(QStringLiteral("\\\\localhost\\otaru-none")) &&
+                        w.catalog_problem().starts_with(tr(Str::CatalogNotOpened)) && load_app_config(app_json).network_places.empty();
+        press = qs(tr(Str::CatalogNetworkOpen));
+        const bool yes = w.open_catalog(net, false) && at(net) && other_boxes == boxes + 2;
+        press.clear();
+        const bool kept = load_app_config(app_json).network_places == std::vector<std::wstring>{L"\\\\localhost\\otaru-none"};
+        const bool again = w.open_catalog(a, false) && w.open_catalog(net, false) && other_boxes == boxes + 2 && w.open_catalog(a, false);
+        // twelve more places in a journal's group file: every one is shown before it is taken, eight a box
+        std::string many;
+        for (int i = 0; i < 12; ++i) many += std::format(R"({}{{"p":"\\\\localhost\\otaru-n{}\\a.jpg"}})", i ? "," : "", i);
+        fs::create_directories(net / L"library" / L"steps");
+        std::ofstream(net / L"library" / L"steps" / L"1.json", std::ios::binary) << R"({"version":1,"id":1,"photos":[)" << many << "]}";
+        press = qs(tr(Str::CatalogNetworkOpen));
+        const bool all = w.open_catalog(net, false) && other_boxes == boxes + 4 && other_text.contains(QStringLiteral("otaru-n11")) && w.open_catalog(a, false);
+        press.clear();
+        other_boxes = boxes;
+        std::error_code ec;
+        fs::remove_all(net, ec);
+        check("network", kMac || (no && yes && kept && again && all), std::format("no={},yes={},kept={},again={},all={}", no, yes, kept, again, all));
     }
 
     // start

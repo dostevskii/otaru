@@ -46,6 +46,7 @@ layout(push_constant) uniform P {
     float omega, t0;   // HAZE_STATS: t~ = 1 - omega D; HAZE_T: T's floor
     float ya;     // HAZE_STATS, HAZE_T: the guide's divisor max(y_row . A, kHazeLightMin)
     uint lite;    // the small grid's scale; 0: a and b are per pixel
+    uint packed;  // HAZE_*: 1: g^2 stands alone (1 float a pixel) and (a, b) as 2 floats, for the narrow blurs; 0: in 3 floats a pixel
 } p;
 
 const uint CALIBRATE = 0u;
@@ -199,15 +200,21 @@ void main() {
     } else if (p.mode == HAZE_STATS) {
         float gd = max(dot(p.y_row.xyz, x), 0.0) / p.ya;
         float tt = 1.0 - p.omega * a_buf[k];
-        b_buf[k] = gd * gd;   // channels 1, 2 unused (not blurred, not read)
+        b_buf[p.packed != 0u ? k / 3u : k] = gd * gd;   // not packed: channels 1, 2 unused (not blurred, not read)
         o = vec3(gd, tt, gd * tt);
     } else if (p.mode == HAZE_COEF) {   // x = (mg, mt, mgt)
-        float var = max(a_buf[k] - x.x * x.x, 0.0);
+        float var = max(a_buf[p.packed != 0u ? k / 3u : k] - x.x * x.x, 0.0);
         float a = (x.z - x.x * x.y) / (var + p.eps);
         o = vec3(a, x.y - a * x.x, 0.0);
+        if (p.packed != 0u) {
+            dst[k / 3u * 2u] = o.x;
+            dst[k / 3u * 2u + 1u] = o.y;
+            return;
+        }
     } else if (p.mode == HAZE_T) {   // T into KT and, in the same pass, HAZE_APPLY into binding 2 (x in place: one pass fewer)
         float gd = max(dot(p.y_row.xyz, x), 0.0) / p.ya;
-        vec2 ab = vec2(a_buf[k], a_buf[k + 1u]);
+        uint ka = p.packed != 0u ? k / 3u * 2u : k;
+        vec2 ab = vec2(a_buf[ka], a_buf[ka + 1u]);
         if (p.lite != 0u) {
             uvec4 i;
             vec2 f;

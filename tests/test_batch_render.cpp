@@ -2,7 +2,11 @@
 // shown (the view is minimised). A photo of a run is the same to the last 16-bit code as an Export of it opened alone; nothing of one photo
 // stays for the next or for the photo on screen; the screen's memory comes first. argv: the CC0 folder, a scratch folder under the build tree
 // (the files made here are removed by exact name).
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "mcp/system.hpp"   // HiddenWindow: a Metal layer of no window
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -40,11 +44,13 @@ namespace {
 constexpr double kMiB = 1024.0 * 1024.0;
 
 void pump() {
+#ifdef _WIN32
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+#endif
 }
 
 template <class Pred>
@@ -58,7 +64,9 @@ bool wait_for(Pred done, int seconds = 300) {
     return true;
 }
 
+#ifdef _WIN32
 LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+#endif
 
 // A file's 16-bit codes: the size and a hash of every code (the codes of eleven 33 MP pictures would be 2 GB)
 struct Codes {
@@ -280,6 +288,7 @@ int main(int argc, char** argv) {
     rig.scratch = argv[2];
     fs::create_directories(rig.scratch);
 
+#ifdef _WIN32
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -287,7 +296,11 @@ int main(int argc, char** argv) {
     RegisterClassW(&wc);
     HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"OTARU batch_render", WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, nullptr, nullptr,
                                 wc.hInstance, nullptr);   // never shown
-    CHECK(hwnd != nullptr);
+#else
+    const otaru::mcp::HiddenWindow window;
+    const uintptr_t hwnd = window.native;
+#endif
+    CHECK(hwnd);
     if (!hwnd) return check_result();
 
     const auto start = [&] {   // a render thread of its own (false: no GPU)
@@ -672,6 +685,13 @@ int main(int argc, char** argv) {
         std::printf("batch_render: screen_back_after_a_larger_photo limit %.0f MiB, borrowed %d, rebuilt %d, screen %s\n", limit, rt3.gpu_stats().batch_borrowed,
                     rebuilt, same ? "ok" : "DIFFERS");
         CHECK(rebuilt && same && rt3.gpu_stats().batch_borrowed == 1 && rig.status_count() == statuses);
+        // small_after_large: the same limit inside one run. The 40 MP photo has grown the borrowed pipeline; the 12 MP one with a mist fits at its own size
+        rt3.lend_screen(true);
+        CHECK(rig.batch(fuji, plain) == fuji_plain);
+        const bool small = rig.batch(iphone, misty) == misty_file;
+        rt3.lend_screen(false);
+        std::printf("batch_render: small_after_large %s\n", small ? "ok" : "DIFFERS or failed");
+        CHECK(small);
         rt3.stop();
         CHECK(wait_for([&] { return rt3.finished(); }, 60));
         rig.rt.reset();
@@ -931,6 +951,8 @@ int main(int argc, char** argv) {
         CHECK(wait_for([&] { return rt6.finished(); }, 60));
         rig.rt.reset();
     }
+#ifdef _WIN32
     DestroyWindow(hwnd);
+#endif
     return check_result();
 }

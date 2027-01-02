@@ -8,7 +8,9 @@
 
 #include <libraw/libraw.h>
 #include <nlohmann/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -175,6 +177,7 @@ int main(int argc, char** argv) {
     }
     const fs::path dir = argv[1], out = argv[2];
 
+#ifdef _WIN32
     // ComApartment holds an STA on this thread for its lifetime (another mode is refused meanwhile) and releases it;
     // on a thread that already has the MTA it leaves that alone.
     {
@@ -186,6 +189,7 @@ int main(int argc, char** argv) {
     CHECK(CoInitializeEx(nullptr, COINIT_MULTITHREADED) == S_FALSE);   // the MTA is still there: two references
     CoUninitialize();
     CoUninitialize();
+#endif
 
     const ComApartment com;   // the samples below run as a thumbnail worker does
     std::ifstream mf(dir / "manifest.json");

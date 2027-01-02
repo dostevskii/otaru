@@ -137,7 +137,7 @@ RenderSettings all_changed() {
     p.rgb = {0.5, 0.4, 0.3};
     p.hue = 10;
     s.edit.points.push_back(p);
-    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "tl", 2, 5}, {true, "bands", 2.5, 1.5, 7}};   // P15-R5
+    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "flip", 2, 5}, {true, "bands", 2.5, 1.5, 7}};   // P15-R5
     s.geometry = {1, true, 7.5, 0.4, 0.6, 0.5, 0.5};   // plan 15c: every one of the seven keys away from its default
     for (const SceneNumber& n : scene_numbers()) *scene_number(s.scene, n.key) = n.min + (n.max - n.min) * 0.3;   // plan 18: all 14 away from the default
     for (const SceneNumber& n : sharpen_numbers()) *sharpen_number(s.sharpen, n.key) = n.min + (n.max - n.min) * 0.3;   // plan 19: all 4 away from the default

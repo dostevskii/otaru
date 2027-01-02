@@ -36,10 +36,10 @@ struct FitInset {
 // The whole image (with its margins), centred and letterboxed in the canvas less inset.px on every side; the inset
 // shrinks so that at least kCanvasMinSide stays inside (else one pixel could cover the whole photo).
 CanvasView fit_view(int img_w, int img_h, int canvas_w, int canvas_h, FitInset inset = {});
-// scale 1/zoom (zoom >= 1) around (centre_x, centre_y) in image pixels, clamped so the canvas (canvas / zoom image
+// scale 1/zoom (zoom > 0; under 1 the image is made smaller) around (centre_x, centre_y) in image pixels, clamped so the canvas (canvas / zoom image
 // px) stays inside the image (centred on an axis the image does not fill).
 CanvasView one_to_one_view(int img_w, int img_h, int canvas_w, int canvas_h, double centre_x, double centre_y,
-                           int zoom = 1);
+                           double zoom = 1);
 // Plan 22 (R95-1): the canvas pixels a view draws from the image, those whose centre lies in [0, img_w) x [0, img_h) (canvas.comp's
 // test; the rest is background): columns [x, x + w), rows [y, y + h), clamped to the canvas (w or h 0: none).
 struct CanvasRect {
@@ -98,6 +98,9 @@ struct CanvasMarks {
     int overlay_w = 0, overlay_h = 0;
     std::array<float, 3> overlay_rgb{};          // sRGB-encoded 0..1
     float overlay_opacity = 0;
+    // Image Wipe (owner 2027-01-01): this draw's share of the canvas pixel whose centre is (x, y) is a * x + b * y + c, held to 0..1; the rest is
+    // what pixels() holds (the picture drawn just before, on a canvas of the same size). none: the whole pixel
+    std::optional<std::array<float, 3>> wipe;
 };
 
 // One overlay picture: device px at (x, y) in the canvas, premultiplied B,G,R,A (w * h words); w or h 0: none.
@@ -108,7 +111,7 @@ struct OverlayPicture {
 };
 inline constexpr size_t kMaxOverlays = 6;   // the film border's four pieces, the I info overlay and the zoom percent
 // Canvas::draw's overlay buffer (binding 4) as words: the count n of the pictures with pixels (the first kMaxOverlays),
-// then per picture x, y, w, h and the word its pixels start at, then the pictures' pixels in order. No picture: {0}.
+// then per picture x, y, w, h and twice the word its pixels start at (+ 1: lut), then the pictures' pixels in order. No picture: {0}.
 std::vector<uint32_t> pack_overlays(std::span<const OverlayPicture> pictures);
 
 class Canvas {

@@ -507,7 +507,7 @@ FilterResult filter_indices(const std::vector<PhotoRef>& all, const PhotoFilter&
     r.active = filter.active();
     const PreparedFilter pf = r.active ? prepare(filter) : PreparedFilter{};
     const std::vector<PreparedRule> pb = base ? prepare(*base) : std::vector<PreparedRule>{};
-    const std::wstring keep_path = keep ? member_path(*keep).native() : std::wstring();
+    const std::wstring keep_path = keep ? wide(member_path(*keep)) : std::wstring();
     bool kept = false;
     for (size_t i = 0; i < all.size(); ++i) {
         const PhotoState s = state_of(all[i]);
@@ -517,7 +517,7 @@ FilterResult filter_indices(const std::vector<PhotoRef>& all, const PhotoFilter&
         if (member && (!r.active || state_matches(filter, pf, s))) {
             r.indices.push_back(i);
             ++r.matched;
-        } else if (keep && !kept && member_path(all[i]).native() == keep_path) {
+        } else if (keep && !kept && wide(member_path(all[i])) == keep_path) {
             r.indices.push_back(i);
             kept = true;
         }
@@ -548,10 +548,10 @@ CarriedSelection carry_selection(const std::vector<PhotoRef>& old_list, const st
                                  const std::vector<size_t>& selected, std::optional<size_t> anchor) {
     std::unordered_map<std::wstring, size_t> at;
     at.reserve(new_list.size());
-    for (size_t i = 0; i < new_list.size(); ++i) at.emplace(member_path(new_list[i]).native(), i);
+    for (size_t i = 0; i < new_list.size(); ++i) at.emplace(wide(member_path(new_list[i])), i);
     const auto now = [&](size_t i) -> std::optional<size_t> {
         if (i >= old_list.size()) return std::nullopt;
-        const auto it = at.find(member_path(old_list[i]).native());
+        const auto it = at.find(wide(member_path(old_list[i])));
         return it == at.end() ? std::nullopt : std::optional<size_t>(it->second);
     };
     CarriedSelection r;

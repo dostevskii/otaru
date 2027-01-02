@@ -27,17 +27,18 @@
 #include <zlib.h>
 
 #include "app/library.hpp"   // is_photo_file, normal_path
+#include "app/qt_text.hpp"
 #include "convert/smart.hpp"
 #include "convert/xmp_read.hpp"   // label_of, read_xmp
 
 namespace otaru::convert {
 
 namespace fs = std::filesystem;
+using app::qpath;
 using app::Str;
 
 namespace {
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 fs::path beside(fs::path p, const wchar_t* suffix) { return p += suffix; }
 
 // The catalog's state on the disk: the file, and what SQLite keeps beside it that belongs to it (not the -shm: it is made anew).
@@ -156,16 +157,16 @@ private:
     size_t done_ = 0;
 };
 
-// R6: absolutePath, else relativePathFromCatalog when that is there. Empty: no Windows path (a Mac's) or a network path, the user must pick.
+// R6: absolutePath, else relativePathFromCatalog when that is there. Empty: a path of the other system (a Mac's on Windows, Windows' on a Mac) or a network path, the user must pick.
 fs::path root_folder(const std::wstring& absolute, const std::wstring& relative, const fs::path& catalog_folder) {
     if (network_path(absolute)) return {};
-    const bool windows = absolute.size() > 2 && absolute[1] == L':' && (absolute[2] == L'/' || absolute[2] == L'\\');
+    const bool ours = kSlash == L'/' ? absolute.starts_with(L'/') : absolute.size() > 2 && absolute[1] == L':' && (absolute[2] == L'/' || absolute[2] == L'\\');
     std::error_code ec;
-    if (windows && fs::is_directory(absolute, ec)) return absolute;
+    if (ours && fs::is_directory(absolute, ec)) return absolute;
     // Relative by definition: one with a root (\\server\share, C:\, \x) is not joined, so a catalog cannot send Windows to a server this way.
     if (!relative.empty() && !fs::path(relative).has_root_path())
         if (const fs::path p = app::normal_path(catalog_folder / relative); fs::is_directory(p, ec)) return p;
-    return windows ? fs::path(absolute) : fs::path();
+    return ours ? fs::path(absolute) : fs::path();
 }
 
 // Whether a path below a root may lead out of it, or is none for Windows.

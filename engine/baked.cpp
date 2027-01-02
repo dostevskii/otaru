@@ -29,7 +29,7 @@ ColourSpace load_space(const std::filesystem::path& dir, const std::string& name
 
 }  // namespace
 
-std::filesystem::path data_root() { return exe_dir() / "data"; }
+std::filesystem::path data_root() { return resource_dir() / "data"; }
 
 Baked load_baked(const std::filesystem::path& root) {
     const auto dir = root / "baked";

@@ -26,6 +26,7 @@
 #include "app/reduce.hpp"
 #include "app/strings.hpp"
 #include "app/thumbs.hpp"
+#include "app/view.hpp"
 #include "display/canvas.hpp"
 #include "display/presenter.hpp"
 #include "engine/gpu/vk.hpp"
@@ -44,11 +45,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
-
-display::CanvasView view_of(const ViewState& v, int img_w, int img_h, int canvas_w, int canvas_h, display::FitInset inset) {
-    return v.one_to_one ? display::one_to_one_view(img_w, img_h, canvas_w, canvas_h, v.centre_x, v.centre_y, v.zoom)
-                        : display::fit_view(img_w, img_h, canvas_w, canvas_h, inset);
-}
 
 // canvas.comp compares a channel's code with 255 * end -+ 0.5 (display/canvas.hpp); that is the scopes' margin
 static_assert(kClipNear == 0.5f);
@@ -157,6 +153,12 @@ bool grain_kept(bool keep_grain, const RenderSettings& s, int w, int h, std::pai
 
 int turn_of(const raw::LinearImage& img) { return photo_turn_of(img.width, img.height, img.flip); }
 
+// The date and the turn of the photo img (or a reduced copy) for a picture beside the screen's: a card, a thumbnail, the split's start
+void put_marks(Pipeline& p, const RenderSettings& s, const raw::LinearImage& img) {
+    const MarksInputs m = resolve_marks({}, capture_text(img.exif), s, turn_of(img));
+    p.set_stamp_text(m.stamp_text, m.photo_turn);
+}
+
 // Plan 31 task 2 (R7): the pixels an export's file is written from, on p, whose input and masks are the photo's: with keep_grain (grain_kept)
 // at `out`'s size, else p's whole render, `held`: its output() is that render already. The one way for one photo and for many.
 ExportPixels export_pixels(Pipeline& p, const RenderSettings& s, const MarksInputs& marks, std::pair<int, int> out, bool keep_grain, double px,
@@ -224,6 +226,10 @@ struct RenderThread::Gpu {
     std::shared_ptr<const BorderRing> overlay_ring;   // plan 35: the film border packed into it
     bool overlay_text = false;               // it holds a set_overlay picture (FrameTimes::overlay)
     std::unique_ptr<gpu::Buffer> before;     // P11-R16: the split's left side, the preview size's float output (capacity only grows)
+    std::unique_ptr<gpu::Buffer> wipe;       // Image Wipe: wipe_for's pixels
+    std::shared_ptr<const WipePicture> wipe_for;   // set with wipe null: there was no room for it
+    std::unique_ptr<gpu::Buffer> film_wipe;  // film_wipe_key_'s picture, the full size's float output
+    std::unique_ptr<gpu::Buffer> probe;      // set_probe's pixels on the host
     Gpu(bool validate, const Baked& baked, uintptr_t window)
         : ctx(validate, true), planes(ctx), full(ctx, baked), preview(ctx, baked), ends(ctx, baked), cards(ctx, baked), thumbs(ctx, baked),
           canvas(ctx), snap_canvas(ctx), scopes(ctx), presenter(ctx, window), blank(ctx, 3 * sizeof(float)) {
@@ -312,6 +318,7 @@ void RenderThread::run() {
     for (;;) {
         std::optional<Job> job;
         std::optional<PixelRequest> pick;
+        std::optional<std::pair<uint64_t, PictureArea>> look;
         {
             std::unique_lock lk(mu_);
             // plan 31 (R8): a run's photo waits for the warm-up and the eyedropper too
@@ -319,7 +326,11 @@ void RenderThread::run() {
                 schedule_.touched(touched_);
                 return schedule_.next(Clock::now(), !warm_pending_ && pixel_requests_.empty() && (lend_ || !lent_));   // task 7: nor before a lent pipeline is back
             };
-            while (!stop_ && !batch_free_ && !monitor_req_ && !(job = next()) &&
+            const auto take_look = [&] {   // the RGB readout: before any job (12 bytes to a few KB), but not while a run holds the screen's pipeline
+                if (probe_ && !lent_ && std::exchange(probe_due_, false)) look = probe_;
+                return look.has_value();
+            };
+            while (!stop_ && !batch_free_ && !monitor_req_ && !take_look() && !(job = next()) &&
                    !(pick = take_pixel_request()) && !warm_pending_ && !(lent_ && !lend_)) {   // P12-R12: a job, a pixel request or a monitor change goes before the warm-up
                 if (const auto due = schedule_.wake_time()) cv_.wait_until(lk, *due);
                 else cv_.wait(lk);
@@ -333,12 +344,18 @@ void RenderThread::run() {
                 if (lent_ && gpu_) gpu_->full.free_image(), gpu_->full_held = 0;   // it has the size of the largest photo borrowed: made again at the screen's
                 continue;
             }
+            if (look) {
+                lk.unlock();
+                guarded([&] { serve_probe(look->first, look->second); });
+                continue;
+            }
             // plan 31 task 7; its own guarded(): a failure here is not the job's. Not for the thumbnail of a photo of its own (the grid behind a
             // run asks for them): it uses the thumbs pipeline alone, and each one cost the run the screen's render (task 8)
             if (lent_ && !(job && (job->kind == JobKind::Batch || (job->kind == JobKind::Thumb && job->photo)))) {
                 lk.unlock();
                 guarded([&] { restore_screen(); });
                 lk.lock();
+                probe_due_ = true;
             }
             if (pick) {
                 lk.unlock();
@@ -394,6 +411,11 @@ void RenderThread::run() {
             if (job) {
                 take_before(*job);
                 run_job(*job);
+                if (job->kind == JobKind::Preview || job->kind == JobKind::Load || job->kind == JobKind::Drag || job->kind == JobKind::Release ||
+                    job->kind == JobKind::View || job->kind == JobKind::Export) {   // the picture may be another one
+                    std::lock_guard lk(mu_);
+                    probe_due_ = true;
+                }
                 // a stroke's let-go (its full render) or another photo: the planes' stamping scratch goes (~89 MB at 33 MP), so it is held
                 // only while strokes are drawn; and the preview's next drag frame runs the chain once (the moire kept is that stroke's start)
                 if (job->kind == JobKind::Release || job->kind == JobKind::Load) gpu_->planes.end_strokes(), gpu_->preview.end_drag_keep();
@@ -482,6 +504,43 @@ void RenderThread::serve_pixel(PixelRequest& r) {
     if (failed) std::rethrow_exception(failed);
 }
 
+void RenderThread::set_probe(uint64_t generation, const std::optional<PictureArea>& at) {
+    {
+        std::lock_guard lk(mu_);
+        probe_.reset();
+        if (at) probe_.emplace(generation, *at);
+        probe_due_ = at.has_value();
+    }
+    cv_.notify_one();
+}
+
+void RenderThread::serve_probe(uint64_t generation, const PictureArea& at) {
+    if (!events_.probe) return;
+    ProbeValue v;
+    v.generation = generation;
+    if (gpu_ && generation == photo_gen_ && photo_ && (shown_ == Source::Full || shown_ == Source::Preview)) {
+        if (shown_ == Source::Full && full_area_) return;   // a drag's part of the picture: read at its let-go
+        const Pipeline& p = shown_ == Source::Full ? gpu_->full : gpu_->preview;
+        const bool before = split_drawn_ && before_key_ && (at.x0 + at.x1) / 2 < 0.5;
+        const gpu::Buffer& from = before ? *gpu_->before : p.output();
+        const int w = before ? before_key_->w : p.width(), h = before ? before_key_->h : p.height();
+        const auto [x0, x1] = pixels_in(at.x0, at.x1, w);
+        const auto [y0, y1] = pixels_in(at.y0, at.y1, h);
+        const VkDeviceSize row = VkDeviceSize(x1 - x0) * 3 * sizeof(float);
+        std::unique_ptr<gpu::Buffer>& to = gpu_->probe;
+        if (!to || to->size() < row * VkDeviceSize(y1 - y0)) to = std::make_unique<gpu::Buffer>(gpu_->ctx, row * VkDeviceSize(y1 - y0), gpu::Memory::Host);
+        for (int y = y0; y < y1; ++y)
+            gpu::copy_buffer(gpu_->ctx, from, *to, row, (VkDeviceSize(y) * VkDeviceSize(w) + VkDeviceSize(x0)) * 3 * sizeof(float), VkDeviceSize(y - y0) * row);
+        const float* px = static_cast<const float*>(to->data());
+        const size_t n = size_t(x1 - x0) * size_t(y1 - y0);
+        Vec3 sum{};
+        for (size_t i = 0; i < n * 3; ++i) sum[i % 3] += px[i];
+        for (double& c : sum) c /= double(n);
+        v.rgb = sum;
+    }
+    events_.probe(v);
+}
+
 void RenderThread::end_pixel_requests() {
     std::deque<PixelRequest> waiting;
     std::deque<Job> dropped;   // plan 31: the Batch jobs nobody will take (without a GPU stop() may come much later)
@@ -536,6 +595,7 @@ void RenderThread::rebuild() {
     cards_gen_ = 0;   // the new card pipeline has no input
     thumbs_gen_ = 0;  // nor the thumbs pipeline
     before_key_.reset();   // the new Gpu has no before picture
+    film_wipe_key_.reset();
     last_scope_ = display::ScopePass::None;
     if (std::exchange(monitor_, std::nullopt)) update_lut();
     full_settings_.reset();
@@ -768,6 +828,7 @@ void RenderThread::run_job(Job& job) {
                 } catch (const std::exception&) {   // broken promise: metering failed, settings.ae_ev stays
                 }
             }
+            film_wipe(f);   // first: the film render is then made once
             render_full(settings_);
             shown_ = Source::Full;
             g.embedded.reset();   // its VRAM is not needed any more
@@ -789,10 +850,10 @@ void RenderThread::run_job(Job& job) {
             mask_view_id_ = job.mask_view;
             // plan 20 (P20-R9), plan 21 (P21-R12): a Drag that changes only the lens amounts or the transform approximates them in the preview's
             // input and leaves the full one for the Release (which makes it exactly); every other frame keeps today's path
-            // owner 2026-12-29 (quality before drag speed): in the 100 % view a Drag is the full render, the picture the Release shows: the
-            // preview would be enlarged there. A mask being painted or moved (its parts differ from the last full render's) keeps the preview
+            // owner 2026-12-29 (quality before drag speed): zoomed so far that the preview would be enlarged, a Drag is the full render, the
+            // picture the Release shows; at a smaller zoom the preview is enough, as in Fit (spec item 154). A mask being painted or moved (its parts differ from the last full render's) keeps the preview
             // (owner 2026-12-21: speed while painting).
-            full_drag = job.kind == JobKind::Drag && view_.one_to_one &&
+            full_drag = job.kind == JobKind::Drag && preview_too_small() &&
                         (!full_settings_ || std::ranges::equal(full_settings_->masks, settings_.masks, {}, &Mask::parts, &Mask::parts));
             lens_approx = job.kind == JobKind::Drag && !full_drag && warp_drag(screen_geo(settings_), settings_);
             if (!lens_approx) {
@@ -811,6 +872,7 @@ void RenderThread::run_job(Job& job) {
                 render_preview(preview_peek_ ? peek_settings() : settings_, true, lens_approx);
                 shown_ = Source::Preview;
             } else {
+                if (job.kind == JobKind::Release) film_wipe(f);   // first: the film render is then made once
                 if (full_drag) render_visible();
                 else render_full(settings_);
                 shown_ = Source::Full;
@@ -975,6 +1037,14 @@ void RenderThread::render_preview(const RenderSettings& s, bool drag, bool lens_
         throw;
     }
     g.preview.set_drag_lite(false);
+}
+
+bool RenderThread::preview_too_small() {
+    if (!view_.one_to_one) return false;
+    const Pipeline& full = gpu_->full;
+    const VkExtent2D e = gpu_->presenter.ensure_extent();
+    return drag_needs_full(view_, std::max(full.width(), full.height()),
+                           preview_long_side(full.width(), full.height(), int(e.width), int(e.height), fit_inset()));
 }
 
 // The full pipeline with s; full_settings_ names what its output holds (unknown while it runs or after a throw).
@@ -1155,8 +1225,16 @@ void RenderThread::show(FrameTimes& f) {
                                                         : PxSize{gpu_->full.width(), gpu_->full.height()};
     if (ring && (view_.one_to_one || ring->key.img_w != picture.w || ring->key.img_h != picture.h)) ring.reset();
     if (ring) inset.mx = ring->mx, inset.my = ring->my;
+    const bool pictures = upload_wipe();
+    const bool wipe = view_.marks.wipe && !view_.marks.crop && !view_.marks.guides && (shown_ == Source::Full || shown_ == Source::Preview) &&
+                      (view_.marks.wipe->film ? film_wipe(f) : pictures);
+    if (!film_wipe_on() && film_wipe_key_) {
+        film_wipe_key_.reset();
+        gpu_->film_wipe.reset();
+    }
+    f.wipe = wipe;
     // P11-R16: the split (the film render or a drag's preview on screen, the film-less peek not held)
-    const bool split = view_.marks.split && !view_.marks.crop && !view_.marks.guides && !peek_on() &&   // not in crop mode (P15c-R5), nor with the Guided tool (plan 21)
+    const bool split = !wipe && view_.marks.split && !view_.marks.crop && !view_.marks.guides && !peek_on() &&   // not in crop mode (P15c-R5), nor with the Guided tool (plan 21)
                        (shown_ == Source::Full || shown_ == Source::Preview) && ensure_before(f);
     f.split = split;
     // P-N5: `\` on a photo with a film shows the same settings with film None, rendered by the pipeline on screen: the full
@@ -1203,6 +1281,7 @@ void RenderThread::show(FrameTimes& f) {
 void RenderThread::draw(int cw, int ch, const ViewState& view, FrameTimes& f, const display::CanvasCard& card,
                         display::FitInset inset, const gpu::Buffer* overlay, bool split) {
     Gpu& g = *gpu_;
+    split_drawn_ = split;
     const Mat3 unused{};   // the matrix is only read for CanvasSource::LinearAces (never drawn by the app)
     if (shown_ == Source::None) {   // background only: the view starts beyond the 1x1 image, so no pixel reads it
         g.canvas.draw(g.blank, display::CanvasSource::Encoded, 1, 1, 0, unused, display::CanvasView{1, 2, 2}, 1, 1, cw, ch,
@@ -1261,7 +1340,72 @@ void RenderThread::draw(int cw, int ch, const ViewState& view, FrameTimes& f, co
         g.canvas.draw(p.output(), display::CanvasSource::Encoded, p.width(), p.height(), 0, unused, v, w, h, cw, ch, card,
                       overlay, marks);
     }
+    if (f.wipe) {   // B over it: the same pass, its own rectangle and marks (not the mask's m nor the clipping cover: they are A's)
+        const bool film = view.marks.wipe->film;
+        const int bw = film ? film_wipe_key_->w : g.wipe_for->w, bh = film ? film_wipe_key_->h : g.wipe_for->h;
+        const display::CanvasView bv = view_of(wipe_view(view, w, h, bw, bh), bw, bh, cw, ch, inset);
+        display::CanvasMarks bm = view_marks(view.marks, bw, bh, bv.scale, nullptr, 0, 0, false);
+        bm.wipe = wipe_share(*view.marks.wipe, wipe_area(view, w, h, bw, bh, cw, ch, inset));
+        g.canvas.draw(film ? *g.film_wipe : *g.wipe, film ? display::CanvasSource::Encoded : display::CanvasSource::Bgra8, bw, bh, 0, unused, bv, bw, bh, cw, ch, card, overlay, bm);
+    }
     f.width = p.width(), f.height = p.height();
+}
+
+bool RenderThread::film_wipe(FrameTimes& f) {
+    if (!photo_ || !film_wipe_on()) return false;
+    Gpu& g = *gpu_;
+    RenderSettings none = settings_;   // peek_settings' film None
+    none.film = "";
+    none.ae_ev = 0;
+    const BeforeKey key{photo_gen_, none, gamut_, g.full.width(), g.full.height()};
+    if (film_wipe_key_ != key) {
+        if (f.kind == JobKind::Drag) return g.film_wipe && film_wipe_key_ && film_wipe_key_->generation == photo_gen_;   // made again at the Release
+        film_wipe_key_.reset();
+        if (full_settings_ != none || full_area_) {
+            if (shown_ == Source::Full && peek_on() && full_settings_ == settings_) film_readers(f);
+            render_full(none);
+        }
+        peeking_ = true;
+        const VkDeviceSize bytes = VkDeviceSize(key.w) * VkDeviceSize(key.h) * 3 * sizeof(float);
+        try {
+            if (!g.film_wipe || g.film_wipe->size() < bytes) {
+                g.film_wipe.reset();
+                with_room([&] { g.film_wipe = std::make_unique<gpu::Buffer>(g.ctx, bytes, gpu::Memory::Device); }, bytes);
+            }
+            gpu::copy_buffer(g.ctx, const_cast<gpu::Buffer&>(g.full.output()), *g.film_wipe, bytes);
+        } catch (const gpu::GpuMemoryShort&) {
+            g.film_wipe.reset();
+            status(std::wstring(tr(Str::ErrorGpuMemory)));
+        }
+        film_wipe_key_ = key;
+    }
+    return g.film_wipe != nullptr;
+}
+
+bool RenderThread::upload_wipe() {
+    Gpu& g = *gpu_;
+    std::shared_ptr<const WipePicture> want;
+    {
+        std::lock_guard lk(mu_);
+        want = wipe_;
+    }
+    if (g.wipe_for == want) return g.wipe != nullptr;
+    g.wipe.reset();
+    g.wipe_for = want;
+    if (!want) return false;
+    const VkDeviceSize bytes = VkDeviceSize(want->bgra.size()) * sizeof(uint32_t);
+    try {
+        gpu::Buffer host(g.ctx, bytes, gpu::Memory::Host);
+        std::memcpy(host.data(), want->bgra.data(), size_t(bytes));
+        auto buf = std::make_unique<gpu::Buffer>(g.ctx, bytes, gpu::Memory::Device);
+        gpu::copy_buffer(g.ctx, host, *buf, bytes);
+        g.ctx.flush();   // host goes out of scope
+        g.wipe = std::move(buf);
+    } catch (const gpu::GpuMemoryShort&) {
+        status(std::wstring(tr(Str::ErrorGpuMemory)));
+        return false;
+    }
+    return true;
 }
 
 // P8-R29, P11-R13: a Host buffer the canvas pass reads (pack_overlays: the film border's pieces, then the slots of generation
@@ -1324,6 +1468,7 @@ bool RenderThread::ensure_before(FrameTimes& f) {
     before.transform = input_tf_.value_or(Transform{});    // plan 21: and its transform (what the input was made through: the effective one when it acts)
     put_masks(g.preview, before, false);   // plan 24: the start's masks; before.geometry is the input's own already
     g.preview.set_mask_view(-1);
+    put_marks(g.preview, before, photo_->image);
     g.preview.configure(before);
     with_room([&] { g.preview.render_gpu(px_for(g.preview, before)); },   // the preview's stage caches now hold these settings: the next Drag renders from the input
               screen_grows(g.preview_held, uint64_t(bw) * uint64_t(bh), before));
@@ -1432,6 +1577,7 @@ void RenderThread::card(const Job& job, FrameTimes& f) {
                     g.cards.set_input_downscaled(g.full, kCardLongSide);
                 }
                 card_px = px_for(g.cards, job.settings);
+                put_marks(g.cards, job.settings, photo_->image);
                 g.cards.configure(job.settings);
                 with_room([&] { g.cards.render_gpu(card_px); });
                 cards_gen_ = photo_gen_;
@@ -1446,6 +1592,7 @@ void RenderThread::card(const Job& job, FrameTimes& f) {
                 else
                     card_px = set_reduced_through(g.cards, reduce_aces(img, reduced_long_side(img.width, img.height, job.settings.geometry, kCardLongSide)),
                                                   source, job.settings.geometry, job.settings.lens, job.settings.transform, job.settings.film_format_mm);
+                put_marks(g.cards, job.settings, photo_->image);
                 g.cards.configure(job.settings);
                 with_room([&] { g.cards.render_gpu(card_px); });
             }
@@ -1553,6 +1700,7 @@ void RenderThread::thumb(const Job& job, FrameTimes& f) {
         // (reduce_aces_warped's included); the m is never viewed here
         const std::array<int, 2> u = job.photo ? job.photo->upright() : photo_->upright();
         set_masks_of(p, own ? own.get() : &g.planes, job.settings, u[0], u[1], false);
+        put_marks(p, job.settings, job.photo ? job.photo->image : photo_->image);
         p.configure(job.settings);
         with_room([&] { p.render_gpu(px); });
         f.rendered = Clock::now();
@@ -1767,7 +1915,12 @@ void RenderThread::batch(Job& job) {
                 std::lock_guard lk(frames_mu_);
                 ++stats_.batch_borrowed;
             }
-            px = render(g.full);
+            try {
+                px = render(g.full);
+            } catch (const gpu::GpuMemoryShort&) {   // it keeps the size of the largest photo so far: once more at this one's own
+                g.full.free_image(), g.full_held = 0;
+                px = render(g.full);
+            }
         }
     } catch (const gpu::GpuMemoryShort&) {
         px = {};

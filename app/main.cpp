@@ -1,6 +1,7 @@
 // otaru.exe: the Qt app shell (plan 7). Manifest from app.rc.
 #include <QApplication>
 #include <QByteArray>
+#include <QColorSpace>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMessageBox>
@@ -8,6 +9,8 @@
 #include <QRect>
 #include <QScreen>
 #include <QStringList>
+#include <QStyleHints>
+#include <QSurfaceFormat>
 #include <QWidget>
 #include <QWindow>
 
@@ -28,6 +31,7 @@
 #include "app/strings.hpp"
 #include "app/style.hpp"
 #include "app/widgets.hpp"
+#include "engine/paths.hpp"
 
 using namespace otaru::app;
 
@@ -77,7 +81,14 @@ int main(int argc, char** argv) {
         qputenv("QT_QPA_PLATFORM", style::kPlatformOption);
     else
         std::fprintf(stderr, "otaru: QT_QPA_PLATFORM is set; UI text may be hinted\n");
+    if (otaru::kMac) {   // every window is marked sRGB, and the system matches it to the monitor (Windows: style::set_ui_monitor)
+        QSurfaceFormat f = QSurfaceFormat::defaultFormat();
+        f.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        QSurfaceFormat::setDefaultFormat(f);
+    }
     QApplication app(argc, argv);
+    // A Mac moves the focus to text boxes alone by itself: when the picture leaves the screen, one would take it and the keys meant for the grid.
+    QGuiApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);   // Windows' own way
     QApplication::setWindowIcon(style::app_window_icon());   // the owner's icon; before any window
     style::apply();   // P8-R2, P8-R3: Fusion, Dark Gray, the font; before any window (the usage error box too)
     // P8-R9 (Task 7 fix round 1): a click on the canvas is a click within Windows' own drag threshold, not Qt's 10.
@@ -139,6 +150,7 @@ int main(int argc, char** argv) {
     w.set_carry_settings(saved.carry_settings);   // P8-R35, the same
     w.set_auto_exposure(saved.auto_exposure);     // P11-R7, the same
     w.set_ai_control(saved.ai_control);           // plan 33 task 4, the same; a self-test never reads app.json, so its window has it off
+    w.set_ai_catalogs(saved.ai_all_catalogs, saved.ai_catalogs);   // the same
     w.set_copy_mask(saved.copy_mask);             // P14-R2: the Copy Settings window's last choice, the same
     w.set_grid_cell(saved.grid_cell);             // plan 14c task 6: the grid's cell size, the same
     w.set_grid_masonry(saved.grid_masonry);       // the grid's layout, the same
@@ -179,6 +191,7 @@ int main(int argc, char** argv) {
     w.set_mask_overlay_pref_loaded(saved.mask_overlay);   // plan 24 task 8
     w.set_brush_sets_loaded(saved.brush_sets);            // plan 24 task 11
     w.set_import_options(saved.import);                   // plan 27 task 4 (R12)
+    w.set_network_places(saved.network_places);           // before the start catalog, which may name another one
     w.set_standard_limit_gib(saved.standard_limit_gib);   // plan 22c (R3): before the start catalog makes its store
     // P8-R30 (pre-flight 3 F46): before the window has its size; the minimum width follows, the width stays, held to
     // the screen's work area (fix round 1, M4).

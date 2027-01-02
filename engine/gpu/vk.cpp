@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -43,7 +44,29 @@ uint32_t host_type(const VkPhysicalDeviceMemoryProperties& mp, uint32_t bits) { 
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 
-constexpr uint32_t kMaxSets = 4096, kMaxDescriptors = kMaxSets * 8, kMaxQueries = 8192;   // per flush
+constexpr uint32_t kMaxSets = 4096, kMaxDescriptors = kMaxSets * 8, kMaxQueries = 4096;   // per flush (4096 timestamps are the most a Mac gives)
+
+// A SPIR-V module with NoContraction on every float add, subtract and multiply (OpFAdd, OpFSub, OpFMul, the vector and matrix products and
+// OpDot): each is rounded by itself. A driver that fuses them (Mesa's KosmicKrisp) does so where it likes, so the same line of two shaders,
+// or of one shader with another part switched on, gave other last bits.
+std::vector<uint32_t> unfused(const std::vector<uint32_t>& in) {
+    std::vector<uint32_t> marks;
+    std::set<uint32_t> marked;   // `precise` in the source: a second mark is not allowed
+    size_t types = 0;   // the first instruction after the decorations: they go in front of it
+    for (size_t at = 5; at < in.size();) {
+        const uint32_t op = in[at] & 0xFFFF, n = in[at] >> 16;
+        if (n == 0 || at + n > in.size()) throw std::runtime_error("bad SPIR-V");
+        if (!types && op >= 19 && op <= 39) types = at;   // OpTypeVoid .. OpTypeForwardPointer
+        if (op == 71 && n == 3 && in[at + 2] == 42) marked.insert(in[at + 1]);   // OpDecorate %id NoContraction
+        if ((op == 129 || op == 131 || op == 133 || (op >= 142 && op <= 148)) && n >= 3 && !marked.contains(in[at + 2]))
+            marks.insert(marks.end(), {3u << 16 | 71, in[at + 2], 42});
+        at += n;
+    }
+    std::vector<uint32_t> out(in.begin(), in.begin() + ptrdiff_t(types));
+    out.insert(out.end(), marks.begin(), marks.end());
+    out.insert(out.end(), in.begin() + ptrdiff_t(types), in.end());
+    return out;
+}
 
 int device_rank(VkPhysicalDeviceType t) {
     switch (t) {
@@ -84,7 +107,7 @@ int choose_device(const std::vector<DeviceCandidate>& c) {
     return best;
 }
 
-std::filesystem::path shader_path(const std::string& name) { return exe_dir() / "shaders" / (name + ".spv"); }
+std::filesystem::path shader_path(const std::string& name) { return resource_dir() / "shaders" / (name + ".spv"); }
 
 // ---------------------------------------------------------------- Context
 
@@ -95,7 +118,7 @@ Context::Context(bool validation, bool present) {
         if (validation) inst_ext.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         if (present) {
             inst_ext.push_back("VK_KHR_surface");
-            inst_ext.push_back("VK_KHR_win32_surface");
+            inst_ext.push_back(kWindowSurface);
         }
         if (validation) {
             uint32_t n = 0;
@@ -186,6 +209,11 @@ Context::Context(bool validation, bool present) {
         max_shared_ = props.limits.maxComputeSharedMemorySize;
         max_invocations_ = props.limits.maxComputeWorkGroupInvocations;
         max_size_x_ = props.limits.maxComputeWorkGroupSize[0];
+        auto driver = info<VkPhysicalDeviceDriverProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES);
+        auto props2 = info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+        props2.pNext = &driver;
+        vkGetPhysicalDeviceProperties2(physical_, &props2);
+        unfuse_ = driver.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP;
 
         timestamp_ms_ = double(props.limits.timestampPeriod) * 1e-6;
         uint32_t n_fam = 0;
@@ -276,6 +304,12 @@ bool Context::memory_budget(uint64_t& usage, uint64_t& budget) const {
             usage += b.heapUsage[h];
             budget += b.heapBudget[h];
         }
+    if (const std::optional<uint64_t> more = shared_memory_free()) {   // the Mac's driver counts only untouched pages as free: 1.8 of 28 GB
+        uint64_t heap = 0;
+        for (uint32_t h = 0; h < p.memoryProperties.memoryHeapCount; ++h) heap += p.memoryProperties.memoryHeaps[h].size;
+        usage = counters_.device_bytes;
+        budget = std::min(heap, usage + *more);
+    }
     if (budget_limit_) budget = std::min(budget, budget_limit_);
     return true;
 }
@@ -325,6 +359,7 @@ std::string Context::scope_label(const std::string& name) const {
 
 VkCommandBuffer Context::record(uint32_t descriptors) {
     rethrow_deferred();
+    if (kMac && profiling_) flush();   // Metal gives no times inside a batch (all alike): one command a batch, timed as a whole
     if (pending_ && (sets_used_ + (descriptors ? 1 : 0) > kMaxSets || descriptors_used_ + descriptors > kMaxDescriptors ||
                      (profiling_ && queries_used_ + 2 > kMaxQueries)))
         flush();
@@ -385,8 +420,10 @@ void Context::flush() {
         auto si = info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cmd_;
+        const auto t0 = Clock::now();
         vk_check(vkQueueSubmit(queue_, 1, &si, fence_), "vkQueueSubmit");
         vk_check(vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+        const double batch_ms = ms_since(t0);
         vk_check(vkResetFences(device_, 1, &fence_), "vkResetFences");
         ++counters_.submits;
         vk_check(vkResetDescriptorPool(device_, set_pool_, 0), "vkResetDescriptorPool");
@@ -397,7 +434,7 @@ void Context::flush() {
                      "vkGetQueryPoolResults");
             for (auto& r : pending_records_)
                 records_.push_back({std::move(r.label),
-                                    double((t[r.query + 1] - t[r.query]) & timestamp_mask_) * timestamp_ms_, r.wall_ms});
+                                    kMac ? batch_ms : double((t[r.query + 1] - t[r.query]) & timestamp_mask_) * timestamp_ms_, r.wall_ms});
         }
     } catch (...) {
         done();
@@ -481,7 +518,7 @@ Buffer::~Buffer() {
 
 void copy_buffer(Context& ctx, Buffer& src, Buffer& dst, VkDeviceSize bytes) { copy_buffer(ctx, src, dst, bytes, 0, 0); }
 
-void copy_buffer(Context& ctx, Buffer& src, Buffer& dst, VkDeviceSize bytes, VkDeviceSize src_offset, VkDeviceSize dst_offset) {
+void copy_buffer(Context& ctx, const Buffer& src, Buffer& dst, VkDeviceSize bytes, VkDeviceSize src_offset, VkDeviceSize dst_offset) {
     if (src_offset > src.size() || bytes > src.size() - src_offset || dst_offset > dst.size() || bytes > dst.size() - dst_offset)
         throw std::runtime_error("copy_buffer: range exceeds a buffer");
     const auto t0 = Clock::now();
@@ -506,7 +543,8 @@ void copy_buffer(Context& ctx, Buffer& src, Buffer& dst, VkDeviceSize bytes, VkD
 
 // ---------------------------------------------------------------- Kernel
 
-Kernel::Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_count, uint32_t push_bytes)
+Kernel::Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_count, uint32_t push_bytes,
+               std::optional<uint32_t> constant0)
     : ctx_(ctx), buffer_count_(buffer_count), push_bytes_(push_bytes), name_(utf8_of(spv.stem().native())) {
     VkDevice dev = ctx_.device();
     try {
@@ -518,9 +556,10 @@ Kernel::Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_c
         f.seekg(0);
         f.read(reinterpret_cast<char*>(code.data()), bytes);
         if (!f) throw std::runtime_error("cannot read shader " + utf8_of(spv.native()));
+        if (ctx_.unfuse()) code = unfused(code);
 
         auto smci = info<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
-        smci.codeSize = static_cast<size_t>(bytes);
+        smci.codeSize = code.size() * 4;
         smci.pCode = code.data();
         vk_check(vkCreateShaderModule(dev, &smci, nullptr, &shader_), "vkCreateShaderModule");
 
@@ -543,6 +582,9 @@ Kernel::Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_c
         auto cpci = info<VkComputePipelineCreateInfo>(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
         cpci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT,
                       shader_, "main", nullptr};
+        const VkSpecializationMapEntry entry{0, 0, sizeof(uint32_t)};
+        const VkSpecializationInfo spec{1, &entry, sizeof(uint32_t), constant0 ? &*constant0 : nullptr};
+        if (constant0) cpci.stage.pSpecializationInfo = &spec;
         cpci.layout = pipeline_layout_;
         cpci.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;   // DispatchArea
         vk_check(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline_),

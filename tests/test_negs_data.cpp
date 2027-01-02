@@ -7,8 +7,12 @@
 #include "engine/paths.hpp"
 #include "engine/profile.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include <CommonCrypto/CommonDigest.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -24,7 +28,11 @@ namespace fs = std::filesystem;
 
 static std::string sha256_hex(const std::vector<uint8_t>& data) {
     uint8_t digest[32] = {};
+#ifdef _WIN32
     CHECK(BCRYPT_SUCCESS(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, PUCHAR(data.data()), ULONG(data.size()), digest, 32)));
+#else
+    CC_SHA256(data.data(), CC_LONG(data.size()), digest);
+#endif
     static const char* hex = "0123456789abcdef";
     std::string s;
     for (uint8_t b : digest) s += hex[b >> 4], s += hex[b & 15];

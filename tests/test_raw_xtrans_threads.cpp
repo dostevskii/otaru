@@ -2,18 +2,23 @@
 // decode_as_shot of the Fujifilm X-T5 (CC0 samples) and the six X-Trans RAFs of the Fujifilm samples (the GFX 50S is Bayer), hashed
 // with FNV-1a 64 as raw_decode_hashes does: once on one thread, then three times on the default thread count. Every hash equals the
 // row recorded on one thread with the unpatched LibRaw (its sequential tile order, which rawpy follows too).
+// Plan 37 task 4: the same rows from the graphics card (engine/xtrans.cpp), four photos at once too.
 // argv: <CC0 samples dir> <Fujifilm samples dir> [--record]   (--record: one thread, prints the rows, compares nothing)
 #include "check.hpp"
+#include "engine/xtrans.hpp"
 #include "raw/raw_decode.hpp"
 
 #include <omp.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace otaru::raw;
@@ -30,6 +35,13 @@ const Row kTable[] = {
     {1, "Fujifilm_X-H2S_14bit_compressed_32.RAF", 0xF0852ADEA2908330ull},
     {1, "Fujifilm_X-H2_14bit_compressed_32.RAF", 0xE4F276A6CD02E7C7ull},
 };
+
+std::atomic<int> on_card{0};
+bool counted(const otaru::XtransJob& job) noexcept {
+    const bool done = otaru::xtrans_on_card(job);
+    on_card += done;
+    return done;
+}
 
 uint64_t decode_hash(const fs::path& path, int threads) {
     omp_set_num_threads(threads);
@@ -56,6 +68,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: test_raw_xtrans_threads <CC0 samples dir> <Fujifilm samples dir> [--record]\n");
         return 2;
     }
+    otaru::xtrans_card = nullptr;   // the CPU first
     const bool record = argc > 3 && std::strcmp(argv[3], "--record") == 0;
     const int many = omp_get_max_threads();
     std::printf("default thread count %d\n", many);
@@ -72,5 +85,18 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; ++i) CHECK(decode_hash(path, many) == r.rgb);
     }
     omp_set_num_threads(many);
+    if (record) return check_result();
+    std::printf("on the graphics card\n");
+    otaru::xtrans_card = counted;
+    int photos = 0;
+    for (const Row& r : kTable) {
+        for (int i = 0; i < 2; ++i, ++photos) CHECK(decode_hash(fs::path(argv[1 + r.dir]) / r.name, many) == r.rgb);
+    }
+    {   // as a batch export does
+        std::vector<std::jthread> four;
+        for (int t = 0; t < 4; ++t, ++photos) four.emplace_back([&, t] { CHECK(decode_hash(fs::path(argv[1 + kTable[t].dir]) / kTable[t].name, 2) == kTable[t].rgb); });
+    }
+    std::printf("%d of %d photos on the card\n", on_card.load(), photos);
+    CHECK_EQ(on_card.load(), photos);
     return check_result();
 }

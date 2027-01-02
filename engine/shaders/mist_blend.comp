@@ -1,11 +1,11 @@
 #version 450
 // out = (1 - p_s) img + p_s blur in place on an H x W x 3 float image (diffusion.py:639), with the blurs of the
-// convolved grid g at (y + r, x + r) (engine/mist.hpp), after its inverse FFT. mode 0 (the R + iG product): R = Re g,
+// convolved grid g at (y, x + r) (engine/mist.hpp), after its inverse FFT. mode 0 (the R + iG product): R = Re g,
 // G = Im g; mode 1 (the B product): B = Re g; mode 2 (one lane, a BW image): R, G, B each blended with Re g. Each mode
 // writes only its channels.
 // s > 1 (plan 23 P23-R2: drag frames): the grid is of the s times smaller image (mist_pad.comp), ceil(width / s) x
 // ceil(height / s); the blur at a full pixel is read bilinearly at its centre's place in the small image,
-// ((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) clamped to it. s == 1: g at (y + r, x + r) itself.
+// ((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) clamped to it. s == 1: g at (y, x + r) itself.
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(std430, binding = 0) readonly buffer G { vec2 g[]; };
 layout(std430, binding = 1) buffer Img { float img[]; };
@@ -24,10 +24,10 @@ void main() {
         vec2 u = clamp((vec2(c) + 0.5) / float(p.s) - 0.5, vec2(0.0), vec2(float(w2 - 1u), float(h2 - 1u)));
         uvec2 a = uvec2(u), b = min(a + 1u, uvec2(w2 - 1u, h2 - 1u));
         vec2 f = u - vec2(a);
-        uint r0 = (a.y + p.r) * p.nx + p.r, r1 = (b.y + p.r) * p.nx + p.r;
+        uint r0 = a.y * p.nx + p.r, r1 = b.y * p.nx + p.r;
         v = mix(mix(g[r0 + a.x], g[r0 + b.x], f.x), mix(g[r1 + a.x], g[r1 + b.x], f.x), f.y);
     } else {
-        v = g[(c.y + p.r) * p.nx + c.x + p.r];
+        v = g[c.y * p.nx + c.x + p.r];
     }
     if (p.mode == 0u) {
         img[k] = p.keep * img[k] + p.add * v.x;

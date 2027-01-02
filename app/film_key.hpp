@@ -33,8 +33,9 @@ uint64_t standard_tag(uint64_t photo_id, const RenderSettings& shown, OutputGamu
 // 1: plan 29, the brush stroke rule (existing brush masks look different).
 // 2: a picture file's tone curve is undone when it is opened (JPEG, PNG, TIFF, HEIC look different).
 // 3: LibRaw a8f6488f, whose colours for newer cameras (Canon R6 Mark III, Fujifilm GFX100RF and X-E5, Panasonic S1 II) are other ones.
-inline constexpr int kRenderRev = 3;
-// The build's version string, "-r", kRenderRev, "-", and 16 hex digits of the hash of the data folder's files' relative path, size and mtime;
+// 4: the film exposure rounds the same way every time (expose.comp is `precise`): the last bits of every picture with a film differ.
+inline constexpr int kRenderRev = 4;
+// "0.1.2-r", kRenderRev, "-", and 16 hex digits of the hash of the data folder's files' relative path, size and mtime;
 // calculated once per process from data_dir(). engine_stamp_of(dir) is the same for any folder (tests).
 const std::string& engine_stamp();
 std::string engine_stamp_of(const std::filesystem::path& data_dir);

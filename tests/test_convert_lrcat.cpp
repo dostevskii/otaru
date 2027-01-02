@@ -21,6 +21,7 @@
 #include "convert/lrcat.hpp"
 #include "convert/resolve.hpp"
 #include "convert/write_catalog.hpp"
+#include "engine/paths.hpp"
 #include "tests/check.hpp"
 #include "tests/convert_fixture.hpp"
 
@@ -372,6 +373,7 @@ void lock_refused() {
 }
 
 void open_elsewhere_refused() {
+    if (otaru::kMac) return;   // a sharing violation is Windows'; Lightroom's own .lock is lock_refused's
     Rig rig;
     rig.photo("a");
     const convert_test::Stamp before = FolderStamp(rig.lr);   // `b` still has it open
@@ -528,6 +530,7 @@ void source_untouched_cancel() {
 
 // Something keeps a file of the temp folder open: whatever the outcome, the folder is named.
 void temp_left_named() {
+    if (otaru::kMac) return;   // a Mac removes a file that is open
     enum class End { Ok, Fail, Cancel };
     for (const End end : {End::Ok, End::Fail, End::Cancel}) {
         Rig rig;
@@ -833,8 +836,9 @@ void relative_root() {
     const auto root_of = [&](const wchar_t* n) { return named(c, n) ? c.roots[named(c, n)->root] : SourceRoot{}; };
     CHECK(root_of(L"deep").original == L"Q:/was/here/" && root_of(L"deep").folder.lexically_normal() == (rig.photos / L"").lexically_normal());
     CHECK(named(c, L"deep") && fs::path(named(c, L"deep")->relative) == fs::path(L"2024/trip/deep.ARW"));
-    CHECK(root_of(L"m").original == L"/Volumes/Photos/" && root_of(L"m").folder.empty());
-    CHECK(root_of(L"g").folder == fs::path(L"Q:/gone/"));
+    // a root written as this system writes one is kept though it is not there; the other system's is left for the user
+    CHECK(root_of(L"m").original == L"/Volumes/Photos/" && root_of(L"m").folder == (otaru::kMac ? fs::path(L"/Volumes/Photos/") : fs::path()));
+    CHECK(root_of(L"g").folder == (otaru::kMac ? fs::path() : fs::path(L"Q:/gone/")));
     CHECK(root_of(L"s").original == L"//?/Q:/photos/" && root_of(L"s").folder.empty());
 }
 
@@ -874,7 +878,7 @@ void rooted_relative_refused() {
     const SourceCatalog c = rig.read();
     CHECK_EQ(c.roots.size(), rooted.size() + 1);
     for (const SourceRoot& r : c.roots)
-        if (r.original.starts_with(L"Q:/gone")) CHECK(r.folder == fs::path(r.original));
+        if (r.original.starts_with(L"Q:/gone")) CHECK(r.folder == (otaru::kMac ? fs::path() : fs::path(r.original)));
 }
 
 // Without the table of members the plain collections go (the table is named), the smart ones are made from their rules all the same.

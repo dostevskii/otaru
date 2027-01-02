@@ -58,7 +58,7 @@ public:
 class Context {
 public:
     // Throws std::runtime_error on failure. validation=true enables VK_LAYER_KHRONOS_validation and a debug messenger.
-    // present=true also enables VK_KHR_surface + VK_KHR_win32_surface and VK_KHR_swapchain (display::Presenter).
+    // present=true also enables VK_KHR_surface + the system's own (kWindowSurface) and VK_KHR_swapchain (display::Presenter).
     explicit Context(bool validation, bool present = false);
     ~Context();
     Context(const Context&) = delete;
@@ -76,6 +76,7 @@ public:
     uint32_t max_compute_shared_memory() const { return max_shared_; }   // maxComputeSharedMemorySize in bytes
     uint32_t max_compute_invocations() const { return max_invocations_; }   // maxComputeWorkGroupInvocations
     uint32_t max_compute_size_x() const { return max_size_x_; }   // maxComputeWorkGroupSize[0]
+    bool unfuse() const { return unfuse_; }   // the driver fuses multiply and add where it likes: Kernel marks the shaders
 
     // Submits the recorded commands (if any), waits, resets the per-flush descriptor pool and resolves the timestamps.
     void flush();
@@ -117,7 +118,7 @@ private:
     friend class Buffer;
     friend class Kernel;
     friend class ProfileScope;
-    friend void copy_buffer(Context&, Buffer&, Buffer&, VkDeviceSize, VkDeviceSize, VkDeviceSize);
+    friend void copy_buffer(Context&, const Buffer&, Buffer&, VkDeviceSize, VkDeviceSize, VkDeviceSize);
     // The shared command buffer, begun on first use. Flushes first when `descriptors` more would overflow the descriptor
     // pool (or a timestamp pair the query pool); `descriptors` is 0 for a copy.
     VkCommandBuffer record(uint32_t descriptors);
@@ -140,6 +141,7 @@ private:
     uint32_t max_shared_ = 0;
     uint32_t max_invocations_ = 0;
     uint32_t max_size_x_ = 0;
+    bool unfuse_ = false;
     std::atomic<uint32_t> errors_{0};
     bool profiling_ = false;
     bool has_memory_budget_ = false;
@@ -233,7 +235,9 @@ private:
 // Compute pipeline with buffer_count storage buffers (binding 0..N-1) and a push constant block.
 class Kernel {
 public:
-    Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_count, uint32_t push_bytes);
+    // constant0: the shader's specialization constant 0 (a 32-bit one); without it the shader's own value.
+    Kernel(Context& ctx, const std::filesystem::path& spv, uint32_t buffer_count, uint32_t push_bytes,
+           std::optional<uint32_t> constant0 = std::nullopt);
     ~Kernel();
     Kernel(const Kernel&) = delete;
     Kernel& operator=(const Kernel&) = delete;
@@ -257,9 +261,9 @@ private:
 // Records vkCmdCopyBuffer of the first `bytes` bytes with a barrier on each side; does not submit (like Kernel::dispatch).
 void copy_buffer(Context& ctx, Buffer& src, Buffer& dst, VkDeviceSize bytes);
 // The same for the `bytes` bytes at src_offset of src into dst at dst_offset (a region, e.g. one pixel).
-void copy_buffer(Context& ctx, Buffer& src, Buffer& dst, VkDeviceSize bytes, VkDeviceSize src_offset, VkDeviceSize dst_offset);
+void copy_buffer(Context& ctx, const Buffer& src, Buffer& dst, VkDeviceSize bytes, VkDeviceSize src_offset, VkDeviceSize dst_offset);
 
-// exe_dir() / "shaders" / (name + ".spv")
+// resource_dir() / "shaders" / (name + ".spv")
 std::filesystem::path shader_path(const std::string& name);
 
 }  // namespace otaru::gpu

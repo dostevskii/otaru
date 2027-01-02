@@ -8,7 +8,7 @@
 #include <QLocalSocket>
 #include <QPointer>
 
-#include <windows.h>
+#include "app/files.hpp"
 
 namespace otaru::app {
 
@@ -33,12 +33,10 @@ void AiChannel::set_on(bool on) {
 void AiChannel::listen() {
     if (server_.isListening() || name_.empty()) return;
     if (!first_) {
-        // The mutex is only looked at for its being there: a name that is taken means another OTARU of this folder listens, and it ends with that process
-        const HANDLE m = CreateMutexW(nullptr, FALSE, (L"Global\\" + name_).c_str());
-        if (m && GetLastError() == ERROR_ALREADY_EXISTS) CloseHandle(m);
-        else first_ = m;
+        first_ = hold_name(name_);   // taken: another OTARU of this folder listens
         if (!first_) return;
     }
+    drop_dead_pipe(name_);
     server_.listen(QString::fromStdWString(name_));
 }
 
@@ -49,14 +47,14 @@ void AiChannel::stop() {
         s->deleteLater();
     }
     server_.close();
-    if (first_) CloseHandle(std::exchange(first_, nullptr));
+    if (first_) release_name(std::exchange(first_, nullptr));
 }
 
 void AiChannel::accept() {
     const int64_t noticed = now_filetime();
     while (QLocalSocket* const s = server_.nextPendingConnection()) {
         if (server_.findChildren<QLocalSocket*>().size() > kMaxOpen ||
-            !is_peer(reinterpret_cast<void*>(s->socketDescriptor()), PipeEnd::Client, client_, noticed)) {
+            !is_peer(s->socketDescriptor(), PipeEnd::Client, client_, noticed)) {
             s->abort();
             delete s;
             continue;

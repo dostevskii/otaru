@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include "app/catalog.hpp"
 #include "app/edits.hpp"
@@ -209,7 +211,7 @@ void orphans_named() {
     make_file(rig.photos / L"clip.mov", "a film");
     rig.folder();
     CHECK_EQ(rig.report.count(Loss::XmpOther), size_t(4));
-    for (const wchar_t* n : {L"photos\\gone.xmp", L"photos\\clip.xmp", L"only\\here.xmp", L"photos\\a.jpg.xmp"}) CHECK(mentions(rig.report, Loss::XmpOther, n));
+    for (const wchar_t* n : {L"photos/gone.xmp", L"photos/clip.xmp", L"only/here.xmp", L"photos/a.jpg.xmp"}) CHECK(mentions(rig.report, Loss::XmpOther, fs::path(n).make_preferred().wstring()));
     for (const LossItem& i : rig.report.losses[size_t(Loss::XmpOther)]) CHECK(i.why == tr(Str::ConvertXmpNoPhoto));
     rig.report = {};
     rig.folder(false);
@@ -301,6 +303,7 @@ void scan_capped() {
 
 // An elevated shell hands a test the backup privilege, which reads past a deny entry: this process gives it up.
 void drop_backup_privilege() {
+#ifdef _WIN32
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token)) return;
     for (const wchar_t* name : {L"SeBackupPrivilege", L"SeRestorePrivilege"}) {
@@ -308,6 +311,17 @@ void drop_backup_privilege() {
         if (LookupPrivilegeValueW(nullptr, name, &p.Privileges[0].Luid)) AdjustTokenPrivileges(token, FALSE, &p, 0, nullptr, nullptr);
     }
     CloseHandle(token);
+#endif
+}
+
+// A folder that may be entered but not listed (may = false), or listed again
+void may_list(const fs::path& dir, bool may) {
+#ifdef _WIN32
+    const std::wstring shut = L"\"" + dir.wstring() + L"\"";
+    CHECK(_wsystem((L"icacls " + shut + (may ? L" /remove:d \"%USERNAME%\"" : L" /deny \"%USERNAME%:(RD)\"") + L" > nul").c_str()) == 0);
+#else
+    fs::permissions(dir, fs::perms::owner_read, may ? fs::perm_options::add : fs::perm_options::remove);
+#endif
 }
 
 // The scan goes into no junction or link and cannot go into a folder it may not list: each is named, so no photo is left out without a word.
@@ -317,12 +331,16 @@ void folders_not_entered() {
     rig.photo("a.arw");
     make_file(rig.base / L"outside" / L"j.arw", "j");
     make_file(rig.photos / L"shut" / L"s.arw", "s");
-    const auto run = [](const std::wstring& command) { CHECK(_wsystem((command + L" > nul").c_str()) == 0); };
     const std::wstring link = (rig.photos / L"linked").wstring(), shut = (rig.photos / L"shut").wstring();
+#ifdef _WIN32
+    const auto run = [](const std::wstring& command) { CHECK(_wsystem((command + L" > nul").c_str()) == 0); };
     run(L"mklink /J \"" + link + L"\" \"" + (rig.base / L"outside").wstring() + L"\"");
-    run(L"icacls \"" + shut + L"\" /deny \"%USERNAME%:(RD)\"");
+#else
+    fs::create_directory_symlink(rig.base / L"outside", rig.photos / L"linked");
+#endif
+    may_list(rig.photos / L"shut", false);
     const SourceCatalog c = read_xmp_folder(rig.photos, true, rig.report, rig.stop, {});
-    run(L"icacls \"" + shut + L"\" /remove:d \"%USERNAME%\"");
+    may_list(rig.photos / L"shut", true);
     CHECK_EQ(c.photos.size(), size_t(1));
     CHECK_EQ(rig.report.count(Loss::FolderNotEntered), size_t(2));
     CHECK(mentions(rig.report, Loss::FolderNotEntered, link));
@@ -330,7 +348,11 @@ void folders_not_entered() {
     Report flat;   // without the subfolders nothing was asked for, so nothing is missing
     read_xmp_folder(rig.photos, false, flat, rig.stop, {});
     CHECK_EQ(flat.count(Loss::FolderNotEntered), size_t(0));
+#ifdef _WIN32
     run(L"rmdir \"" + link + L"\"");   // the junction, not what is behind it
+#else
+    fs::remove(rig.photos / L"linked");
+#endif
 }
 
 // A folder on the way that may be entered but not listed: a photo below it is found all the same.
@@ -338,13 +360,12 @@ void below_an_unlistable_folder() {
     drop_backup_privilege();
     Rig rig;
     make_file(rig.photos / L"shut" / L"in" / L"s.arw", "s");
-    const std::wstring shut = L"\"" + (rig.photos / L"shut").wstring() + L"\"";
-    CHECK(_wsystem((L"icacls " + shut + L" /deny \"%USERNAME%:(RD)\" > nul").c_str()) == 0);
+    may_list(rig.photos / L"shut", false);
     SourceCatalog c;
     c.roots.push_back({L"x", rig.photos});
     c.photos.push_back({1, 0, 0, L"shut/in/s.arw", {}, {}});
     CHECK_EQ(resolve(c, rig.stop, {}).found, size_t(1));
-    CHECK(_wsystem((L"icacls " + shut + L" /remove:d \"%USERNAME%\" > nul").c_str()) == 0);
+    may_list(rig.photos / L"shut", true);
 }
 
 }  // namespace

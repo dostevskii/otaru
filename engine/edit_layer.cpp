@@ -93,21 +93,6 @@ void check_in(double v, double lo, double hi, std::string_view field, const std:
     if (v < lo || v > hi) bad(field, key, "out of range");
 }
 
-// o has exactly `keys`; else std::runtime_error("<at>: no \"k\"" or "<at>: unknown key \"k\"").
-void exact_keys(const Json& o, const std::vector<std::string_view>& keys, const std::string& at) {
-    if (!o.is_object()) throw std::runtime_error(at + ": not an object");
-    for (const auto k : keys)
-        if (!o.contains(std::string(k))) throw std::runtime_error(at + ": no \"" + std::string(k) + "\"");
-    for (const auto& [k, v] : o.items())
-        if (std::find(keys.begin(), keys.end(), k) == keys.end()) throw std::runtime_error(at + ": unknown key \"" + k + "\"");
-}
-
-double number_at(const Json& o, std::string_view key, const std::string& at) {
-    const Json& v = o.at(std::string(key));
-    if (!v.is_number()) throw std::runtime_error(at + "." + std::string(key) + ": not a number");
-    return v.get<double>();
-}
-
 }  // namespace
 
 bool EditLayer::basic_identity() const {

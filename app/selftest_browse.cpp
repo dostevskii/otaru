@@ -462,8 +462,6 @@ int selftest_browse(const Options& o) {
     MainWindow w(/*activate=*/false);
     w.set_carry_settings(true);   // off at first (owner 2026-11-26, spec 6.70 3): this test carries
     w.set_auto_exposure(o.auto_exposure);   // P11-R9 G1 (no config_path: nothing saved)
-    if (o.scene_engaged)   // review I1: the Scene Curve plot pressed in
-        if (CurveEditor* ed = w.adjustments().curve_editor("scene_curve")) ed->on_engage();
     // P9-R26: <d> is a test catalog, made here before the test's files go into it (a new one is made only in an empty
     // folder); the strip's thumbnails in <d>\previews (run_selftest cleans it)
     if (!w.open_catalog(o.data_dir, true)) {
@@ -900,6 +898,7 @@ int selftest_browse(const Options& o) {
         {
             const fs::path json = o.data_dir / L"catalog.json";
             std::ifstream hold(json, std::ios::binary);
+            const NoReplace held(o.data_dir);
             const std::string before{std::istreambuf_iterator<char>(hold), std::istreambuf_iterator<char>()};
             w.open_folder(folders[3]);
             std::ifstream after(json, std::ios::binary);
@@ -925,6 +924,7 @@ int selftest_browse(const Options& o) {
         const std::vector<FrameTimes> log = w.renderer()->frames();
         const RenderThread::GpuStats stats = w.renderer()->gpu_stats();
         const uint64_t previews = w.loader()->ae_previews();   // P11-R8: every open and read-ahead of this test
+        const bool plot = w.adjustments().curve_editor("scene_curve")->on_screen();   // the plot on the screen wants the opened photo's
         const Clock::time_point t = Clock::now();
         w.close();   // returns once both threads are gone (stop_rendering)
         const double close_ms = ms_of(Clock::now() - t);
@@ -937,7 +937,7 @@ int selftest_browse(const Options& o) {
         }
         check("late", !late);
         // P11-R8 (Task 4 ruling): with auto exposure off nothing makes an ae_preview, opened or read ahead
-        check("no_ae_preview", o.auto_exposure || o.scene_engaged || previews == 0, std::format("{}", previews));
+        check("no_ae_preview", o.auto_exposure || plot || previews == 0, std::format("{},plot={}", previews, plot));
         records += std::format(" ae_previews={}", previews);
         check("close_busy", busy && closed, std::format("busy={},close_ms={:.0f}", busy, close_ms));
         records += std::format(" close_ms={:.0f} device_peak_mib={:.1f} budget_usage_mib={:.1f} "
@@ -948,7 +948,6 @@ int selftest_browse(const Options& o) {
     check("config", config_stamp() == stamp_before);
     tidy();
     records += o.auto_exposure ? " auto_exposure=on" : " auto_exposure=off";
-    if (o.scene_engaged) records += " scene_engaged=yes";
     print_line(line + records, o.report);
     return all ? 0 : 1;
 }

@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "app/edits_json.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 #include "engine/settings_json.hpp"
@@ -33,11 +34,10 @@ namespace {
 
 constexpr int kLockWaitMs = 2000;   // P9-R9: the record's QLockFile is waited for 2 s
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 // The same photo as photo_key sees it: the path's text, the size, the time, the copy number.
 bool same_photo(const PhotoRef& a, const PhotoRef& b) {
-    return a.size == b.size && a.mtime_ms == b.mtime_ms && a.copy == b.copy && narrow(a.path.native()) == narrow(b.path.native());
+    return a.size == b.size && a.mtime_ms == b.mtime_ms && a.copy == b.copy && narrow(wide(a.path)) == narrow(wide(b.path));
 }
 
 [[noreturn]] void fail(const std::string& why) { throw RecordError(why); }
@@ -86,7 +86,7 @@ std::optional<PhotoRecord> read_record(const fs::path& file, const PhotoRef& p, 
     } catch (const std::exception& e) {   // RecordError, the parser's errors
         throw RecordError(at + ": " + e.what());
     }
-    if (!same_photo(r.photo, p)) throw RecordError(at + ": the record of another photo, " + narrow(r.photo.path.native()));
+    if (!same_photo(r.photo, p)) throw RecordError(at + ": the record of another photo, " + narrow(wide(r.photo.path)));
     r.photo = p;
     return r;
 }
@@ -177,53 +177,45 @@ constexpr const char* kNotInVersion18[] = {"masks"};
 // The settings keys a version-21 record cannot hold (plan 29): task 4's Paper Invert.
 constexpr const char* kNotInVersion21[] = {"invert"};
 
-// A record of an older `version` holding a key it cannot have (`keys`), in the start or a step's "d": RecordError.
-template <size_t N>
-void refuse_keys(const Json& record, const char* const (&keys)[N], int version) {
-    const auto settings = [&](const Json& o, const std::string& where) {
-        if (!o.is_object()) return;
-        for (const char* k : keys)
-            if (o.contains(k)) fail(where + ": \"" + k + "\" in a version-" + std::to_string(version) + " record");
-    };
-    if (const auto start = record.find("start"); start != record.end()) settings(*start, "start");
+// Calls f(object, "start" or "step <n>") for each settings object of a record: the start, and every step's "d".
+template <class F>
+void each_settings(const Json& record, const F& f) {
+    if (const auto start = record.find("start"); start != record.end() && start->is_object()) f(*start, "start");
     if (const auto steps = record.find("steps"); steps != record.end() && steps->is_array())
         for (size_t i = 0; i < steps->size(); ++i)
             if (const Json& st = (*steps)[i]; st.is_object())
-                if (const auto d = st.find("d"); d != st.end()) settings(*d, "step " + std::to_string(i + 1));
+                if (const auto d = st.find("d"); d != st.end() && d->is_object()) f(*d, "step " + std::to_string(i + 1));
+}
+
+// A record of an older `version` holding a key it cannot have (`keys`), in the start or a step's "d": RecordError.
+template <size_t N>
+void refuse_keys(const Json& record, const char* const (&keys)[N], int version) {
+    each_settings(record, [&](const Json& o, const std::string& where) {
+        for (const char* k : keys)
+            if (o.contains(k)) fail(where + ": \"" + k + "\" in a version-" + std::to_string(version) + " record");
+    });
 }
 
 // P-N2: film None (`"film": ""`) is a version-6 value; a record of version 1 to 5 holding it is unreadable (F9), so an older
 // OTARU that would only fail at render time refuses it at read time and never overwrites it.
 void refuse_film_none(const Json& record, int version) {
-    const auto settings = [&](const Json& o, const std::string& where) {
-        if (!o.is_object()) return;
+    each_settings(record, [&](const Json& o, const std::string& where) {
         if (const auto f = o.find("film"); f != o.end() && f->is_string() && f->get_ref<const std::string&>().empty())
             fail(where + ": \"film\" is empty in a version-" + std::to_string(version) + " record");
-    };
-    if (const auto start = record.find("start"); start != record.end()) settings(*start, "start");
-    if (const auto steps = record.find("steps"); steps != record.end() && steps->is_array())
-        for (size_t i = 0; i < steps->size(); ++i)
-            if (const Json& st = (*steps)[i]; st.is_object())
-                if (const auto d = st.find("d"); d != st.end()) settings(*d, "step " + std::to_string(i + 1));
+    });
 }
 
 // P21b-R8: "transform.solved" and the upright values "auto", "level", "vertical", "full" are version-17 values; an older record holding one is
 // unreadable, so an older OTARU never meets them and a version-16 record that is only opened is not rewritten.
 void refuse_transform_16(const Json& record, int version) {
-    const auto settings = [&](const Json& o, const std::string& where) {
-        if (!o.is_object()) return;
+    each_settings(record, [&](const Json& o, const std::string& where) {
         const auto t = o.find("transform");
         if (t == o.end() || !t->is_object()) return;
         const std::string in = " in a version-" + std::to_string(version) + " record";
         if (t->contains("solved")) fail(where + ": \"transform.solved\"" + in);
         if (const auto u = t->find("upright"); u != t->end() && u->is_string() && u->get<std::string>() != "off" && u->get<std::string>() != "guided")
             fail(where + ": \"transform.upright\" is \"" + u->get<std::string>() + "\"" + in);
-    };
-    if (const auto start = record.find("start"); start != record.end()) settings(*start, "start");
-    if (const auto steps = record.find("steps"); steps != record.end() && steps->is_array())
-        for (size_t i = 0; i < steps->size(); ++i)
-            if (const Json& st = (*steps)[i]; st.is_object())
-                if (const auto d = st.find("d"); d != st.end()) settings(*d, "step " + std::to_string(i + 1));
+    });
 }
 
 // P20b-R3: the nine Manual and Defringe keys of "lens" are version-18 keys; an older record holding one is unreadable, so an older OTARU never meets them
@@ -231,26 +223,19 @@ void refuse_transform_16(const Json& record, int version) {
 void refuse_lens_17(const Json& record, int version) {
     constexpr const char* keys[] = {"manual_distortion",   "manual_vignetting",  "manual_midpoint",   "defringe_purple", "defringe_purple_lo",
                                     "defringe_purple_hi", "defringe_green",     "defringe_green_lo", "defringe_green_hi"};
-    const auto settings = [&](const Json& o, const std::string& where) {
-        if (!o.is_object()) return;
+    each_settings(record, [&](const Json& o, const std::string& where) {
         const auto l = o.find("lens");
         if (l == o.end() || !l->is_object()) return;
         for (const char* k : keys)
             if (l->contains(k)) fail(where + ": \"lens." + k + "\" in a version-" + std::to_string(version) + " record");
-    };
-    if (const auto start = record.find("start"); start != record.end()) settings(*start, "start");
-    if (const auto steps = record.find("steps"); steps != record.end() && steps->is_array())
-        for (size_t i = 0; i < steps->size(); ++i)
-            if (const Json& st = (*steps)[i]; st.is_object())
-                if (const auto d = st.find("d"); d != st.end()) settings(*d, "step " + std::to_string(i + 1));
+    });
 }
 
 // P25b-R11: a mask's "moire" is a version-20 key (plan 29 task 5b: its "exposure" a version-22 key); in an older record (the start's
 // masks, or a step's "d": its whole list or its changed masks "m") it is unreadable, so an older OTARU never meets it and an older record
 // that is only opened is not rewritten.
 void refuse_mask_key(const Json& record, int version, const char* key) {
-    const auto masks = [&](const Json& o, const std::string& where) {
-        if (!o.is_object()) return;
+    each_settings(record, [&](const Json& o, const std::string& where) {
         const auto m = o.find("masks");
         if (m == o.end()) return;
         const auto one = [&](const Json& mask) {
@@ -263,12 +248,7 @@ void refuse_mask_key(const Json& record, int version, const char* key) {
             if (const auto changed = m->find("m"); changed != m->end() && changed->is_object())
                 for (const Json& mask : *changed) one(mask);   // an object's values
         }
-    };
-    if (const auto start = record.find("start"); start != record.end()) masks(*start, "start");
-    if (const auto steps = record.find("steps"); steps != record.end() && steps->is_array())
-        for (size_t i = 0; i < steps->size(); ++i)
-            if (const Json& st = (*steps)[i]; st.is_object())
-                if (const auto d = st.find("d"); d != st.end()) masks(*d, "step " + std::to_string(i + 1));
+    });
 }
 
 std::atomic<uint64_t> g_repairs{0};   // hold_auto_invariant's
@@ -415,7 +395,7 @@ Json record_json(const PhotoRecord& r) {
         steps.push_back(std::move(step));
         before = std::move(now);
     }
-    Json out{{"version", kRecordVersion}, {"rev", r.rev},           {"path", narrow(r.photo.path.native())},
+    Json out{{"version", kRecordVersion}, {"rev", r.rev},           {"path", narrow(wide(r.photo.path))},
              {"size", r.photo.size},      {"mtime_ms", r.photo.mtime_ms}, {"start", start},
              {"steps", std::move(steps)}, {"position", r.position}, {"folded", r.folded}};
     if (!(r.start_meta == PhotoMeta{})) out["meta"] = meta_json(r.start_meta);   // P14b-R9: absent = the default
@@ -557,7 +537,7 @@ std::optional<PhotoRecord> EditStore::load(const PhotoRef& p) {
     std::lock_guard lk(mu_);
     if (const auto it = queue_.find(key); it != queue_.end()) {
         if (!same_photo(it->second.record->photo, p))   // a 64-bit key shared by two photos (P9-R4)
-            throw RecordError(key + ".json: the record of another photo, " + narrow(it->second.record->photo.path.native()));
+            throw RecordError(key + ".json: the record of another photo, " + narrow(wide(it->second.record->photo.path)));
         return *it->second.record;
     }
     std::optional<PhotoRecord> r = read_record(dir_ / (key + ".json"), p, kSavePatience);   // RecordError: nothing remembered. Another program may be saving it (plan 33)
@@ -589,7 +569,7 @@ bool EditStore::rekey(const PhotoRef& from, const PhotoRef& to) {
     const auto current = [&](const std::string& key, const PhotoRef& p) -> std::optional<PhotoRecord> {
         if (const auto it = queue_.find(key); it != queue_.end()) {
             if (!same_photo(it->second.record->photo, p))
-                throw RecordError(key + ".json: the record of another photo, " + narrow(it->second.record->photo.path.native()));
+                throw RecordError(key + ".json: the record of another photo, " + narrow(wide(it->second.record->photo.path)));
             return *it->second.record;
         }
         std::optional<PhotoRecord> r = read_record(dir_ / (key + ".json"), p);
@@ -676,7 +656,7 @@ void EditStore::run() {
             const auto report = on_error;
             lk.unlock();
             try {   // the photo's file name first: a report that comes after a switch says whose (Task 8 review M3)
-                report(widen(narrow(record->photo.path.filename().native()) + ": " + w.error));
+                report(widen(narrow(wide(record->photo.path.filename())) + ": " + w.error));
             } catch (...) {
             }
             lk.lock();

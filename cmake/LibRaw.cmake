@@ -3,6 +3,7 @@ if(NOT EXISTS ${LIBRAW_DIR}/libraw/libraw.h)
   message(FATAL_ERROR "LibRaw a8f6488f not found: run tools/fetch-deps.ps1")
 endif()
 file(GLOB LIBRAW_SOURCES ${LIBRAW_DIR}/src/*.cpp ${LIBRAW_DIR}/src/*/*.cpp)
+list(FILTER LIBRAW_SOURCES EXCLUDE REGEX "_ph\\.cpp$")   # placeholders for a LibRaw without these parts; the Mac's linker takes both
 # OTARU's modified xtrans_demosaic.cpp (plan 17 task 4c, owner 2026-12-05; NOTICE): the X-Trans demosaic in a fixed tile order,
 # the same bits on every thread count. It replaces LibRaw's file of the same name.
 list(REMOVE_ITEM LIBRAW_SOURCES ${LIBRAW_DIR}/src/demosaic/xtrans_demosaic.cpp)
@@ -24,8 +25,19 @@ add_library(libraw STATIC ${LIBRAW_SOURCES})
 target_include_directories(libraw PUBLIC ${LIBRAW_DIR})
 # LIBRAW_FORCE_OPENMP changes libraw_types.h, so it is PUBLIC; gomp comes with it.
 target_compile_definitions(libraw PUBLIC LIBRAW_NODLL LIBRAW_FORCE_OPENMP)
-target_compile_options(libraw PRIVATE -w -fopenmp)
+if(APPLE)   # the cube roots of the Windows build (ahd_pow_mac.h)
+    set_source_files_properties(${LIBRAW_DIR}/src/demosaic/ahd_demosaic.cpp PROPERTIES
+        COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/third_party/libraw-otaru/ahd_pow_mac.h")
+endif()
+if(APPLE)   # Apple's clang has the pragmas but not the library: LLVM's own, built with tools/mac/libomp.sh
+    find_library(OTARU_OMP libomp.a PATHS ${OTARU_OMP_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+    target_compile_options(libraw PRIVATE -w PUBLIC -Xpreprocessor -fopenmp)
+    target_include_directories(libraw SYSTEM PUBLIC ${OTARU_OMP_DIR}/include)
+    target_link_libraries(libraw PUBLIC ${OTARU_OMP})
+else()
+    target_compile_options(libraw PRIVATE -w -fopenmp)
+    target_link_libraries(libraw PUBLIC ws2_32 gomp dl)
+endif()
 # deflate and lossy-JPEG DNGs, Kodak JPEG RAWs (P17-R11); the RAWs that opened before decode the same bits (raw_decode_hashes)
 target_compile_definitions(libraw PRIVATE USE_ZLIB USE_JPEG)
 target_link_libraries(libraw PRIVATE otaru_zlib otaru_jpeg)
-target_link_libraries(libraw PUBLIC ws2_32 gomp dl)

@@ -7,6 +7,10 @@
 #include <shlwapi.h>
 #include <wincodec.h>
 
+#include <QDir>
+#include <QProcess>
+#include <QString>
+
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -235,12 +239,18 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
     return true;
 }
 
-std::filesystem::path explorer_exe() {
+void reveal_file(const std::filesystem::path& file) {
     wchar_t dir[MAX_PATH + 1] = {};
     const UINT n = GetWindowsDirectoryW(dir, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) throw std::runtime_error("GetWindowsDirectoryW failed");
-    return std::filesystem::path(dir) / L"explorer.exe";
+    QProcess::startDetached(QString::fromStdWString((std::filesystem::path(dir) / L"explorer.exe").wstring()),
+                            {QStringLiteral("/select,"), QDir::toNativeSeparators(QString::fromStdWString(file.wstring()))});
 }
+
+bool window_enabled(uintptr_t native_window) { return IsWindowEnabled(reinterpret_cast<HWND>(native_window)); }
+
+uintptr_t canvas_surface(uintptr_t native_window) { return native_window; }
+void fit_canvas_surface(uintptr_t) {}
 
 std::filesystem::path documents_folder() {
     wchar_t* p = nullptr;

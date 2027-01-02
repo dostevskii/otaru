@@ -15,15 +15,16 @@
 #include "app/controls.hpp"      // app_default_settings
 #include "app/edited_marks.hpp"  // is_edited, current_meta, current_film
 #include "app/edits_json.hpp"    // record_from
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"     // read_file
 
 namespace otaru::mcp {
 
 namespace fs = std::filesystem;
+using app::qpath;
 using namespace app;
 
 namespace {
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 }  // namespace
 
 LibraryView::Stamp LibraryView::stamp_of(const fs::path& file) {
@@ -161,8 +162,8 @@ PhotoState LibraryView::state(const PhotoRef& p, bool with_record, bool with_tex
         }
     }
     if (with_text) {
-        auto it = search_.find(p.path.native());
-        if (it == search_.end()) it = search_.emplace(p.path.native(), search_facts(p.path, metadata(p))).first;
+        auto it = search_.find(wide(p.path));
+        if (it == search_.end()) it = search_.emplace(wide(p.path), search_facts(p.path, metadata(p))).first;
         s.search = &it->second;
     }
     if (with_index) s.index = index_->get(p);

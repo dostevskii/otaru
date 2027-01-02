@@ -7,6 +7,13 @@
 
 #include <QString>
 
+// A text with the name of something of the system's in it: on Windows, on a Mac
+#ifdef __APPLE__
+#define SYS(win, mac) mac
+#else
+#define SYS(win, mac) win
+#endif
+
 namespace otaru::app {
 
 namespace {
@@ -19,8 +26,8 @@ struct Entry {
 constexpr Entry kTable[] = {
     {L"OTARU", L"OTARU"},
     {L" \u2014 ", L" \u2014 "},
-    {L"Press Ctrl+O to open a folder, or drop photos or a folder here",
-     L"폴더를 열려면 Ctrl+O를 누르거나 사진이나 폴더를 끌어다 놓으세요"},
+    {SYS(L"Press Ctrl+O to open", L"Press ⌘O to open") L" a folder, or drop photos or a folder here",
+     SYS(L"폴더를 열려면 Ctrl+O를", L"폴더를 열려면 ⌘O를") L" 누르거나 사진이나 폴더를 끌어다 놓으세요"},
     {L"Open photo", L"사진 열기"},
     {L"Photos", L"사진"},
     {L"All files", L"모든 파일"},
@@ -139,6 +146,8 @@ constexpr Entry kTable[] = {
     {L"Fit", L"맞춤"},
     {L"100%", L"100%"},
     {L"300%", L"300%"},
+    {L"Fill", L"채움"},
+    {L"Zoom", L"배율"},
     {L"Info Overlay", L"정보 표시"},
     {L"Carry Settings to Next Photo", L"다음 사진에 설정 이어 쓰기"},
     {L"Without Film", L"필름 없이 보기"},
@@ -146,7 +155,7 @@ constexpr Entry kTable[] = {
     {L"Right Panel", L"오른쪽 패널"},
     {L"Side Panels", L"양쪽 패널"},
     {L"About OTARU", L"OTARU 정보"},
-    {L"OTARU " OTARU_VERSION L" — a Windows photo app built on spektrafilm. Free software under GPL-3.0-only.\n\n"
+    {L"OTARU " OTARU_SHOWN_VERSION L" — a " SYS(L"Windows", L"Mac") L" photo app built on spektrafilm. Free software under GPL-3.0-only.\n\n"
      L"Film simulation: spektrafilm by Andrea Volpato (GPL-3.0-or-later). Film and paper profiles and spectral tables: "
      L"CC BY-SA 4.0 and the spektrafilm data licence (data/spektrafilm/license).\n\n"
      L"Screen design and its colour and size values from SpektraLab by Hanze Qiu (GPL-3.0-or-later), modified (see "
@@ -162,9 +171,9 @@ constexpr Entry kTable[] = {
      L"OTARU from the makers' data sheets with the profile factory of spektrafilm by Andrea Volpato and the recipe of "
      L"negs by Noah Haasis: Kodak Vision2 500T, Kodak Ektachrome E100VS (measurement data (c) Eastman Kodak Company) and "
      L"Fujifilm Superia 100 (measurement data (c) Fuji Photo Film Co., Ltd.), CC BY-SA 4.0 (data/otaru/SOURCE.txt).\n\n"
-     L"Interface font: Pretendard 1.3.9 by Kil Hyung-jin, built on Inter (Rasmus Andersson), Source Han Sans "
-     L"(Adobe, Google, Sandoll) and M PLUS 1p, built into OTARU. Should it fail, Inter 4.1 by The Inter Project "
-     L"Authors for Latin and Noto Sans KR (Noto Sans CJK Sans2.004) by Adobe and Google for Hangul. All under the SIL "
+     L"Interface font: Pretendard 1.3.9, with Pretendard JP 1.3.9 for Japanese and hanja, by Kil Hyung-jin, built on Inter (Rasmus Andersson), Source Han Sans "
+     L"(Adobe, Google, Sandoll) and M PLUS 1p. Should it fail, Inter 4.1 by The Inter Project "
+     L"Authors for Latin and Pretendard JP for Hangul. All under the SIL "
      L"Open Font License 1.1, unmodified; each licence is in fonts\\<font>\\LICENSE.txt. The English right panel's, "
      L"Library | Develop's and the info overlay's font: Martian Mono by Evil Martians, built into OTARU, under the "
      L"same licence, unmodified.\n\n"
@@ -172,7 +181,7 @@ constexpr Entry kTable[] = {
      L"https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/\n\n"
      L"LibRaw 0.23.0 (development version a8f6488f) (LGPL-2.1 or CDDL-1.0). nlohmann/json (MIT). GCC runtime libraries (GPL-3.0 with the GCC Runtime "
      L"Library Exception) and winpthreads (MIT).",
-     L"OTARU " OTARU_VERSION L" — spektrafilm을 바탕으로 만든 Windows 사진 앱입니다. GPL-3.0-only를 따르는 자유 "
+     L"OTARU " OTARU_SHOWN_VERSION L" — spektrafilm을 바탕으로 만든 " SYS(L"Windows", L"맥") L" 사진 앱입니다. GPL-3.0-only를 따르는 자유 "
      L"소프트웨어입니다.\n\n"
      L"필름 시뮬레이션: Andrea Volpato의 spektrafilm(GPL-3.0-or-later). 필름·인화지 프로필과 분광 테이블: CC BY-SA 4.0과 "
      L"spektrafilm 데이터 라이선스(data/spektrafilm/license).\n\n"
@@ -189,9 +198,9 @@ constexpr Entry kTable[] = {
      L"만들었습니다. Andrea Volpato의 spektrafilm 프로필 제작 도구와 Noah Haasis의 negs 방법을 썼습니다: Kodak Vision2 "
      L"500T, Kodak Ektachrome E100VS(측정 데이터 (c) Eastman Kodak Company), Fujifilm Superia 100(측정 데이터 (c) Fuji "
      L"Photo Film Co., Ltd.), CC BY-SA 4.0(data/otaru/SOURCE.txt).\n\n"
-     L"화면 글꼴: 길형진의 Pretendard 1.3.9. Inter(Rasmus Andersson), 본고딕(Adobe, Google, "
-     L"산돌커뮤니케이션), M PLUS 1p를 바탕으로 했고 OTARU 안에 들어 있습니다. 이것을 쓰지 못하면 영문은 "
-     L"The Inter Project Authors의 Inter 4.1, 한글은 Adobe와 Google의 Noto Sans KR(Noto Sans CJK Sans2.004)로 "
+     L"화면 글꼴: 길형진의 Pretendard 1.3.9, 일본어와 한자는 같은 글꼴의 Pretendard JP 1.3.9. Inter(Rasmus Andersson), 본고딕(Adobe, Google, "
+     L"산돌커뮤니케이션), M PLUS 1p를 바탕으로 만든 글꼴입니다. Pretendard를 쓰지 못하면 영문은 "
+     L"The Inter Project Authors의 Inter 4.1, 한글은 Pretendard JP로 "
      L"그립니다. 모두 SIL Open Font License 1.1을 따르는 고치지 않은 원본이며 라이선스는 각각 "
      L"fonts\\<글꼴>\\LICENSE.txt에 있습니다. 영어 오른쪽 패널, Library | Develop, 정보 표시 글꼴: Evil Martians의 "
      L"Martian Mono. OTARU 안에 들어 있고 같은 라이선스를 따르는 고치지 않은 원본입니다.\n\n"
@@ -238,7 +247,7 @@ constexpr Entry kTable[] = {
     {L"%1 photo", L"사진 %1장"},
     {L"· %1 selected", L"· %1장 선택"},
     {L"No preview", L"미리보기 없음"},
-    {L"Show in Explorer", L"탐색기에서 위치 열기"},
+    {SYS(L"Show in Explorer", L"Show in Finder"), SYS(L"탐색기에서 위치 열기", L"Finder에서 보기")},
     {L"Copy File Path", L"파일 경로 복사"},
 
     {L"New Catalog…", L"새 카탈로그…"},
@@ -257,10 +266,14 @@ constexpr Entry kTable[] = {
     {L"This folder is neither empty nor an OTARU catalog: ", L"비어 있는 폴더도 OTARU 카탈로그도 아닙니다: "},
     {L"Open Default Catalog", L"기본 카탈로그 열기"},
     {L"Quit", L"끝내기"},
+    {L"This catalog has photos in a network location OTARU has not used on this PC:\n\n%1\n\nTo open it, Windows connects to that computer and may send your sign-in to it. Open the catalog only if you know the location.",
+     L"이 카탈로그에는 이 PC의 OTARU가 처음 보는 네트워크 위치의 사진이 있습니다:\n\n%1\n\n열면 Windows가 그 컴퓨터에 연결하고 로그인 정보를 보낼 수 있습니다. 아는 위치일 때만 여십시오."},
+    {L"Open", L"열기"},
+    {L"The catalog was not opened: ", L"카탈로그를 열지 않았습니다: "},
     {L"Catalog: ", L"카탈로그: "},
     {L"Could not save the catalog: ", L"카탈로그를 저장할 수 없습니다: "},
-    {L"Windows did not report a Documents folder, so there is no default catalog.",
-     L"Windows가 문서 폴더를 알려 주지 않아 기본 카탈로그가 없습니다."},
+    {SYS(L"Windows", L"macOS") L" did not report a Documents folder, so there is no default catalog.",
+     SYS(L"Windows가", L"macOS가") L" 문서 폴더를 알려 주지 않아 기본 카탈로그가 없습니다."},
     {L"This folder is not an OTARU catalog (its name must end in .otaru): ",
      L"OTARU 카탈로그가 아닙니다(폴더 이름이 .otaru로 끝나야 합니다): "},
     {L"This photo's saved settings could not be read; its changes are not saved: ",
@@ -340,6 +353,14 @@ constexpr Entry kTable[] = {
     {L"Rotate Overlay", L"\uc624\ubc84\ub808\uc774 \ub3cc\ub9ac\uae30"},
     {L"Clipping", L"\ud074\ub9ac\ud551"},
     {L"Before/After Split", L"\uc804\ud6c4 \ube44\uad50 \ub098\ub204\uae30"},
+    {L"Image Wipe", L"\uc774\ubbf8\uc9c0 \uc640\uc774\ud504"},
+    {L"Wipe Style", L"\uc640\uc774\ud504 \ubc29\uc2dd"},
+    {L"Horizontal", L"\uac00\ub85c"},
+    {L"Vertical", L"\uc138\ub85c"},
+    {L"Diagonal", L"\ub300\uac01\uc120"},
+    {L"Mix", L"\ubbf9\uc2a4"},
+    {L"Image Wipe: developing the other picture\u2026", L"\uc774\ubbf8\uc9c0 \uc640\uc774\ud504: \ub2e4\ub978 \ucabd \uadf8\ub9bc\uc744 \ud604\uc0c1\ud558\ub294 \uc911\u2026"},
+    {L"Image Wipe: the other picture cannot be shown: ", L"\uc774\ubbf8\uc9c0 \uc640\uc774\ud504: \ub2e4\ub978 \ucabd \uadf8\ub9bc\uc744 \ubcf4\uc5ec \uc904 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4: "},
     {L"Off", L"\ub054"},
     {L"Thirds", L"3\ubd84\ud560"},
     {L"Golden Ratio", L"\ud669\uae08\ube44"},
@@ -642,11 +663,8 @@ constexpr Entry kTable[] = {
     {L"Konica BiGmini F", L"Konica BiGmini F"},
     {L"Nikon AF600 QD", L"Nikon AF600 QD"},
     {L"Fujifilm NATURA CLASSICA", L"Fujifilm NATURA CLASSICA"},
-    {L"By camera", L"카메라가 찍는 자리"},
-    {L"Bottom right", L"오른쪽 아래"},
-    {L"Bottom left", L"왼쪽 아래"},
-    {L"Top right", L"오른쪽 위"},
-    {L"Top left", L"왼쪽 위"},
+    {L"On Camera", L"정방향"},
+    {L"Flip Camera", L"역방향"},
     {L"Style", L"스타일"},
     {L"Width", L"두께"},
     {L"None", L"없음"},
@@ -671,7 +689,10 @@ constexpr Entry kTable[] = {
     {L"mm", L"mm"},
     {L"ppi", L"ppi"},
     {L"Compare", L"비교"},
-    {L"Select two photos to compare", L"비교할 사진을 두 장 고르세요"},
+    {L"Reference", L"Reference"},
+    {L"Drag and drop a photo here: one from the filmstrip, or an image file from outside OTARU",
+     L"여기에 드래그 앤 드롭으로 놓으세요. 필름스트립의 사진이나 외부 이미지 파일을 놓을 수 있습니다."},
+    {L"Select a photo in the filmstrip", L"필름스트립에서 사진을 고르세요"},
     {L"Crop & Rotate", L"자르기와 회전"},
     {L"Crop", L"자르기"},
     {L"Crop Angle", L"자르기 각도"},
@@ -724,7 +745,7 @@ constexpr Entry kTable[] = {
     {L"Default path", L"기본 경로"},
     {L"Put the file in Export_JPG (Export_TIFF for TIFF, Export_PNG for PNG) next to the photo's folder. Off: in the folder above",
      L"사진 폴더와 같은 위치의 Export_JPG(TIFF는 Export_TIFF, PNG는 Export_PNG) 폴더에 넣습니다. 끄면 위 폴더에 넣습니다"},
-    {L"Open the folder in Explorer after exporting", L"내보낸 뒤 탐색기로 폴더 열기"},
+    {SYS(L"Open the folder in Explorer after exporting", L"Open the folder in the Finder after exporting"), SYS(L"내보낸 뒤 탐색기로 폴더 열기", L"내보낸 뒤 Finder로 폴더 열기")},
     {L"Choose PNG…", L"PNG 고르기…"},
     {L"No file", L"파일 없음"},
     {L"PNG image (*.png)", L"PNG 그림 (*.png)"},
@@ -830,7 +851,7 @@ constexpr Entry kTable[] = {
     {L"Remove %1 from the catalog? The photo files are not deleted; they stay on the disk.", L"%1을 카탈로그에서 제거할까요? 사진 파일은 지워지지 않고 디스크에 그대로 남습니다."},
     {L"Don't show again", L"다시 보지 않기"},
     {L"Removed %1 from the catalog", L"카탈로그에서 %1 제거함"},
-    {L" · Undo in Grid (Ctrl+Z)", L" · 그리드에서 Ctrl+Z로 되돌림"},
+    {SYS(L" · Undo in Grid (Ctrl+Z)", L" · Undo in Grid (⌘Z)"), SYS(L" · 그리드에서 Ctrl+Z로 되돌림", L" · 그리드에서 ⌘Z로 되돌림")},
     {L"Saved previews limit", L"저장 미리보기 한도"},   // plan 22c: SettingsStandardLimit
     // plan 24 task 8
     {L"Masking", L"마스킹"},
@@ -1097,6 +1118,7 @@ constexpr Entry kTable[] = {
     {L"(1 of %1)", L"(%1장 중 첫째)"},
     {L"Choose the folder when exporting", L"내보낼 때 폴더 고르기"},
     {L"Apply to all remaining (%1)", L"남은 %1장에 모두 적용"},
+    {L"Cancel Export", L"내보내기 취소"},
     {L"Exporting Photos", L"사진 내보내는 중"},
     {L"Preparing… %1 / %2", L"준비 중… %1 / %2"},
     {L"About %1 min left", L"약 %1분 남음"},
@@ -1219,8 +1241,31 @@ constexpr Entry kTable[] = {
     {L"Open it in OTARU with File › Open Catalog…", L"OTARU의 파일 › 카탈로그 열기…로 여세요."},
     {L"Not brought over", L"옮기지 못한 것"},
     {L"Allow AI Control", L"AI가 조종하게 허용"},
-    {L"An AI program you registered can see the open photo and change its film and sliders. Ctrl+Z undoes each change.",
-     L"등록하신 AI 프로그램이 열린 사진을 보고 필름과 슬라이더를 바꿀 수 있습니다. 바꿀 때마다 Ctrl+Z로 되돌릴 수 있습니다."},
+    {L"An AI program you registered can see the open photo and change its film and sliders. " SYS(L"Ctrl+Z", L"⌘Z") L" undoes each change.",
+     L"등록하신 AI 프로그램이 열린 사진을 보고 필름과 슬라이더를 바꿀 수 있습니다. 바꿀 때마다 " SYS(L"Ctrl+Z", L"⌘Z") L"로 되돌릴 수 있습니다."},
+    {L"Your photos go to the AI company's servers.\n\nWhat an AI program asks OTARU for is sent to the company that makes it (for Claude, Anthropic): small pictures, "
+     L"file names, titles, captions, keywords, ratings, capture data and edit settings. The original files, GPS positions and serial numbers are not sent.\n\n"
+     L"An AI program you registered with otaru-mcp can already search and look at the photos of the catalogs it was given, also while this switch is off. "
+     L"You choose them in Settings › Catalogs AI Can See. This switch adds the photo open now, and changing it.\n\n"
+     L"Whether to use it is your choice.",
+     L"사진이 AI 회사의 서버로 갑니다.\n\nAI 프로그램이 OTARU에 요청한 것은 그 프로그램을 만든 회사(Claude는 Anthropic)로 전송됩니다. 작은 그림, 파일 이름, 제목, 설명, "
+     L"키워드, 별점, 촬영 정보, 편집 설정입니다. 원본 파일과 GPS 위치, 일련번호는 보내지 않습니다.\n\n"
+     L"otaru-mcp로 등록하신 AI 프로그램은 이 스위치가 꺼져 있어도 허용된 카탈로그의 사진을 찾고 볼 수 있습니다. "
+     L"허용할 카탈로그는 설정 › AI가 볼 수 있는 카탈로그에서 고릅니다. 이 스위치를 켜면 지금 열린 사진을 보고 바꾸는 것까지 허용됩니다.\n\n"
+     L"사용할지는 직접 선택하시는 것입니다."},
+    {L"Allow", L"허용"},
+    {L"Catalogs AI Can See…", L"AI가 볼 수 있는 카탈로그…"},
+    {L"Catalogs AI Can See", L"AI가 볼 수 있는 카탈로그"},
+    {L"The photos of the catalogs you allow go to the servers of the connected AI company (for Claude, Anthropic).",
+     L"허용한 카탈로그의 사진은 연결된 AI 회사의 서버로 전송됩니다(Claude는 Anthropic)."},
+    {L"Sent when an AI program asks for them: small pictures, file names, titles, captions, keywords, ratings, capture data and edit settings. A change applies at once.",
+     L"AI 프로그램이 요청할 때 작은 그림, 파일 이름, 제목, 설명, 키워드, 별점, 촬영 정보, 편집 설정이 전송됩니다. 바꾸면 바로 적용됩니다."},
+    {L"Choose for each catalog", L"카탈로그마다 선택"},
+    {L"All catalogs, also those opened later", L"모든 카탈로그 (앞으로 여는 카탈로그 포함)"},
+    {L"Save", L"저장"},
+    {L"What you chose for AI programs could not be saved, so an AI program may still see what it saw before. OTARU tries again when it saves its settings the next time.",
+     L"AI에 대해 고른 것을 저장하지 못했습니다. AI 프로그램은 전에 보던 것을 아직 볼 수 있습니다. OTARU가 다음에 설정을 저장할 때 다시 시도합니다."},
+    {L"Ask Before Removing from Catalog", L"카탈로그에서 제거하기 전에 묻기"},
     {L"AI change", L"AI가 바꿈"},
     {L"AI changed: ", L"AI가 바꿈: "},
     {L" and %1 more", L" 외 %1개"},

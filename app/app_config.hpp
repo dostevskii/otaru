@@ -3,7 +3,7 @@
 // {"language":"en"|"ko","window_geometry":"<base64>","left_panel":bool,"right_panel":bool,
 //  "scope":"histogram"|"waveform","waveform":"luma"|"rgb"|"parade","waveform_scale":"10bit"|"percent",
 //  "theme":"dark_gray"|"light_gray",
-//  "surround_dark_gray":<surround>,"surround_light_gray":<surround>,"click_zoom":100|300,
+//  "surround_dark_gray":<surround>,"surround_light_gray":<surround>,"click_zoom":<a percent of kZoomLevels>,
 //  "info_overlay":"off"|"info1"|"info2","right_width":318..720,"scope_plot":81..324,"export":{...},
 //  "carry_settings":bool,"last_catalog":"<path>","recent_catalogs":["<path>",...],"filmstrip":bool,
 //  "auto_exposure":bool, and the seven overlay
@@ -45,7 +45,7 @@ struct AppConfig {
     // P8-R19: each theme's canvas surround, first its own name's grey
     theme::Surround surround_dark_gray = theme::default_surround(theme::ThemeName::DarkGray),
                     surround_light_gray = theme::default_surround(theme::ThemeName::LightGray);
-    int click_zoom = 1;   // P8-R28: the zoom a click on the fitted photo goes to, 1 or 3; JSON 100 | 300
+    double click_zoom = 1;   // P8-R28, spec item 154: the zoom a click on the fitted photo goes to, one of kZoomLevels; JSON its percent
     InfoOverlay info_overlay = InfoOverlay::Off;   // P8-R29: the I overlay
     // P8-R30: the right card's width (kRightPanelWidth .. kRightPanelMax) and the scopes card's plot (kScopePlot ..
     // kScopePlotMax), dragged
@@ -117,13 +117,25 @@ struct AppConfig {
     // "subfolders":bool,"dest":"<folder>","organize":"date"|"folder"}; each key on its own, a wrong value is that key's default (copy, empty, true, empty, folder).
     ImportOptions import;
     bool ai_control = false;   // plan 33 (R14): Settings › Allow AI Control, "ai_control"; saved when chosen
+    // The network locations (network_place) of the photos in the catalogs opened on this PC: a catalog that names another one is opened only after
+    // a yes, for a look at a \\server path can send the Windows sign-in there. JSON "network_places":["\\\\server\\share",...]; never kept in a catalog.
+    std::vector<std::wstring> network_places;
+    // Which catalogs otaru-mcp may show to an AI program (owner 2027-01-01): Settings › Catalogs AI Can See, saved when chosen; otaru-mcp reads it at every
+    // call. Every catalog, those opened later too; or the chosen ones: none at first. JSON "ai_all_catalogs", "ai_catalogs":["<path>",...], both kept.
+    bool ai_all_catalogs = false;
+    std::vector<std::filesystem::path> ai_catalogs;
 };
+
+// The catalogs opened on this PC, as c names them: the last one, the recent ones, those with a last photo and the ones an AI program may see; each once,
+// as normal_path gives it. A network folder is left out before any look at it.
+std::vector<std::filesystem::path> opened_catalogs(const AppConfig& c);
+bool ai_may_see(const AppConfig& c, const std::filesystem::path& catalog);   // upper and lower case are the same
 
 // QStandardPaths::GenericDataLocation \ OTARU \ app.json. Throws std::runtime_error when that folder is unknown.
 std::filesystem::path app_config_path();
 // A missing, unreadable or invalid file (or one that is not an object) gives the defaults; each key on its own: a
 // missing or ill-typed key (or an unknown language, scope, waveform mode or scale, theme, surround or info overlay; a
-// click_zoom other than the number 300; a right_width or scope_plot that is not a whole number in its range;
+// click_zoom that is no level of kZoomLevels; a right_width or scope_plot that is not a whole number in its range;
 // recent_catalogs that is not an array; an "export" key that is wrong) keeps its default. P9-R25: a right_width of 360 (the old default) too.
 AppConfig load_app_config(const std::filesystem::path& file);
 // Creates the folder; QSaveFile writes a temp file and renames it over `file` (atomic). Throws std::runtime_error.

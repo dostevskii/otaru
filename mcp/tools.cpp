@@ -1,11 +1,13 @@
 #include "mcp/tools.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <new>
 #include <optional>
@@ -48,8 +50,8 @@ constexpr const char* kLabelNames[] = {"none", "red", "yellow", "green", "blue",
 
 std::string catalog_sentence(CatalogFault f) {
     switch (f) {
-        case CatalogFault::Missing: return "the catalog was not found; its drive may be disconnected, or --catalog is wrong";
-        case CatalogFault::NotCatalog: return "the folder given with --catalog is not an OTARU catalog (<name>.otaru)";
+        case CatalogFault::Missing: return "the catalog was not found; its drive may be disconnected, or it was moved";
+        case CatalogFault::NotCatalog: return "the folder is not an OTARU catalog (<name>.otaru)";
         case CatalogFault::Newer: return "the catalog was made by a newer version of OTARU";
         case CatalogFault::Locked:   // never for a read-only open
         case CatalogFault::Unreadable: break;
@@ -95,22 +97,90 @@ std::string wrong_value(const Json& v, const Json& schema) {   // empty: it fits
 
 // ---- the tools
 
+constexpr const char* kNoSuchPhoto = "no such photo; call find_photos again";
+
+struct Known {        // a catalog the tools may read
+    std::string id;   // of its path; empty: the one of --catalog, and photo ids stand alone
+    fs::path dir;
+    bool current = false;   // open in OTARU now, or when it was closed
+};
+
+AppConfig config_of(const Options& o) { return load_app_config(o.config.empty() ? app_config_path() : o.config); }
+
+// Read again at every call: a change in Settings applies at once. Of --catalog's one, or of all opened on this PC, those the user lets AI programs see
+// (Settings › Catalogs AI Can See, owner 2027-01-01).
+std::vector<Known> known_catalogs(const Options& o) {
+    const AppConfig c = config_of(o);
+    const auto id = [](const fs::path& dir) { return photo_key({fold_case(normal_path(dir).wstring())}); };
+    const std::string last = c.last_catalog.empty() || network_path(c.last_catalog) ? std::string() : id(c.last_catalog);
+    std::vector<Known> out;
+    if (!o.catalog.empty()) {
+        if (ai_may_see(c, o.catalog)) out.push_back({{}, o.catalog, true});
+        return out;
+    }
+    for (const fs::path& dir : opened_catalogs(c))
+        if (ai_may_see(c, dir)) out.push_back({id(dir), dir, id(dir) == last});
+    return out;
+}
+
+constexpr const char* kNotAllowed =
+    "the user has let AI programs see no catalog here; ask the user to choose in OTARU: Settings > Catalogs AI Can See. The photos then go to the servers of the "
+    "company that makes this AI program";
+
+const char* why_none(const Options& o) {   // known_catalogs is empty
+    return o.catalog.empty() && opened_catalogs(config_of(o)).empty() ? "OTARU has opened no catalog on this PC yet; ask the user to open one in OTARU" : kNotAllowed;
+}
+
+Json catalog_json(const Known& k) { return {{"id", k.id}, {"name", narrow(k.dir.stem().wstring())}}; }
+
+struct PhotoId {
+    std::string catalog, photo;   // catalog: Known::id
+};
+
 struct Library {   // what the tools share; made by the first call that needs it
     explicit Library(Options o) : options(std::move(o)) {}
-    LibraryView& open() {
+    bool all() const { return options.catalog.empty(); }
+    // Without an id: the one of --catalog, or the current one. `view` and `opened` are it from here on.
+    LibraryView& open(const std::string& id = {}) {
         if (!options.problem.empty()) throw Refusal(options.problem);
-        if (!view) view = std::make_unique<LibraryView>(options.catalog);
-        view->refresh();
+        const std::vector<Known> known = known_catalogs(options);
+        const auto k = std::ranges::find_if(known, [&](const Known& x) { return id.empty() ? x.current : x.id == id; });
+        if (known.empty()) throw Refusal(why_none(options));
+        if (k == known.end())
+            throw Refusal(id.empty() ? "the current catalog is not one the user lets AI programs see; name one from list_catalogs" : "no such catalog; call list_catalogs");
+        std::unique_ptr<LibraryView>& v = views[k->id];
+        if (!v) v = std::make_unique<LibraryView>(k->dir);
+        v->refresh();
+        opened = *k;
+        view = v.get();
         return *view;
+    }
+    // With every catalog open to the tools a photo's id is "<catalog>/<photo_key>": the same photo has other edits in another catalog.
+    std::optional<PhotoId> split(const std::string& id) const {
+        if (!all()) return PhotoId{{}, id};
+        const size_t slash = id.find('/');
+        if (slash == 0 || slash == id.npos) return std::nullopt;
+        return PhotoId{id.substr(0, slash), id.substr(slash + 1)};
+    }
+    std::string id_of(const PhotoRef& p) const { return opened.id.empty() ? photo_key(p) : opened.id + "/" + photo_key(p); }
+    const PhotoRef& photo(const std::string& id) {   // opens its catalog
+        const std::optional<PhotoId> i = split(id);
+        if (!i && options.problem.empty()) throw Refusal(kNoSuchPhoto);
+        const PhotoRef* const p = open(i ? i->catalog : std::string()).find(i ? i->photo : id);
+        if (!p) throw Refusal(kNoSuchPhoto);
+        return *p;
     }
     const ProfileChoices& films_and_papers() {
         if (!profiles) profiles = read_profile_choices(list_all_profiles(data_dir()), data_dir());
         return *profiles;
     }
     const Options options;
-    std::unique_ptr<LibraryView> view;
+    std::map<std::string, std::unique_ptr<LibraryView>> views;   // by Known::id
+    LibraryView* view = nullptr;
+    Known opened;
     std::optional<ProfileChoices> profiles;
     Renderer renderer;
+    std::atomic<bool> told{false};   // the notice went out
 };
 
 template <class E, size_t N>
@@ -120,8 +190,8 @@ E named(const Json& name, const char* const (&names)[N]) {   // the schema's enu
 
 std::string film_name(const std::string& stock) { return stock.empty() ? "none" : stock; }
 
-Json photo_json(const PhotoRef& p, const PhotoState& s) {
-    return {{"id", photo_key(p)},
+Json photo_json(std::string id, const PhotoRef& p, const PhotoState& s) {
+    return {{"id", std::move(id)},
             {"name", narrow(p.path.filename().wstring())},
             {"copy", p.copy},
             {"taken", s.index && s.index->taken_ms() >= 0 ? Json(s.index->taken) : Json()},
@@ -130,6 +200,19 @@ Json photo_json(const PhotoRef& p, const PhotoState& s) {
             {"label", kLabelNames[size_t(s.meta.label)]},
             {"edited", s.edited},
             {"film", film_name(s.film)}};
+}
+
+ToolResult list_catalogs(Library& library) {
+    if (!library.options.problem.empty()) throw Refusal(library.options.problem);
+    Json list = Json::array();
+    for (const Known& k : known_catalogs(library.options)) {
+        std::error_code ec;
+        Json j = catalog_json(k);
+        j["current"] = k.current;
+        j["available"] = fs::is_regular_file(k.dir / L"catalog.json", ec);
+        list.push_back(std::move(j));
+    }
+    return {{{"catalogs", std::move(list)}}, {}, false, {}};
 }
 
 ToolResult find_photos(Library& library, const Json& a, ToolContext& context) {
@@ -160,7 +243,7 @@ ToolResult find_photos(Library& library, const Json& a, ToolContext& context) {
     }
     if (!std::ranges::all_of(rules.rules, rule_valid)) throw Refusal("camera: must not be empty");   // the only one that can be wrong here
 
-    LibraryView& view = library.open();
+    LibraryView& view = library.open(a.value("catalog", ""));
     // Only what the conditions ask about is read: a search by name alone reads no record.
     const bool records = !filter.flags.empty() || filter.rating_set() || !filter.labels.empty() || filter.edited || a.contains("film");
     const bool texts = !filter.text.empty() || !filter.keywords.empty();
@@ -179,15 +262,16 @@ ToolResult find_photos(Library& library, const Json& a, ToolContext& context) {
     const size_t offset = a.value("offset", size_t(0)), limit = a.value("limit", size_t(50));
     for (size_t i = offset; i < found.indices.size() && i - offset < limit; ++i) {
         const PhotoRef& p = view.photos()[found.indices[i]];
-        photos.push_back(photo_json(p, view.state(p, true, false, true)));
+        photos.push_back(photo_json(library.id_of(p), p, view.state(p, true, false, true)));
     }
-    return {{{"total", found.indices.size()}, {"photos", std::move(photos)}}, {}, false, {}};
+    Json out = {{"total", found.indices.size()}, {"photos", std::move(photos)}};
+    if (library.all()) out["catalog"] = catalog_json(library.opened);
+    return {std::move(out), {}, false, {}};
 }
 
 ToolResult get_photo(Library& library, const Json& a) {
-    LibraryView& view = library.open();
-    const PhotoRef* p = view.find(a["id"]);
-    if (!p) throw Refusal("no such photo; call find_photos again");
+    const PhotoRef* const p = &library.photo(a["id"]);
+    LibraryView& view = *library.view;
 
     std::error_code ec;
     const bool available = !network_path(p->path) && fs::is_regular_file(p->path, ec);
@@ -215,7 +299,7 @@ ToolResult get_photo(Library& library, const Json& a) {
         if (record->position <= record->steps.size()) settings = record->position == 0 ? record->start : record->steps[record->position - 1].settings;
     }
 
-    Json j = photo_json(*p, s);
+    Json j = photo_json(a["id"], *p, s);
     const IndexEntry e = s.index.value_or(IndexEntry{});
     const auto known = [](const auto& v) { return v == std::decay_t<decltype(v)>{} ? Json() : Json(v); };   // null: not in the file, or not read
     j["available"] = available;
@@ -251,7 +335,6 @@ ToolResult list_settings(Library& library, const Json& a) {
 
 // ---- render_photo and export_photos
 
-constexpr const char* kNoSuchPhoto = "no such photo; call find_photos again";
 constexpr const char* kNoFile = "file not found; its drive may be disconnected";
 
 // The app's Settings > Auto Exposure (app.json's "auto_exposure"; not there: off, as in the app). Nothing else of that file is used.
@@ -287,10 +370,8 @@ std::function<bool(const fs::path&)> never_write_at(std::shared_ptr<const Origin
 }
 
 ToolResult render_photo(Library& library, const Json& a, ToolContext& context) {
-    const LibraryView& view = library.open();
-    const PhotoRef* const found = view.find(a["id"]);
-    if (!found) throw Refusal(kNoSuchPhoto);
-    const PhotoRef photo = *found;
+    const PhotoRef photo = library.photo(a["id"]);
+    const LibraryView& view = *library.view;
     if (network_path(photo.path)) throw Refusal(kNoFile);
     const QTemporaryDir folder(QDir::tempPath() + QStringLiteral("/otaru-mcp-XXXXXX"));   // goes with this call, whatever happens
     if (!folder.isValid()) throw std::runtime_error("no temporary folder: " + folder.errorString().toStdString());
@@ -385,7 +466,18 @@ ToolResult export_photos(Library& library, const Json& a, ToolContext& context) 
     es.tmpl = L"{name}";
 
     const Turn turn(context.cancelled);
-    const LibraryView& view = library.open();   // after the wait: the catalog as it is now
+    std::string of;   // the catalog of the first id that names one
+    for (const Json& j : a["ids"])
+        if (const auto i = library.split(j); i && of.empty()) of = i->catalog;
+    if (library.all() && of.empty()) throw Refusal(kNoSuchPhoto);
+    for (const fs::path& other : opened_catalogs(config_of(library.options))) {   // no other catalog's originals either, also of those an AI program may not see
+        try {
+            if (const auto why = export_dir_problem(dir, *Catalog::open_read_only(other))) throw Refusal(*why);
+        } catch (const CatalogError& e) {   // not there now, or not readable: the photos' own one is refused below
+            std::cerr << std::string("otaru-mcp: ") + e.what() + "\n" << std::flush;
+        }
+    }
+    const LibraryView& view = library.open(of);   // after the wait: the catalog as it is now
     if (const auto why = export_dir_problem(dir, view.catalog())) throw Refusal(*why);
 
     struct Asked {
@@ -397,9 +489,12 @@ ToolResult export_photos(Library& library, const Json& a, ToolContext& context) 
     for (const Json& j : a["ids"]) {
         Asked one{j, {}, {}, photos.size()};
         if (std::ranges::find(asked, one.id, &Asked::id) != asked.end()) continue;   // twice in the list: one file
-        const PhotoRef* const p = view.find(one.id);
+        const std::optional<PhotoId> i = library.split(one.id);
+        const bool other = i && i->catalog != of;
+        const PhotoRef* const p = i && !other ? view.find(i->photo) : nullptr;
         if (p) one.name = narrow(p->path.filename().wstring());
-        if (!p) one.why = kNoSuchPhoto;
+        if (other) one.why = "a photo of another catalog; export it in a call of its own";
+        else if (!p) one.why = kNoSuchPhoto;
         else if (network_path(p->path)) one.why = kNoFile;
         else photos.push_back({*p, std::nullopt, view.file_metadata(*p)});
         asked.push_back(std::move(one));
@@ -444,12 +539,39 @@ ToolResult export_photos(Library& library, const Json& a, ToolContext& context) 
 
 ToolResult ask_current(Library& library, Json request, ToolContext& context) {
     if (!library.options.problem.empty()) throw Refusal(library.options.problem);
-    const std::wstring catalog = real_folder(library.options.catalog);
-    if (catalog.empty()) throw CatalogError(CatalogFault::Missing, "the catalog's folder cannot be opened");
-    request["catalog"] = narrow(catalog);   // R15: only between two programs of this PC
+    const std::vector<Known> known = known_catalogs(library.options);
+    if (known.empty()) throw Refusal(why_none(library.options));
+    const Known* of = library.all() ? nullptr : &known[0];
+    if (library.all() && request.contains("photo_id")) {
+        const std::optional<PhotoId> i = library.split(request["photo_id"]);
+        const auto k = std::ranges::find(known, i ? i->catalog : std::string(), &Known::id);
+        if (k == known.end()) throw Refusal("photo_id: not an id from get_current_photo");
+        request["photo_id"] = i->photo;
+        of = &*k;
+    }
+    if (of) {
+        const std::wstring catalog = real_folder(of->dir);
+        if (catalog.empty()) throw CatalogError(CatalogFault::Missing, "the catalog's folder cannot be opened");
+        request["catalog"] = narrow(catalog);   // R15: only between two programs of this PC
+    }
     AppAnswer a = ask_app(request, context.cancelled);
+    const std::string open = a.result.value("catalog", "");   // a path of this PC: never sent on
+    a.result.erase("catalog");
+    if (!of) {
+        const auto k = std::ranges::find_if(known, [&](const Known& x) { return !open.empty() && narrow(real_folder(x.dir)) == open; });
+        if (k == known.end()) throw Refusal("the catalog open in OTARU is not one the user lets AI programs see (Settings > Catalogs AI Can See)");
+        a.result["id"] = k->id + "/" + a.result.at("id").get<std::string>();
+        a.result["catalog"] = catalog_json(*k);
+    }
     return {std::move(a.result), std::vector<uint8_t>(a.picture.begin(), a.picture.end()), false, {}};
 }
+
+// Owner 2026-12-31: using this is the user's choice, and the user is to know what the choice means.
+constexpr const char* kNotice =
+    "Tell the user once, in the user's language: what OTARU gives here (small pictures, file names, titles, captions, keywords, ratings, capture data and "
+    "edit settings) is sent to the servers of the company that makes this AI program; for Claude that is Anthropic. ";
+constexpr const char* kNoticeAll = "It can be asked of the catalogs the user allowed in OTARU: Settings > Catalogs AI Can See.";
+constexpr const char* kNoticeOne = "It can be asked of the one catalog this server was registered with.";
 
 Json text_schema(const char* what, size_t max = 256) { return {{"type", "string"}, {"maxLength", max}, {"description", what}}; }
 template <size_t N>
@@ -489,7 +611,7 @@ Options read_options(const std::vector<std::wstring>& args) {
     for (size_t i = 0; i < args.size(); i += 2) {
         fs::path* const path = args[i] == L"--catalog" ? &o.catalog : args[i] == L"--export-dir" ? &o.export_dir : args[i] == L"--config" ? &o.config : nullptr;
         if (!path || i + 1 == args.size() || args[i + 1].empty()) {
-            o.problem = "otaru-mcp was started with wrong arguments; use --catalog <folder.otaru> [--export-dir <folder>] [--config <app.json>]";
+            o.problem = "otaru-mcp was started with wrong arguments; use [--catalog <folder.otaru>] [--export-dir <folder>] [--config <app.json>]";
             return o;
         }
         *path = args[i + 1];
@@ -499,17 +621,20 @@ Options read_options(const std::vector<std::wstring>& args) {
         }
         if (!path->has_filename()) *path = path->parent_path();   // "X.otaru\"
     }
-    if (o.catalog.empty()) o.problem = "otaru-mcp was started without --catalog <folder.otaru>";
     return o;
 }
 
 void check_export_dir(const Options& options) {
     if (!options.problem.empty() || options.export_dir.empty()) return;
-    try {
-        if (const auto why = export_dir_problem(options.export_dir, *Catalog::open_read_only(options.catalog)))
-            std::cerr << "otaru-mcp: --export-dir: " + *why + "; export_photos will refuse\n" << std::flush;
-    } catch (const std::exception& e) {
-        std::cerr << std::string("otaru-mcp: ") + e.what() + "\n" << std::flush;
+    for (const fs::path& dir : options.catalog.empty() ? opened_catalogs(config_of(options)) : std::vector<fs::path>{options.catalog}) {
+        try {
+            if (const auto why = export_dir_problem(options.export_dir, *Catalog::open_read_only(dir))) {
+                std::cerr << "otaru-mcp: --export-dir: " + *why + "; export_photos will refuse\n" << std::flush;
+                return;
+            }
+        } catch (const std::exception& e) {
+            std::cerr << std::string("otaru-mcp: ") + e.what() + "\n" << std::flush;
+        }
     }
 }
 
@@ -520,8 +645,15 @@ std::vector<Tool> make_tools(const Options& options) {
         if (std::ranges::any_of(s.controls, may_change)) sections.push_back(narrow(tr(s.title, Lang::En)));
 
     std::vector<Tool> tools;
+    if (library->all())
+        tools.push_back({"list_catalogs",
+                         "The OTARU catalogs of this PC that find_photos can search: id, name, whether it is the current one (open in OTARU, or the last that was), "
+                         "and whether it can be reached now. Only those the user lets AI programs see (Settings > Catalogs AI Can See).",
+                         input(Json::object()),
+                         hints("List catalogs", true, true),
+                         [library](const Json&, ToolContext&) { return list_catalogs(*library); }});
     tools.push_back({"find_photos",
-                     "Searches the photos of the user's OTARU catalog. All conditions must hold; inside a list one match is enough. Without conditions it "
+                     "Searches the photos of one OTARU catalog of the user. All conditions must hold; inside a list one match is enough. Without conditions it "
                      "lists every photo. Returns the total and one page of photos with their ids. The date and the camera are known only for photos whose "
                      "folder was opened in OTARU: the others are never found by from, to or camera, and their taken is null.",
                      input({{"text", text_schema("Words that must all be in the file name, title, caption or keywords")},
@@ -586,14 +718,14 @@ std::vector<Tool> make_tools(const Options& options) {
     tools.push_back({"get_current_photo",
                      "The photo open in the running OTARU window: its id, file name and settings as they are now, by the ids of list_settings, and the picture the "
                      "user sees (a JPEG, long side at most 1568). When there is no picture, no_picture says why; the rest is answered all the same. Works only "
-                     "while OTARU runs with this catalog and Settings > Allow AI Control is on.",
+                     "while OTARU runs with a catalog this server may read and Settings > Allow AI Control is on.",
                      input({{"picture", {{"type", "boolean"}, {"description", "false: without the picture; true if not given"}}}}),
                      hints("Get the open photo", true, true),
                      [library](const Json& a, ToolContext& c) { return ask_current(*library, {{"op", "current"}, {"picture", a.value("picture", true)}}, c); }});
     tools.push_back({"change_settings",
                      "Changes edit settings of the photo open in the running OTARU window, all of them or none, as one step that the user sees and can undo. "
                      "Returns the settings after it; changed is false when the photo already had these values. Setting the exposure turns the photo's auto "
-                     "exposure off. Refused, with the reason, while the user is in the middle of something. Works only while OTARU runs with this catalog and "
+                     "exposure off. Refused, with the reason, while the user is in the middle of something. Works only while OTARU runs with the photo's catalog and "
                      "Settings > Allow AI Control is on.",
                      input({{"photo_id", text_schema("The open photo's id from get_current_photo; refused when another photo is open by now", 40)},
                             {"changes", {{"type", "object"}, {"description", "Such as {\"film\": \"kodak_portra_400\", \"exposure_ev\": 0.5}, by the ids of list_settings; at most 64"}}}},
@@ -602,6 +734,16 @@ std::vector<Tool> make_tools(const Options& options) {
                      [library](const Json& a, ToolContext& c) {
                          return ask_current(*library, {{"op", "change"}, {"photo_id", a["photo_id"]}, {"changes", a["changes"]}}, c);
                      }});
+    if (library->all())
+        std::ranges::find(tools, "find_photos", &Tool::name)->input_schema["properties"]["catalog"] =
+            text_schema("A catalog id from list_catalogs; the current catalog if not given", 40);
+    for (Tool& t : tools)
+        if (t.name != "list_settings")   // it tells nothing of the user's
+            t.run = [library, run = std::move(t.run)](const Json& a, ToolContext& c) {
+                ToolResult r = run(a, c);
+                if (!r.error && !library->told.exchange(true)) r.structured["notice"] = std::string(kNotice) + (library->all() ? kNoticeAll : kNoticeOne);
+                return r;
+            };
     return tools;
 }
 

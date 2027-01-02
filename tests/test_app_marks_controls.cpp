@@ -79,7 +79,7 @@ void test_sections() {
     check_section(Str::SecDateStamp, {{"stamp_active", Toggle, 0, 1, 1, 0},
                                       {"stamp_camera", Choice, 0, 3, 1, 0},
                                       {"stamp_format", Choice, 0, 2, 1, 0},
-                                      {"stamp_corner", Choice, 0, 4, 1, 0},
+                                      {"stamp_corner", Choice, 0, 1, 1, 0},
                                       {"stamp_size", Slider, 0.5, 3, 0.05, 1},
                                       {"stamp_ev", Slider, -2, 8, 0.25, 2.5}});
     check_section(Str::SecBorder, {{"border_style", Choice, 0, 6, 1, 0}, {"border_width", Slider, 0.01, 0.15, 0.005, 0.05}});
@@ -101,14 +101,14 @@ void test_sections() {
     set_value(s, "leak_kind", 3, kAsShot);
     set_value(s, "stamp_active", 1, kAsShot);
     set_value(s, "stamp_format", 2, kAsShot);
-    set_value(s, "stamp_corner", 2, kAsShot);
+    set_value(s, "stamp_corner", 1, kAsShot);
     set_value(s, "stamp_size", 2, kAsShot);
     set_value(s, "stamp_ev", -1.25, kAsShot);
     set_value(s, "border_style", 3, kAsShot);
     set_value(s, "border_width", 0.1, kAsShot);
-    CHECK((s.marks == FilmMarks{{"film35", 0.1}, {true, "yyyy_mm_dd", "contax_t2", "bl", 2, -1.25}, {true, "wash", 2.5, 1.5, 0}}));
+    CHECK((s.marks == FilmMarks{{"film35", 0.1}, {true, "yyyy_mm_dd", "contax_t2", "flip", 2, -1.25}, {true, "wash", 2.5, 1.5, 0}}));
     CHECK(get_value(s, "leak_kind", kAsShot) == 3 && get_value(s, "stamp_format", kAsShot) == 2);
-    CHECK(get_value(s, "stamp_corner", kAsShot) == 2 && get_value(s, "border_style", kAsShot) == 3);
+    CHECK(get_value(s, "stamp_corner", kAsShot) == 1 && get_value(s, "border_style", kAsShot) == 3);
     set_value(s, "leak_amount", 9, kAsShot);   // clamped to the range
     CHECK(s.marks.leak.amount == 4 && s.marks.border.width == 0.1);
     set_value(s, "border_width", 0.5, kAsShot);
@@ -147,8 +147,8 @@ void test_names_and_readout() {
     CHECK(label("stamp_format", s) == L"Date Stamp Format DD MM 'YY");
     set_value(s, "stamp_camera", 2, kAsShot);
     CHECK(s.marks.stamp.camera == "af600_qd" && label("stamp_camera", s) == L"Date Stamp AF600 QD");
-    set_value(s, "stamp_corner", 3, kAsShot);
-    CHECK(label("stamp_corner", s) == L"Date Stamp Corner Top right");
+    set_value(s, "stamp_corner", 1, kAsShot);
+    CHECK(label("stamp_corner", s) == L"Date Stamp Corner Flip Camera");
     set_value(s, "stamp_size", 2, kAsShot);
     CHECK(label("stamp_size", s) == L"Date Stamp Size 2.00");
     CHECK(label("stamp_ev", s) == L"Date Stamp Brightness +2.50 EV");
@@ -217,7 +217,7 @@ void test_new_leak() {
 
 RenderSettings marks_all_changed() {
     RenderSettings s = app_default_settings();
-    s.marks = {{"white", 0.12}, {true, "dd_mm_yy", "contax_t2", "tl", 2.5, 6}, {true, "edge", 3, 2, 7}};
+    s.marks = {{"white", 0.12}, {true, "dd_mm_yy", "contax_t2", "flip", 2.5, 6}, {true, "edge", 3, 2, 7}};
     return s;
 }
 

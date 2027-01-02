@@ -1,0 +1,18 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // green once more, from the closer pixels
+    where();
+    if (y < 2 || x < 2 || row >= mrow - 2 || col >= mcol - 2) return;
+    int f = fcol(row, col);
+    if (f == 1) return;
+    int h = (row % 3 * 3 + col % 3) * 8, e = (row - p.sgrow) % 3 == 0 ? 1 : 0;
+    uvec2 im = image[row * p.W + col];
+    for (int d = 3; d < 6; d++) {
+        int o = at(4 + ((d - 2) ^ e)), k = hext[h + d];
+        ivec3 a = un(rgb[o - 2 * k]), b = un(rgb[o + k]), s = un(rgb[o]);
+        int val = a.g + 2 * b.g - a[f] - 2 * b[f] + 3 * s[f];
+        s.g = lim(val / 3, int(im.x >> 16), int(im.y >> 16));
+        rgb[o] = pk(s);
+    }
+}

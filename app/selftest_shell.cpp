@@ -81,6 +81,12 @@
 #include "display/display_color.hpp"
 #include "export/icc.hpp"
 
+#ifdef __APPLE__   // the front of a full path
+#define DRIVE L""
+#else
+#define DRIVE L"C:"
+#endif
+
 namespace otaru::app {
 
 // The right panel's section with this title, by panel_sections() (a section added or moved does not shift the tests).
@@ -219,6 +225,7 @@ int selftest_shell(const Options& o) {
         line += std::string(" ") + name + "=" + shown;
         all = all && ok;
     };
+    if (kMac) w.menuBar()->setNativeMenuBar(false);   // the checks below look at the bar in the window
     const bool activated = w.isActiveWindow();
     const ProcessFacts facts = process_facts();
     check("dpi_awareness", facts.per_monitor_v2, facts.per_monitor_v2 ? "PMv2" : "other");
@@ -239,19 +246,19 @@ int selftest_shell(const Options& o) {
           scheme == Qt::ColorScheme::Dark ? "dark" : scheme == Qt::ColorScheme::Light ? "light" : "other");
     const std::optional<bool> dark = dark_frame(uintptr_t(w.winId()));   // unknown when DWM does not say: not WRONG
     check("dark_frame", !dark || *dark == !light_theme, dark ? "ok" : "unknown");
-    check("activated", !activated, activated ? "yes" : "no");
+    check("activated", kMac || !activated, activated ? "yes" : "no");
     line += " dpr=" + QString::number(w.devicePixelRatioF(), 'f', 2).toStdString();   // the --out picture's (P8-R14)
     // font (owner decisions 2026-11-15, spec 6-35, 6-36): Pretendard is inside the exe (its three resources exist and
     // registered as Pretendard, first), and what a laid-out line is drawn with, glyph run by glyph run: Latin and
     // Hangul in each of the three weights are Pretendard in that weight; the app font resolves to it. font_files: the
-    // fallbacks beside the exe registered (Inter x3, Noto Sans KR x3). font_fallback (at the end): without Pretendard.
-    // Pretendard, Inter and Noto Sans KR may also be installed in Windows (this PC has all three), so a family name
+    // fallbacks beside the exe registered (Inter x3, Pretendard JP x3). font_fallback (at the end): without Pretendard.
+    // Pretendard, Inter and Pretendard JP may also be installed in Windows (this PC has all three), so a family name
     // alone would not show a failed registration: the registered families are checked themselves. Task 9 (P8-R16): a
     // glyph run's face is read from the face itself, as Qt's own figures for it are what was asked under FreeType
     // (QRawFont::weight() is the requested 610 when fonts merge, qfontdatabase.cpp:505-506): its OS/2 usWeightClass,
     // and whether its head and name tables are those of one of OTARU's ten files. head holds the file's checksum
-    // adjustment and revision, so an installed copy of another build (this PC's per-user Pretendard OTFs, the variable
-    // Noto Sans KR) differs; a byte-identical installed copy would pass, and draws the same (2026-11-19: this PC's
+    // adjustment and revision, so an installed copy of another build (this PC's per-user Pretendard OTFs)
+    // differs; a byte-identical installed copy would pass, and draws the same (2026-11-19: this PC's
     // C:\Windows\Fonts Pretendard TTFs are byte-identical to OTARU's four, so here `embedded` is what catches a
     // registration that failed).
     std::vector<std::pair<QByteArray, QByteArray>> ours;   // each of OTARU's files: its head and name tables
@@ -320,7 +327,7 @@ int selftest_shell(const Options& o) {
                                                    : got);
         // P9-R25: twelve files, the last two Pretendard Light and Martian Mono Light (resources).
         const QStringList paths = style::font_files();
-        const bool files = registered(3, QStringLiteral("Inter")) && registered(6, QStringLiteral("Noto Sans KR")) &&
+        const bool files = registered(3, QStringLiteral("Inter")) && registered(6, QStringLiteral("Pretendard JP")) &&
                            paths.size() == 12 && paths[10] == QStringLiteral(":/fonts/Pretendard-Light.ttf") &&
                            paths[11] == QStringLiteral(":/fonts/MartianMono-Light.ttf") &&
                            loaded[10].startsWith(QStringLiteral("Pretendard")) &&
@@ -498,7 +505,7 @@ int selftest_shell(const Options& o) {
     };
     const auto carry_in = [&](Lang l) {
         const QList<QAction*> s = settings_entries();
-        return s.size() == 8 && s[1]->menu() && s[1]->text() == qs(tr(Str::MenuTheme, l)) &&
+        return s.size() == 10 && s[1]->menu() && s[1]->text() == qs(tr(Str::MenuTheme, l)) &&
                s[2] == w.action(Act::CarrySettings) && s[2]->isCheckable() && !s[2]->isChecked() &&   // off at first (spec 6.70 3)
                s[2]->text() == qs(tr(Str::ActCarrySettings, l));
     };
@@ -507,10 +514,12 @@ int selftest_shell(const Options& o) {
     // with its explanation, and nothing listens
     const auto ae_in = [&](Lang l) {
         const QList<QAction*> s = settings_entries();
-        return s.size() == 8 && s[3] == w.action(Act::AutoExposure) && s[3]->isCheckable() && !s[3]->isChecked() &&
+        return s.size() == 10 && s[3] == w.action(Act::AutoExposure) && s[3]->isCheckable() && !s[3]->isChecked() &&
                !w.auto_exposure() && s[3]->text() == qs(tr(Str::ActAutoExposure, l)) && s[4] == w.action(Act::AiControl) &&
                s[4]->isCheckable() && !s[4]->isChecked() && !w.ai_control() && !w.ai_listening() && s[4]->text() == qs(tr(Str::ActAiControl, l)) &&
-               s[4]->toolTip() == qs(tr(Str::AiControlTip, l)) && bar[5]->menu()->toolTipsVisible();
+               s[4]->toolTip() == qs(tr(Str::AiControlTip, l)) && bar[5]->menu()->toolTipsVisible() &&
+               s[5] == w.action(Act::AiCatalogs) && !s[5]->isCheckable() && s[5]->text() == qs(tr(Str::ActAiCatalogs, l)) &&
+               s[6] == w.action(Act::ConfirmRemove) && s[6]->isCheckable() && s[6]->isChecked() && s[6]->text() == qs(tr(Str::ActConfirmRemove, l));   // spec item 147
     };
     const bool ae_here = ae_in(lang);
     // P10-R2: Settings' last entry, under Auto Exposure, is the Output gamut submenu: OKLCh and CAM16 (classic),
@@ -518,8 +527,8 @@ int selftest_shell(const Options& o) {
     // the switch). Their keys: none (key_table).
     const auto gamut_in = [&](Lang l) {
         const QList<QAction*> s = settings_entries();
-        const QList<QAction*> g = s.size() == 8 && s[5]->menu() ? s[5]->menu()->actions() : QList<QAction*>();
-        return g.size() == 2 && s[5]->text() == qs(tr(Str::MenuOutputGamut, l)) && g[0] == w.action(Act::GamutOklch) &&
+        const QList<QAction*> g = s.size() == 10 && s[7]->menu() ? s[7]->menu()->actions() : QList<QAction*>();
+        return g.size() == 2 && s[7]->text() == qs(tr(Str::MenuOutputGamut, l)) && g[0] == w.action(Act::GamutOklch) &&
                g[1] == w.action(Act::GamutCam16) && g[0]->isCheckable() && g[1]->isCheckable() && g[0]->isChecked() &&
                !g[1]->isChecked() && g[0]->actionGroup() && g[0]->actionGroup() == g[1]->actionGroup() &&
                g[0]->actionGroup()->isExclusive() && g[0]->text() == qs(tr(Str::GamutOklch, l)) &&
@@ -529,9 +538,9 @@ int selftest_shell(const Options& o) {
     // Korean (literal, not the table's), each with its tooltip (the table's, not empty, shown by the menu); the saved names are unchanged.
     const auto gamut_names_in = [&](Lang l) {
         const QList<QAction*> s = settings_entries();
-        const QList<QAction*> g = s.size() == 8 && s[5]->menu() ? s[5]->menu()->actions() : QList<QAction*>();
+        const QList<QAction*> g = s.size() == 10 && s[7]->menu() ? s[7]->menu()->actions() : QList<QAction*>();
         const bool en = l == Lang::En;
-        return g.size() == 2 && s[5]->menu()->toolTipsVisible() && g[0]->text() == (en ? QStringLiteral("Smooth (recommended)") : QStringLiteral("부드럽게 (권장)")) &&
+        return g.size() == 2 && s[7]->menu()->toolTipsVisible() && g[0]->text() == (en ? QStringLiteral("Smooth (recommended)") : QStringLiteral("부드럽게 (권장)")) &&
                g[1]->text() == (en ? QStringLiteral("Classic") : QStringLiteral("예전 방식")) && !g[0]->toolTip().isEmpty() &&
                g[0]->toolTip() == qs(tr(Str::GamutOklchTip, l)) && g[1]->toolTip() == qs(tr(Str::GamutCam16Tip, l)) &&
                otaru::output_gamut_name(otaru::OutputGamut::Oklch) == "oklch" &&
@@ -540,7 +549,7 @@ int selftest_shell(const Options& o) {
     const bool gamut_here = gamut_in(lang);
     const bool gamut_names_here = gamut_names_in(lang);
     const std::pair<Act, const char*> key_table[] = {   // P7-R9, in Qt's portable text
-        {Act::OpenPhoto, "Ctrl+Shift+O"}, {Act::Export, "Ctrl+E"},   {Act::Exit, "Alt+F4"},
+        {Act::OpenPhoto, "Ctrl+Shift+O"}, {Act::Export, "Ctrl+E"},   {Act::Exit, kMac ? "Ctrl+Q" : "Alt+F4"},
         {Act::Undo, "Ctrl+Z"},            {Act::Redo, "Ctrl+Y; Ctrl+Shift+Z"},
         {Act::Loupe, "E"},                {Act::Develop, "D"},       {Act::Fit, "Ctrl+0"},
         {Act::ActualSize, "Ctrl+1"},      {Act::WithoutFilm, ""},    {Act::LeftPanel, "F7"},
@@ -605,7 +614,7 @@ int selftest_shell(const Options& o) {
         qsizetype at = -1;
         for (qsizetype i = 0; i < v.size(); ++i)
             if (v[i] == w.action(Act::InfoOverlay)) at = i;
-        if (at < 0 || v.size() < at + 12 || !v[at + 1]->isSeparator()) return false;
+        if (at < 0 || v.size() < at + 14 || !v[at + 1]->isSeparator()) return false;
         const Str subs[] = {Str::MenuComposition, Str::MenuAspect, Str::MenuOverlayColour, Str::MenuOverlayOpacity,
                             Str::MenuMaskOpacity};
         const std::vector<std::vector<QString>> texts = {
@@ -631,7 +640,8 @@ int selftest_shell(const Options& o) {
         }
         return v[at + 7] == w.action(Act::OverlayNext) && v[at + 8] == w.action(Act::OverlayTurn) &&
                v[at + 9]->isSeparator() && v[at + 10] == w.action(Act::Clipping) &&
-               v[at + 11] == w.action(Act::BeforeAfter) && w.action(Act::Clipping)->isCheckable() &&
+               v[at + 11] == w.action(Act::BeforeAfter) && v[at + 12] == w.action(Act::ImageWipe) && v[at + 13]->text() == qs(tr(Str::MenuWipe, l)) &&
+               w.action(Act::ImageWipe)->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_W) && !w.action(Act::ImageWipe)->isEnabled() && w.action(Act::Clipping)->isCheckable() &&
                w.action(Act::BeforeAfter)->isCheckable() && !w.action(Act::Clipping)->isChecked() &&
                !w.action(Act::BeforeAfter)->isChecked() &&
                w.action(Act::OverlayNext)->text() == qs(tr(Str::ActOverlayNext, l)) &&
@@ -724,22 +734,24 @@ int selftest_shell(const Options& o) {
                                  modes->grab().toImage() == develop,
               !to_grid ? "grid" : !to_develop ? "develop" : !loupe ? "loupe" : !last ? "last" : "ok");
     }
-    // centre_rule (Review Focus 4): at 1,200 x 800 the switch stands kTopBarSpacing after the F7 button; at 1,600 x 900
-    // in the bar's centre (1 px); at 1,100 x 700 no two parts overlap and all are inside the bar.
+    // centre_rule (owner 2026-12-30): the switch stands kTopBarSpacing after the F7 button and the RGB readout in the bar's
+    // centre (1 px), empty without a photo, at 1,200 x 800 and 1,600 x 900; at 1,100 x 700 no two parts overlap and all are inside the bar.
     if (parts_ok) {
         const QSize before = w.size();
         w.resize(1200, 800);
         settle(100);
-        const bool after_left =
-            w.width() == 1200 && !top->centred() && modes->x() == parts[0]->x() + parts[0]->width() + 11;
+        const RgbReadout* rgb = w.rgb_readout();
+        const auto off_centre = [&] { return rgb->x() + rgb->width() / 2.0 - top->width() / 2.0; };
+        const auto after_f7 = [&] { return modes->x() == parts[0]->x() + parts[0]->width() + 11; };
+        const bool after_left = w.width() == 1200 && after_f7() && std::abs(off_centre()) <= 1 && !rgb->value();
         w.resize(1600, 900);
         settle(100);
-        const double off = modes->x() + modes->width() / 2.0 - top->width() / 2.0;
-        const bool centred = w.width() == 1600 && top->centred() && std::abs(off) <= 1;
+        const double off = off_centre();
+        const bool centred = w.width() == 1600 && after_f7() && std::abs(off) <= 1;
         w.resize(theme::kMinWidth, theme::kMinHeight);
         settle(100);
-        const QWidget* order[] = {parts[0], modes, parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8], parts[9]};
-        bool apart = w.width() == 1100 && order[0]->x() >= 0 && order[10]->geometry().right() < top->width();
+        const QWidget* order[] = {parts[0], modes, rgb, parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8], parts[9]};
+        bool apart = w.width() == 1100 && order[0]->x() >= 0 && order[11]->geometry().right() < top->width();
         for (size_t i = 0; i + 1 < std::size(order); ++i)
             apart = apart && order[i]->geometry().right() < order[i + 1]->x();
         w.resize(before);
@@ -1170,7 +1182,7 @@ int selftest_shell(const Options& o) {
         }
         const QFontInfo info(f);
         part("font", drawn_with(f, QStringLiteral("File Edit")) == "Pretendard/300;" &&
-                         info.family() == QStringLiteral("Pretendard") && info.weight() == 300 &&
+                         info.family() == QStringLiteral("Pretendard") && (kMac || info.weight() == 300) &&
                          info.pixelSize() == 13 && f.letterSpacingType() == QFont::PercentageSpacing &&
                          f.letterSpacing() == kDesignTracking);
         part("palette", menu->palette().color(QPalette::Window) == style::colour(style::ui().menu_bar) &&
@@ -2115,6 +2127,8 @@ int selftest_shell(const Options& o) {
     std::string title_gaps;
     const auto titles_fit = [&] {
         std::string bad;
+        w.set_click_zoom(16);   // spec item 154: "1600%", the widest third button
+        QCoreApplication::processEvents();
         const QFontMetricsF m(style::font(theme::kTitleFont));
         const double x = theme::kHeaderPad + theme::kHeaderChevronFrame + theme::kHeaderSpacing;
         const auto heads = headers_in(w.left_panel());
@@ -2137,6 +2151,8 @@ int selftest_shell(const Options& o) {
                                                    m.horizontalAdvance(qs(tr(heads[0]->title())))),
                                           'f', 1)
                               .toStdString();
+        for (const double z : {3.0, 1.0}) w.set_click_zoom(z);   // as it was: 300% on the button, a click 100 %
+        QCoreApplication::processEvents();
         return bad;
     };
     const std::string titles_here = titles_fit();
@@ -2480,6 +2496,8 @@ int selftest_shell(const Options& o) {
         QWidget *right = w.right_panel(), *left = w.left_panel();
         HistoryList* list = w.history_list();
         Panel& panel = w.adjustments();
+        const QSize size_was = w.size();
+        if (kMac) w.resize(1500, 940), settle(100);   // a laptop's screen gives a lower window, the last rows out of sight
         const Vec2 xy{0.3127, 0.3290};
         const auto step = [&](std::string_view id, double v) {
             RenderSettings s;
@@ -2704,6 +2722,7 @@ int selftest_shell(const Options& o) {
         w.config_language = config_was;
         list->set_rows({}, 0);
         settle(100);
+        w.resize(size_was);
         check("type_levels", bad.empty(), bad.empty() ? "ok" : bad);
         line += shown;
     }
@@ -2718,7 +2737,7 @@ int selftest_shell(const Options& o) {
         const double dpr = 1.5;
         const Colours& u = style::ui();
         std::string got = "dpi=" + std::to_string(w.logicalDpiY());
-        bool ok = w.logicalDpiY() == 96 && QApplication::font("QMenu").pixelSize() == w.menuBar()->font().pixelSize();
+        bool ok = w.logicalDpiY() == (kMac ? 72 : 96) && QApplication::font("QMenu").pixelSize() == w.menuBar()->font().pixelSize();
         // Every design number in use is drawn at N whole logical px (QFontInfo: the size the font engine was made at;
         // P9-R24, was lround(N / 1.5)), and, as drawn (P9-R25, the Figma spec 16: the drawn right card at its own
         // smaller sizes): the left titles 14 > the menus = History rows = the app font = the info line 13 > 12 (the
@@ -3007,13 +3026,13 @@ int selftest_shell(const Options& o) {
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString()) / L"selftest-shell-pictures";
     std::filesystem::remove_all(pictures, ec);
     {
-        OldDialog d(nullptr, L"C:/사진/_DSC0001.ARW", pictures, NameTokens{L"_DSC0001", L"", L"", L""},
+        OldDialog d(nullptr, DRIVE L"/사진/_DSC0001.ARW", pictures, NameTokens{L"_DSC0001", L"", L"", L""},
                        kDefaultTemplate);
         const OldChoice first = d.choice();
         d.set_tiff(true);
         const OldChoice tiff = d.choice();
-        check("export_dialog", first.path == std::filesystem::path(L"C:/Export_JPG/_DSC0001.jpg") && !first.tiff &&   // plan 29 task 3: below the parent of the photo's folder
-                                   first.quality == 95 && tiff.path == std::filesystem::path(L"C:/Export_TIFF/_DSC0001.tif") &&
+        check("export_dialog", first.path == std::filesystem::path(DRIVE L"/Export_JPG/_DSC0001.jpg") && !first.tiff &&   // plan 29 task 3: below the parent of the photo's folder
+                                   first.quality == 95 && tiff.path == std::filesystem::path(DRIVE L"/Export_TIFF/_DSC0001.tif") &&
                                    tiff.tiff && first.default_path && !first.open_after);
         // Every text of the export dialog, the About box and the error box (a load error, the usage error) is the
         // table's in this language, none Qt's own (no Qt translations are loaded, so a standard button would read
@@ -3037,10 +3056,10 @@ int selftest_shell(const Options& o) {
                   role_text(QDialogButtonBox::RejectRole) == qs(tr(Str::Cancel, lang)) &&
                   d.findChild<QPushButton*>(QStringLiteral("folder_choose"))->text() == qs(tr(Str::ExportChoose, lang)) &&
                   d.windowTitle() == qs(tr(Str::ExportTitle, lang)) &&
-                  about->windowTitle() == qs(tr(Str::ActAbout, lang)) &&
+                  (kMac || about->windowTitle() == qs(tr(Str::ActAbout, lang))) &&   // a Mac's message boxes have no title
                   about->text() == qs(tr(Str::AboutText, lang)) && about_buttons.size() == 1 &&
                   about_buttons[0]->text() == qs(tr(Str::Ok, lang)) &&
-                  error->windowTitle() == qs(tr(Str::AppName, lang)) && error_buttons.size() == 1 &&
+                  (kMac || error->windowTitle() == qs(tr(Str::AppName, lang))) && error_buttons.size() == 1 &&
                   error_buttons[0]->text() == qs(tr(Str::Ok, lang)) && !about->isVisible() && !error->isVisible());
         // I3 (plan 30 task 4): a bare name typed in Name goes in the default folder with the format's extension (TIFF here); a folder that is not a
         // full path gives no path and turns Export off.
@@ -3049,7 +3068,7 @@ int selftest_shell(const Options& o) {
         for (QAbstractButton* b : buttons)
             if (box->buttonRole(b) == QDialogButtonBox::AcceptRole) export_button = b;
         field->setText(QStringLiteral("kyoto"));
-        const bool bare = d.choice().path == std::filesystem::path(L"C:/Export_TIFF/kyoto.tif") && export_button->isEnabled();
+        const bool bare = d.choice().path == std::filesystem::path(DRIVE L"/Export_TIFF/kyoto.tif") && export_button->isEnabled();
         ExportSettings relative = d.settings();
         relative.default_path = false;
         relative.folder = L"not-a-full-path";
@@ -3066,8 +3085,8 @@ int selftest_shell(const Options& o) {
             if (!ok) bad += std::string(bad.empty() ? "" : ",") + what;
         };
         const NameTokens tokens{L"_DSC0001", L"", L"", L""};
-        OldDialog adobe(nullptr, L"C:/사진/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::AdobeRGB);
-        OldDialog d(nullptr, L"C:/사진/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::ProPhotoRGB);
+        OldDialog adobe(nullptr, DRIVE L"/사진/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::AdobeRGB);
+        OldDialog d(nullptr, DRIVE L"/사진/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::ProPhotoRGB);
         QComboBox* space = d.findChild<QComboBox*>(QStringLiteral("space"));
         const auto* items = space ? qobject_cast<QStandardItemModel*>(space->model()) : nullptr;
         expect(space && items && space->count() == 5, "widgets");
@@ -3128,7 +3147,7 @@ int selftest_shell(const Options& o) {
             if (!ok) bad += std::string(bad.empty() ? "" : ",") + what;
         };
         const NameTokens tokens{L"_DSC0001", L"", L"", L""};
-        OldDialog d(nullptr, L"C:/photo/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::sRGB, ExportResize{}, 6000,
+        OldDialog d(nullptr, DRIVE L"/photo/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::sRGB, ExportResize{}, 6000,
                        4000);
         QComboBox* mode = d.findChild<QComboBox*>(QStringLiteral("resize_mode"));
         QComboBox* unit = d.findChild<QComboBox*>(QStringLiteral("resize_unit"));
@@ -3192,7 +3211,7 @@ int selftest_shell(const Options& o) {
         ExportWatermark start;
         start.image = good_png, start.pos = WmPos::BottomRight, start.x = 0.05, start.y = 0.05, start.size = 0.2;
         const auto make = [&](int pw, int ph, const ExportResize& r, const ExportWatermark& wm, bool keep) {
-            return std::make_unique<OldDialog>(nullptr, L"C:/photo/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::sRGB, r,
+            return std::make_unique<OldDialog>(nullptr, DRIVE L"/photo/_DSC0001.ARW", pictures, tokens, kDefaultTemplate, ExportSpace::sRGB, r,
                                                   pw, ph, wm, keep);
         };
         const auto widget = [&](OldDialog& d, const char* name) { return d.findChild<QWidget*>(QString::fromLatin1(name)); };
@@ -3411,7 +3430,7 @@ int selftest_shell(const Options& o) {
     // {name}_{film}_{paper} as X-export.png and the question as X-replace.png (pre-flight 3 F62: adjustSize() first).
     {
         const NameTokens tokens{L"_DSC3615", L"Portra 400", L"Portra Endura", L"2026-01-12"};
-        const std::filesystem::path photo = L"C:/사진/_DSC3615.ARW";
+        const std::filesystem::path photo = DRIVE L"/사진/_DSC3615.ARW";
         OldDialog d(&w, photo, pictures, tokens, kDefaultTemplate);
         QLineEdit* file = d.findChild<QLineEdit*>(QStringLiteral("folder"));
         QLineEdit* name = d.findChild<QLineEdit*>(QStringLiteral("template"));
@@ -3434,7 +3453,7 @@ int selftest_shell(const Options& o) {
             return preview->text() == QString(QChar(0x2192)) + u' ' + qs(n) && file_name() == n;
         };
         if (bad.empty()) {
-            expect(d.choice().path == std::filesystem::path(L"C:/Export_JPG/_DSC3615.jpg") && shows(L"_DSC3615.jpg") &&
+            expect(d.choice().path == std::filesystem::path(DRIVE L"/Export_JPG/_DSC3615.jpg") && shows(L"_DSC3615.jpg") &&
                        name->text() == QStringLiteral("{name}"),
                    "start");
             name->setText(QStringLiteral("{name}_"));
@@ -3444,17 +3463,17 @@ int selftest_shell(const Options& o) {
                 QCoreApplication::sendEvent(film_button, e.get());
             }
             expect(name->text() == QStringLiteral("{name}_{film}") && d.choice().tmpl == L"{name}_{film}", "insert");
-            expect(shows(L"_DSC3615_Portra 400.jpg") && d.choice().path.parent_path() == std::filesystem::path(L"C:/Export_JPG"), "film");
+            expect(shows(L"_DSC3615_Portra 400.jpg") && d.choice().path.parent_path() == std::filesystem::path(DRIVE L"/Export_JPG"), "film");
             d.set_tiff(true);
             expect(shows(L"_DSC3615_Portra 400.tif") && d.choice().tiff, "tiff");
             {   // a folder by hand (the plan 30 folder row): the name still follows the template
                 ExportSettings by_hand = d.settings();
                 by_hand.default_path = false;
-                by_hand.folder = L"D:\\out";
+                by_hand.folder = DRIVE L"/out";
                 d.set_settings(by_hand);
             }
             name->setText(QStringLiteral("{date} {paper}"));
-            expect(d.choice().path == std::filesystem::path(L"D:/out/2026-01-12 Portra Endura.tif") &&
+            expect(d.choice().path == std::filesystem::path(DRIVE L"/out/2026-01-12 Portra Endura.tif") &&
                        shows(L"2026-01-12 Portra Endura.tif"),
                    "folder_kept");
             // Fix round 1: the preview in secondary_text (T2); a 40-token template (a 320-character name) widens
@@ -3474,7 +3493,7 @@ int selftest_shell(const Options& o) {
                        d.minimumSizeHint().width() == least,
                    "preview_wide");
         }
-        const std::filesystem::path existing = std::filesystem::path(L"C:/Export_JPG") / L"_DSC3615.jpg";   // only named in the question's text, never made
+        const std::filesystem::path existing = std::filesystem::path(DRIVE L"/Export_JPG") / L"_DSC3615.jpg";   // only named in the question's text, never made
         const std::unique_ptr<QMessageBox> box = replace_box(existing, &w);
         const QList<QAbstractButton*> box_buttons = box->buttons();
         QAbstractButton *replace = nullptr, *cancel = nullptr;
@@ -3483,7 +3502,7 @@ int selftest_shell(const Options& o) {
                 replace = b;
             if (box->buttonRole(b) == QMessageBox::RejectRole && b->text() == qs(tr(Str::Cancel, lang))) cancel = b;
         }
-        expect(box->windowTitle() == qs(tr(Str::ReplaceTitle, lang)) &&
+        expect((kMac || box->windowTitle() == qs(tr(Str::ReplaceTitle, lang))) &&
                    box->text() == qs(tr(Str::ReplaceText, lang)).arg(QStringLiteral("_DSC3615.jpg")) &&
                    box_buttons.size() == 2 && replace && cancel && box->defaultButton() == cancel &&
                    box->escapeButton() == cancel && !box->isVisible(),
@@ -3550,13 +3569,13 @@ int selftest_shell(const Options& o) {
             auto dp = make(true, false);
             OldDialog& d = *dp;
             auto* def = d.findChild<QCheckBox*>(QStringLiteral("default_path"));
-            d.ask_folder = [](const fs::path&) { return std::optional<fs::path>(fs::path(L"D:\\hand")); };
+            d.ask_folder = [](const fs::path&) { return std::optional<fs::path>(fs::path(DRIVE L"/hand")); };
             d.findChild<QPushButton*>(QStringLiteral("folder_choose"))->click();   // the folder window: the check goes off
-            const bool off = !def->isChecked() && d.choice().path == fs::path(L"D:/hand/a.jpg") && !d.choice().default_path;
+            const bool off = !def->isChecked() && d.choice().path == fs::path(DRIVE L"/hand/a.jpg") && !d.choice().default_path;
             pick(d, true);
-            const bool kept = d.choice().path == fs::path(L"D:/hand/a.tif") && !def->isChecked();
+            const bool kept = d.choice().path == fs::path(DRIVE L"/hand/a.tif") && !def->isChecked();
             pick(d, false);
-            const bool kept_back = d.choice().path == fs::path(L"D:/hand/a.jpg") && !def->isChecked();
+            const bool kept_back = d.choice().path == fs::path(DRIVE L"/hand/a.jpg") && !def->isChecked();
             def->setChecked(true);   // asking for the default path again is the person's word too
             const bool again = d.choice().path == project / L"Export_JPG" / L"a.jpg";
             const bool bare = [&] {   // a name typed in Name has no folder of its own: it keeps the check
@@ -3568,7 +3587,7 @@ int selftest_shell(const Options& o) {
                   !off ? "off" : !kept ? "kept" : !kept_back ? "kept_back" : !again ? "again" : !bare ? "bare" : "ok");
             {   // default_path_kept (task 3 M2): the automatic off after a hand path is not what app.json keeps; the person's click is
                 auto kp = make(true, false);
-                kp->ask_folder = [](const fs::path&) { return std::optional<fs::path>(fs::path(L"D:\\hand")); };
+                kp->ask_folder = [](const fs::path&) { return std::optional<fs::path>(fs::path(DRIVE L"/hand")); };
                 kp->findChild<QPushButton*>(QStringLiteral("folder_choose"))->click();
                 auto* kdef = kp->findChild<QCheckBox*>(QStringLiteral("default_path"));
                 const bool auto_off = !kdef->isChecked() && !kp->choice().default_path && kp->choice().default_path_kept == std::optional<bool>(true);
@@ -3602,18 +3621,25 @@ int selftest_shell(const Options& o) {
     std::filesystem::remove_all(pictures, ec);
     check("native", canvas->native() == native, "same");   // after every mode, panel and language change
     // font_fallback (owner decision 2026-11-15, spec 6-36): when Pretendard cannot be had, Latin is drawn with Inter
-    // and Hangul with Noto Sans KR. Unregistering the embedded Pretendard would not show it on a PC that has Pretendard
+    // and Hangul with Pretendard JP. Unregistering the embedded Pretendard would not show it on a PC that has Pretendard
     // installed (this one does), so the same family list is asked for with its first entry replaced by a name no font
-    // has: what Qt's matcher sees when Pretendard is missing. Noto Sans KR has no SemiBold in OTARU's files, so
-    // style::font's 610 takes its Bold. Every face is OTARU's own file (Task 9, P8-R16): never an installed copy, nor
-    // the installed variable Noto Sans KR, which Qt's FreeType database would draw at its default instance (Thin).
+    // has: what Qt's matcher sees when Pretendard is missing. Every face is OTARU's own file (Task 9, P8-R16): never an installed copy.
+    // And with Pretendard, Japanese is Pretendard JP's in the weight asked for (owner 2026-12-30).
     {
         QStringList without = style::font_families();
         without[0] = QStringLiteral("OTARU self-test: no such font");
         std::string got;
-        const bool ok = fonts_are(without, "Inter", "Noto Sans KR", &got,
-                                  {{QFont::Normal, 400, 400}, {QFont::Medium, 500, 500}, {QFont::DemiBold, 600, 700}});
+        const bool ok = fonts_are(without, "Inter", "Pretendard JP", &got,
+                                  {{QFont::Normal, 400, 400}, {QFont::Medium, 500, 500}, {QFont::DemiBold, 600, 600}});
         check("font_fallback", ok, ok ? "ok" : got);
+        bool jp = true;
+        std::string with;
+        for (const auto& [weight, file] : {std::pair{QFont::Normal, 400}, std::pair{QFont::Medium, 500}, std::pair{QFont::DemiBold, 600}}) {
+            const std::string one = drawn_with(style::font(13, weight), QStringLiteral("浅草径渋"));   // Noto Sans KR had none of 浅, 径, 渋
+            with += one;
+            jp = jp && one == "Pretendard JP/" + std::to_string(file) + ";";
+        }
+        check("font_japanese", jp, jp ? "ok" : with);
     }
     // nav_rect (final fix wave F3): the Navigator's view rectangle at 100 % reads on a black and on a white picture. A
     // Navigator of its own (never shown), 240 x 160 logical px, a picture of one colour with its middle half as the

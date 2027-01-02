@@ -8,3 +8,4 @@ data/spektralab/** -text
 data/negs/** -text
 data/otaru/** -text
 tools/films/factory/** -text
+*.sh text eol=lf

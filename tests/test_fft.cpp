@@ -2,15 +2,15 @@
 // basic: fft_size (1, 7, 4698, 6106, 4096 -> 1, 8, 4800, 6144, 4096: the smallest 2^a 3^b 5^c >= n; 0 and 2^30 + 1
 // throw), and std::invalid_argument from Fft2d::forward / inverse for sizes that are not 2^a 3^b 5^c >= 1 (7, 14) and
 // for a buffer smaller than nx*ny complex64.
-// basic, the transposed path (plan 23 task 4): forward_t / inverse_t throw like forward / inverse; on a uniform complex
-// grid per shape, forward_t against forward (transposed back) and inverse_t(forward_t(x)) against x, each within 1e-5 of
-// the peak, and the dispatch count of each pass pins the path: one fft_line dispatch for a line <= line_max(), the
-// per-stage fallback (one dispatch per radix) for a longer one (6250 = 2 5^5 > 6144, either axis), none for a length-1
-// axis, plus the transpose. line_max() is 6144 when the device's shared memory holds 48 KiB.
+// basic, lines (the mist's): throws for a length that is not 2^a 3^b 5^c >= 2, a count below 1 and a small buffer. Uniform
+// complex rows per length (even, odd, the longest shared-memory line, and longer ones, even and odd, that take the per-stage
+// fallback a band of rows at a time, two bands): the first row, the first of the last band and the last row against the
+// DFT in double, the round trip of all, each within 1e-5 of the peak; the dispatch count pins the path (one fft_line
+// dispatch for n <= line_max(), else one per radix and band). line_max() is 6144 when the device's shared memory holds 48 KiB.
 // <units_root>: otaru::Fft2d on every fft_<n> folder of tools/oracle/dump_spatial_units.py (uniform complex in [-1, 1],
 // (ny, nx, 2) = (re, im)). Prints each folder's forward error max |ours - ref| / max |ref| against numpy.fft.fft2 in
 // float64 and round-trip error max |inverse(forward(x)) - x| / max |x| (|.| the complex modulus), each with its (y, x)
-// and both values, and the same for forward_t (transposed back) and inverse_t(forward_t(x)); fails above 1e-5 of any,
+// and both values, and the same for lines along x, then along y (transposed on the CPU between); fails above 1e-5 of any,
 // on any non-finite output, on a Vulkan validation error, or when no folder is found.
 #include "check.hpp"
 #include "engine/fft.hpp"
@@ -19,12 +19,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -59,9 +61,9 @@ void basic(Context& ctx) {
     for (const auto& s : bad) {
         CHECK(throws_invalid([&] { fft.forward(buf, s[0], s[1]); }));
         CHECK(throws_invalid([&] { fft.inverse(buf, s[0], s[1]); }));
-        CHECK(throws_invalid([&] { fft.forward_t(buf, s[0], s[1]); }));
-        CHECK(throws_invalid([&] { fft.inverse_t(buf, s[0], s[1]); }));
     }
+    const int bad_lines[][2] = {{7, 4}, {14, 1}, {1, 4}, {0, 4}, {-4, 4}, {4, 0}, {16, 8}};   // {n, count}
+    for (const auto& s : bad_lines) CHECK(throws_invalid([&] { fft.lines(buf, s[0], s[1], false); }));
 }
 
 // Prints max |ours - ref| / max |ref| over the complex values (re, im interleaved) of an nx-wide grid with its (y, x),
@@ -87,8 +89,8 @@ void compare(const std::string& label, const std::vector<float>& ours, const std
     CHECK(worst <= 1e-5 * peak);
 }
 
-// The natural ny x nx layout of a transposed (nx rows of ny) complex grid.
-std::vector<float> untranspose(const std::vector<float>& t, int nx, int ny) {
+// The ny x nx transpose of nx rows of ny complex values.
+std::vector<float> transpose(const std::vector<float>& t, int nx, int ny) {
     std::vector<float> out(t.size());
     for (size_t y = 0; y < size_t(ny); ++y)
         for (size_t x = 0; x < size_t(nx); ++x)
@@ -109,43 +111,52 @@ std::vector<float> on_gpu(Context& ctx, Buffer& buf, const std::vector<float>& x
     return {p, p + x.size()};
 }
 
-// The transposed path against the natural one, its round trip, and the dispatches of each shape's passes.
-void transposed(Context& ctx) {
+// Fft2d::lines against the DFT in double, its round trip, and its dispatches.
+void lines(Context& ctx) {
     otaru::Fft2d fft(ctx);
     CHECK_EQ(fft.line_max(), ctx.max_compute_shared_memory() >= 6144 * 8 && ctx.max_compute_invocations() >= 512 &&
                                      ctx.max_compute_size_x() >= 512
                                  ? 6144
                                  : 0);
     std::printf("line_max %d (device shared memory %u B)\n", fft.line_max(), ctx.max_compute_shared_memory());
-    const auto pass = [&](int n) {   // dispatches of one row pass of length n
-        int r = 0;
-        for (int m = n; m > 1; ++r) m /= m % 5 == 0 ? 5 : m % 3 == 0 ? 3 : 2;
-        return r == 0 ? 0 : n <= fft.line_max() ? 1 : r;
-    };
-    // {nx, ny}: lines per workgroup > 1 with a partial last group; the longest line; a length-1 axis; the fallback on
-    // the rows, then on the columns (6250 = 2 5^5 > 6144)
-    const int shapes[][2] = {{360, 240}, {6144, 3}, {1, 30}, {30, 1}, {6250, 8}, {8, 6250}};
     uint32_t seed = 12345;
-    for (const auto& [nx, ny] : shapes) {
-        std::vector<float> x(size_t(nx) * size_t(ny) * 2);
+    // up to 6144 = the longest shared-memory line: several rows a workgroup and a partial last group; 6250 = 2 5^5 and
+    // 10935 = 3^7 5: the fallback
+    for (const int n : {2, 45, 360, 375, 6144, 6250, 10935}) {
+        const bool line = n <= fft.line_max();
+        const int band = otaru::Fft2d::band_rows(n), count = line ? 6144 / n * 2 + 1 : band + 3, bands = line ? 1 : 2;
+        std::vector<float> x(size_t(n) * size_t(count) * 2);
         for (float& v : x) v = float((seed = seed * 1664525u + 1013904223u) >> 8) / float(1 << 23) - 1.0f;
         Buffer buf(ctx, x.size() * sizeof(float), Memory::Device);
-        const auto natural = on_gpu(ctx, buf, x, [&] { fft.forward(buf, nx, ny); });
-        const std::vector<double> ref(natural.begin(), natural.end());
         ctx.flush();
         const uint64_t d0 = ctx.counters().dispatches;
-        const auto t = on_gpu(ctx, buf, x, [&] { fft.forward_t(buf, nx, ny); });
+        const auto f = on_gpu(ctx, buf, x, [&] { fft.lines(buf, n, count, false); });
         const uint64_t d1 = ctx.counters().dispatches;
-        const auto back = on_gpu(ctx, buf, t, [&] { fft.inverse_t(buf, nx, ny); });
+        const auto back = on_gpu(ctx, buf, f, [&] { fft.lines(buf, n, count, true, float(1.0 / n)); });
         const uint64_t d2 = ctx.counters().dispatches;
-        const std::string name = "transposed " + std::to_string(ny) + "x" + std::to_string(nx);
-        compare(name + " forward_t vs forward", untranspose(t, nx, ny), ref, nx);
-        compare(name + " round trip", back, std::vector<double>(x.begin(), x.end()), nx);
-        const uint64_t want = uint64_t(pass(nx) + pass(ny) + 1);
-        std::printf("%s: dispatches forward_t %llu inverse_t %llu (want %llu)\n", name.c_str(),
-                    (unsigned long long)(d1 - d0), (unsigned long long)(d2 - d1), (unsigned long long)want);
+        const std::string name = "lines " + std::to_string(count) + " of " + std::to_string(n);
+        std::vector<std::complex<double>> root(static_cast<size_t>(n));   // exp(-2 pi i k / n)
+        for (int k = 0; k < n; ++k) root[size_t(k)] = std::polar(1.0, -2.0 * std::numbers::pi * k / n);
+        for (const int y : {0, line ? count / 2 : band, count - 1}) {
+            const size_t at = size_t(y) * size_t(n) * 2;
+            std::vector<double> ref(size_t(n) * 2);
+            for (int k = 0; k < n; ++k) {
+                std::complex<double> sum = 0;
+                for (int j = 0, w = 0; j < n; ++j, w = (w + k) % n)
+                    sum += std::complex<double>(x[at + 2 * size_t(j)], x[at + 2 * size_t(j) + 1]) * root[size_t(w)];
+                ref[2 * size_t(k)] = sum.real(), ref[2 * size_t(k) + 1] = sum.imag();
+            }
+            compare(name + " row " + std::to_string(y), {f.begin() + ptrdiff_t(at), f.begin() + ptrdiff_t(at) + 2 * n}, ref, n);
+        }
+        compare(name + " round trip", back, std::vector<double>(x.begin(), x.end()), n);
+        int radices = 0;
+        for (int m = n; m > 1; ++radices) m /= m % 5 == 0 ? 5 : m % 3 == 0 ? 3 : 2;
+        const uint64_t want = line ? 1 : uint64_t(radices * bands);
+        std::printf("%s: dispatches forward %llu inverse %llu (want %llu)\n", name.c_str(), (unsigned long long)(d1 - d0),
+                    (unsigned long long)(d2 - d1), (unsigned long long)want);
         CHECK_EQ(d1 - d0, want);
         CHECK_EQ(d2 - d1, want);
+        CHECK(fft.scratch_bytes() <= otaru::Fft2d::kBand);
     }
 }
 
@@ -182,9 +193,15 @@ void units(Context& ctx, const fs::path& root) {
         const std::string name = "fft_" + std::to_string(num) + " " + std::to_string(ny) + "x" + std::to_string(nx);
         compare(name + " forward", f, ref.data, nx);
         compare(name + " round trip", back, in.data, nx);
-        const auto t = on_gpu(ctx, buf, x, [&] { fft.forward_t(buf, nx, ny); });
-        compare(name + " forward_t", untranspose(t, nx, ny), ref.data, nx);
-        compare(name + " round trip _t", on_gpu(ctx, buf, t, [&] { fft.inverse_t(buf, nx, ny); }), in.data, nx);
+        if (nx < 2 || ny < 2) continue;   // lines are of 2 and up
+        // the rows, then the columns as rows, each with its half of the inverse's scale
+        const auto by_lines = [&](const std::vector<float>& v, bool inverse) {
+            const auto rows = on_gpu(ctx, buf, v, [&] { fft.lines(buf, nx, ny, inverse, inverse ? 1.0f / float(nx) : 1.0f); });
+            return transpose(on_gpu(ctx, buf, transpose(rows, ny, nx), [&] { fft.lines(buf, ny, nx, inverse, inverse ? 1.0f / float(ny) : 1.0f); }), nx, ny);
+        };
+        const auto t = by_lines(x, false);
+        compare(name + " by lines", t, ref.data, nx);
+        compare(name + " round trip by lines", by_lines(t, true), in.data, nx);
     }
 }
 
@@ -199,7 +216,7 @@ int main(int argc, char** argv) {
         Context ctx(true);
         if (std::string(argv[1]) == "basic") {
             basic(ctx);
-            transposed(ctx);
+            lines(ctx);
         } else units(ctx, argv[1]);   // Fft2d and buffers are destroyed before the validation check
         CHECK_EQ(ctx.validation_errors(), 0u);
     } catch (const std::exception& e) {

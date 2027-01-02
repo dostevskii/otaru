@@ -272,7 +272,7 @@ Letter shapes in the film borders (plan 35, 2026-12-28)
   scans of film; the letters not on those scans are Inter SemiBold's, widened to match.
   The film makers' names belong to their owners; OTARU is not connected with them.
 
-Pretendard, Inter and Noto Sans KR (the interface fonts, chosen by the owner on 2026-11-15)
+Pretendard, Pretendard JP and Inter (the interface fonts, chosen by the owner on 2026-11-15 and, Pretendard JP, 2026-12-30)
   https://github.com/orioncactus/pretendard, release v1.3.9 (2023-11-05), by Kil Hyung-jin, built on Inter (Rasmus
   Andersson), Source Han Sans (Adobe, Google, Sandoll Communications) and M PLUS 1p (UNDERFOREST DESIGN, Coji
   Morishita). SIL Open Font License 1.1, Reserved Font Name "Pretendard".
@@ -281,15 +281,14 @@ Pretendard, Inter and Noto Sans KR (the interface fonts, chosen by the owner on 
   unmodified (SHA-256 in its README.md), with LICENSE.txt. The four files are built into otaru.exe unchanged as Qt
   resources (:/fonts/Pretendard-*, app/CMakeLists.txt), so the program always has them; their LICENSE.txt is copied
   beside the exe as fonts/pretendard/LICENSE.txt.
-  When Pretendard is missing, Latin text uses Inter and Hangul uses Noto Sans KR:
+  Pretendard JP 1.3.9, of the same release, project, author and licence, draws the Japanese and the hanja that
+  Pretendard does not have: third_party/pretendard-jp/ holds PretendardJP-Regular.ttf, PretendardJP-Medium.ttf and
+  PretendardJP-SemiBold.ttf, the release's TrueType files, unmodified, with LICENSE.txt and README.md (SHA-256).
+  When Pretendard is missing, Hangul uses Pretendard JP and Latin text uses Inter:
   - Inter 4.1 (https://github.com/rsms/inter, release v4.1), Copyright (c) 2016 The Inter Project Authors, SIL Open
     Font License 1.1: third_party/inter/ holds Inter-Regular.otf, Inter-Medium.otf and Inter-SemiBold.otf from
     extras/otf/, unmodified, with LICENSE.txt and README.md (SHA-256).
-  - Noto Sans KR, the official Korean subset of Noto Sans CJK, release Sans2.004
-    (https://github.com/notofonts/noto-cjk), by Adobe and Google, SIL Open Font License 1.1: third_party/noto-sans-kr/
-    holds NotoSansKR-Regular.otf, NotoSansKR-Medium.otf and NotoSansKR-Bold.otf, unmodified, with LICENSE.txt and
-    README.md (SHA-256).
-  The build copies these two sets with their LICENSE.txt to bin/fonts/<set>/ beside the app; app/style.cpp registers
+  The build copies Pretendard JP and Inter with their LICENSE.txt to bin/fonts/<set>/ beside the app; app/style.cpp registers
   all three fonts at startup. No font file is altered.
 
 Martian Mono (the I info overlay's font, chosen by the owner on 2026-11-17; since P9-R25, 2026-11-18, also the
@@ -391,23 +390,6 @@ zlib and libjpeg-turbo (inside LibRaw's DNG reader; plan 17 task 1, 2026-12-05)
     third_party/libjpeg-turbo/ holds LICENSE.md and README.ijg unmodified, copied beside the exe as
     licenses/libjpeg-turbo/.
 
-libjxl, highway, brotli and skcms (the saved Standard Previews as lossless JPEG XL; plan 22c task 1, 2026-12-15)
-  The saved Standard Previews (previews/standard/ of a catalog) are written and read as lossless JPEG XL. The four libraries are
-  downloaded by tools/fetch-deps.ps1 (SHA-256 checked), built from source as static libraries by the project's CMake
-  (cmake/Jxl.cmake; libjxl without its tools, tests, examples, JNI, sjpeg, OpenEXR, JPEG transcoding and boxes) and linked
-  into otaru.exe. They are not modified. Their licence texts are in third_party/libjxl/, unmodified, copied beside the exe as
-  licenses/libjxl/.
-  - libjxl 0.13.0 (https://github.com/libjxl/libjxl, release https://github.com/libjxl/libjxl/releases/tag/v0.13.0),
-    Copyright (c) the JPEG XL Project Authors, the BSD 3-Clause License (LICENSE) and Google's additional IP rights grant
-    (patents) for the JPEG XL project (PATENTS).
-  - Highway (https://github.com/google/highway, commit 457c891775a7397bdb0376bb1031e6e027af1c48 = v1.2.0; the three
-    commits are the ones libjxl 0.13.0's deps.sh names), Copyright (c) The Highway Project Authors, the Apache License 2.0
-    or the BSD 3-Clause License (LICENSE.highway, LICENSE-BSD3.highway).
-  - Brotli (https://github.com/google/brotli, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d = v1.2.1), Copyright (c) 2009, 2010,
-    2013-2016 by the Brotli Authors, the MIT License (LICENSE.brotli).
-  - skcms (https://skia.googlesource.com/skcms, GitHub mirror https://github.com/google/skcms, commit
-    96d9171c94b937a1b5f0293de7309ac16311b722), Copyright (c) 2018 Google Inc., the BSD 3-Clause License (LICENSE.skcms).
-
 LibRaw, development version a8f6488f4403ea3bd8d7ec6b16e904b2e82b89b3 of 2026-12-24 (0.23.0-Snapshot202611; five files modified: plan 17
 tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29; plan 37 task 2, 2026-12-29)
   LibRaw (https://www.libraw.org), Copyright (C) 2008-2026 LibRaw LLC, with code from Dave Coffin's dcraw.c; LGPL-2.1 or CDDL-1.0
@@ -427,7 +409,9 @@ tasks 4c and 4d, 2026-12-06; plan 17d task 5, 2026-12-08; 2026-12-29; plan 37 ta
   parallel, and the Fujifilm X-T5's half-size thumbnail differed run to run); its include names internal/libraw_cxx_defs.h from
   LibRaw's root. The SuperCCD path (copy_fuji_uncropped, old Fujifilm S-series cameras) still has the same race and is not
   fixed. xtrans_demosaic.cpp stays 0.22.0's: later versions changed the same
-  file for the same race (and 0.22.3's new code has CVE-2026-135176). third_party/libraw-otaru/crx.cpp is this version's
+  file for the same race (and 0.22.3's new code has CVE-2026-135176). Since
+  2026-12-30 it first offers its tiles to the graphics card: engine/xtrans.cpp and engine/shaders/xtrans*.{glsl,comp} are OTARU's
+  port of the same file's tile steps, a derived work under LibRaw's licences too. third_party/libraw-otaru/crx.cpp is this version's
   src/decoders/crx.cpp with one more check for damaged CR3 files, modified by OTARU on 2026-12-29.
   third_party/libraw-otaru/postprocessing_utils.cpp and mem_image.cpp are this version's src/postprocessing/ files of the same names,
   modified by OTARU on 2026-12-29 (their headers say so, with the originals' SHA-256): the colour scaling, the colour conversion and

@@ -21,8 +21,13 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "app/folder_index.hpp"
 #include "app/import_copy.hpp"
@@ -147,10 +152,14 @@ bool there(const fs::path& p) {
 }
 
 // An unplugged drive's letter: only asked about, never used
-std::wstring free_letter() {
+std::wstring free_letter() {   // the root of one
+#ifdef _WIN32
     for (wchar_t c = L'Z'; c >= L'A'; --c)
-        if (!there(fs::path(std::wstring(1, c) + L":\\"))) return std::wstring(1, c) + L":";
+        if (!there(fs::path(std::wstring(1, c) + L":\\"))) return std::wstring(1, c) + L":\\";
     return L"";
+#else
+    return L"/Volumes/otaru-test-no-drive/";
+#endif
 }
 
 fs::path root_of(const QTemporaryDir& tmp) { return normal_path(fs::path(tmp.path().toStdWString())); }
@@ -175,8 +184,8 @@ void test_missing_basic(const fs::path& root) {
     photos.push_back(copy2);
     const auto got = missing_paths(photos, kGo);
     CHECK_EQ(got.size(), size_t(2));
-    CHECK(got.count(normal_path(gone1.path).native()) == 1);
-    CHECK(got.count(normal_path(gone2.path).native()) == 1);
+    CHECK(got.count(normal_path(gone1.path).wstring()) == 1);
+    CHECK(got.count(normal_path(gone2.path).wstring()) == 1);
 }
 
 void test_missing_root(const fs::path&) {
@@ -186,7 +195,7 @@ void test_missing_root(const fs::path&) {
         return;
     }
     std::vector<PhotoRef> photos;
-    for (int i = 0; i < 10000; ++i) photos.push_back(PhotoRef{fs::path(letter + L"\\Photos\\trip\\p" + std::to_wstring(i) + L".ARW"), 1, 2, 0});
+    for (int i = 0; i < 10000; ++i) photos.push_back(PhotoRef{fs::path(letter) / L"Photos" / L"trip" / (L"p" + std::to_wstring(i) + L".ARW"), 1, 2, 0});
     CHECK(!root_present(photos[0].path));
     const auto t = Clock::now();
     const auto got = missing_paths(photos, kGo);
@@ -254,12 +263,19 @@ void test_scan_hidden(const fs::path& root) {
     make_photo(d / L"._x.ARW", Shot{});
     const fs::path hidden_file = make_photo(d / L"HIDDEN.ARW", Shot{});
     make_photo(d / L"HIDDENDIR" / L"IN.ARW", Shot{});
+#ifdef _WIN32
     SetFileAttributesW(hidden_file.c_str(), FILE_ATTRIBUTE_HIDDEN);
     SetFileAttributesW((d / L"HIDDENDIR").c_str(), FILE_ATTRIBUTE_HIDDEN);
+#else
+    chflags(hidden_file.c_str(), UF_HIDDEN);
+    chflags((d / L"HIDDENDIR").c_str(), UF_HIDDEN);
+#endif
     CHECK((names_of(scan_photos(d, true, kGo)) == std::set<std::wstring>{L"top.ARW", L"in.ARW"}));
     CHECK((names_of(scan_photos(d, false, kGo)) == std::set<std::wstring>{L"top.ARW"}));
+#ifdef _WIN32
     SetFileAttributesW(hidden_file.c_str(), FILE_ATTRIBUTE_NORMAL);
     SetFileAttributesW((d / L"HIDDENDIR").c_str(), FILE_ATTRIBUTE_NORMAL);
+#endif
 }
 
 void test_scan_source_same(const fs::path& root) {
@@ -611,7 +627,7 @@ void test_pair_basic(const fs::path& root) {
     std::vector<MissingPhoto> missing;
     std::vector<fs::path> targets;
     int n = 0;
-    for (const wchar_t* rel : {L"a.ARW", L"b.ARW", L"sub\\c.ARW"}) {
+    for (const fs::path& rel : {fs::path(L"a.ARW"), fs::path(L"b.ARW"), fs::path(L"sub") / L"c.ARW"}) {
         Shot s;
         s.time = "2025:03:02 10:00:0" + std::to_string(++n);
         missing.push_back(missing_at(F / rel, s));
@@ -675,8 +691,10 @@ void test_nearest_folder(const fs::path& root) {
     CHECK(nearest_existing_folder(d / L"a" / L"x.ARW") == d / L"a");
     const std::wstring letter = free_letter();
     if (!letter.empty()) {
-        CHECK(nearest_existing_folder(fs::path(letter + L"\\Photos\\trip\\x.ARW")).empty());
-        CHECK(!root_present(fs::path(letter + L"\\Photos\\x.ARW")));
+#ifdef _WIN32   // on a Mac the folder above an unplugged disk, /Volumes, is still there
+        CHECK(nearest_existing_folder(fs::path(letter) / L"Photos" / L"trip" / L"x.ARW").empty());
+#endif
+        CHECK(!root_present(fs::path(letter) / L"Photos" / L"x.ARW"));
     }
     CHECK(root_present(d / L"a" / L"x.ARW"));
 }

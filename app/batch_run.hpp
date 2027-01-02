@@ -64,7 +64,7 @@ struct BatchHooks {   // called with no lock held (memory apart)
     std::function<void(Job&&)> post;                                                // a decoder. The app: RenderThread::post
     std::function<void()> drop;                                                     // a writer, once, when nothing is posted any more. The app: RenderThread::drop_batches
     std::function<bool()> editing;                                                  // progress()'s thread. True: the screen's jobs hold the run back. May be empty
-    std::function<uint64_t(const std::filesystem::path&)> free_space;               // any worker: the bytes free where that folder is. Empty: std::filesystem::space
+    std::function<uint64_t(const std::filesystem::path&)> free_space;               // any worker: the bytes free where that folder is. Empty: free_bytes
     unsigned cores = 0;                                                             // tests; 0: the PC's hardware threads
     std::function<PcMemory()> memory;                                               // a decoder, with the lock held: returns at once. Empty: pc_memory
     std::function<void(const std::filesystem::path&)> on_written;                   // a writer; tests: may delete the file. May be empty

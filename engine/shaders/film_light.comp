@@ -1,5 +1,5 @@
 #version 450
-// Light before the film (plan 15 task 4, P15-R7; the leak: spec item 133), in place on the linear film raw after the highlight boost:
+// Light before the film (plan 15 task 4, P15-R7; the leak: spec item 133), in place on the linear film raw after the camera mist and the lens blur:
 //   raw += front.rgb * 2^F + back.rgb * 2^B      (F, B: the leak field bilinear between its points, in stops; engine/film_leak.hpp)
 //        + led.rgb * mask(px - ox, py - oy)      (inside the mask only)
 // front, back and led already hold the light's colour through the film, the 18 % grey raw, the amount or the stamp's 2^ev and the

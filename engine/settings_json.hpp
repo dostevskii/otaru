@@ -2,6 +2,7 @@
 // RenderSettings <-> a JSON object (plan 9 P9-R17). The only engine header that includes nlohmann/json.hpp: only the
 // files that need the JSON include it (settings.cpp, app/edits.cpp, tests), so settings.hpp stays light.
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -9,6 +10,12 @@
 #include "engine/settings.hpp"
 
 namespace otaru {
+
+// The readers' common checks, defined in settings.cpp. o has exactly `keys`; else std::runtime_error("<at>: no \"k\"" or
+// "<at>: unknown key \"k\"").
+void exact_keys(const nlohmann::json& o, const std::vector<std::string_view>& keys, const std::string& at);
+// o[key], which must be there; std::runtime_error("<at>.<key>: not a number") for another type.
+double number_at(const nlohmann::json& o, std::string_view key, const std::string& at);
 
 // An EditLayer as the settings' "edit" object (P12-R2): {"contrast": n, ..., "hsl_red_hue": n, ..., "grade_shadows_hue": n,
 // ..., "blending": n, "balance": n, "points": [...]}, a point {"rgb": [r, g, b], "hue", "saturation", "luminance",

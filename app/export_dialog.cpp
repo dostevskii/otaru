@@ -1326,7 +1326,7 @@ std::unique_ptr<QMessageBox> replace_box(const std::filesystem::path& p, QWidget
     return box;
 }
 
-std::unique_ptr<QMessageBox> collision_box(const std::filesystem::path& p, QWidget* parent, size_t remaining) {
+std::unique_ptr<QMessageBox> collision_box(const std::filesystem::path& p, QWidget* parent, std::optional<size_t> remaining) {
     // a long name has no space to break at: cut in the middle, so the box never clips it
     const QString name = QFontMetrics(QApplication::font("QMessageBox")).elidedText(QString::fromStdWString(p.filename().wstring()), Qt::ElideMiddle, 360);
     auto box = std::make_unique<QMessageBox>(QMessageBox::Warning, qtr(Str::CollisionTitle), qtr(Str::CollisionText).arg(name), QMessageBox::NoButton, parent);
@@ -1336,8 +1336,9 @@ std::unique_ptr<QMessageBox> collision_box(const std::filesystem::path& p, QWidg
     QPushButton* skip = box->addButton(qtr(Str::CollSkip), QMessageBox::RejectRole);
     box->setDefaultButton(skip);
     box->setEscapeButton(skip);
-    if (remaining > 0) {   // the box owns it
-        auto* all = new QCheckBox(qtr(Str::CollisionApplyAll).arg(qulonglong(remaining)));
+    if (remaining) box->addButton(qtr(Str::CollisionStop), QMessageBox::ActionRole);
+    if (remaining.value_or(0) > 0) {   // the box owns it
+        auto* all = new QCheckBox(qtr(Str::CollisionApplyAll).arg(qulonglong(*remaining)));
         all->setObjectName(QStringLiteral("apply_all"));
         box->setCheckBox(all);
     }

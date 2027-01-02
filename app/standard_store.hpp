@@ -1,6 +1,6 @@
 #pragma once
 // The saved Standard Previews folder (plan 22 task 3, R95-3/R95-4): <catalog>/previews/standard/<2 hex>/
-// <photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.jxl (lossless JPEG XL, libjxl; plan 22c R1), one file per photo, a limit (10 GiB unless set,
+// <photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.otp (lossless, preview_codec.hpp; plan 37), one file per photo, a limit (10 GiB unless set,
 // plan 22c R3), pruned to 3/4 oldest-used first.
 // Threads: every function may be called from any thread; writes run on the store's own one thread.
 #include <atomic>
@@ -20,7 +20,7 @@ struct StandardPicture {   // a saved picture: upright 8-bit BGRA, sRGB-encoded 
     std::vector<uint8_t> bgra;
 };
 
-class StandardStore {   // <dir>\<2hex>\<photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.jxl; dir empty: a store that never has anything
+class StandardStore {   // <dir>\<2hex>\<photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.otp; dir empty: a store that never has anything
 public:
     static constexpr uint64_t kDefaultLimitBytes = 10ull << 30;   // plan 22c R3 (app.json standard_limit_gib, 1..20, default 10)
     static constexpr int kPruneEvery = 50;

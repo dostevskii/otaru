@@ -97,7 +97,7 @@ bool batch_admits(uint64_t held_bytes, int held_photos, uint64_t charge, int mos
 // this PC alone the two are about the same
 uint64_t batch_gpu_limit(uint64_t budget, uint64_t card, std::optional<uint64_t> others);
 // The most GPU bytes a photo of `pixels` (its cropped input) takes with s: batch_render's bytes_per_px + 10 %. Measured: with two mists and everything
-// else on (masks, Dehaze, noise reduction, sharpening, Clarity) 212 B a pixel + 220 MB, without a mist 139 B a pixel + 160 MB, with none of them 120 B
+// else on (masks, Dehaze, noise reduction, sharpening, Clarity) 168 B a pixel + 360 MB, without a mist 139 B a pixel + 160 MB, with none of them 120 B
 // a pixel. The file's size does not matter: enlarging is done on the CPU
 uint64_t batch_gpu_bytes(uint64_t pixels, const RenderSettings& s);
 // R15: a run's seconds without those the screen's jobs held it back: the time since the last sample counts as the last sample said.

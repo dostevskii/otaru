@@ -129,7 +129,9 @@ enum class Str : int {
     ActDevelop,
     ActFit,
     ActActualSize,
-    ActZoom300,   // P8-R28: View › 300%, the Navigator header's third button
+    ActZoom300,   // P8-R28: the Navigator header's third button, until another zoom is chosen (spec item 154)
+    ActFill,      // spec item 154: View › Fill
+    MenuZoom,     // View › Zoom ▸, the menu beside the third button
     ActInfoOverlay,   // P8-R29: View › Info Overlay (I)
     ActCarrySettings,   // P8-R35: Settings › Carry Settings to Next Photo
     ActWithoutFilm,
@@ -201,6 +203,9 @@ enum class Str : int {
     CatalogNotCatalog,
     CatalogUseDefault,   // the start box's buttons, with ActNewCatalog and ActOpenCatalog
     CatalogQuit,
+    CatalogNetworkAsk,    // %1: the network locations a catalog names that this PC has not used, one a line
+    CatalogNetworkOpen,
+    CatalogNotOpened,     // + the catalog's path
     StatusCatalog,      // + the catalog's name, on the info line once it is open
     ErrorCatalogSave,   // catalog.json could not be written + the error
     CatalogNoDocuments,   // fix round 1 (M4): the start box when Windows gives no Documents folder (no path follows)
@@ -289,6 +294,14 @@ enum class Str : int {
     ActOverlayTurn,
     ActClipping,
     ActBeforeAfter,
+    ActImageWipe,       // View > Image Wipe (Ctrl+W), owner 2027-01-01
+    MenuWipe,           // View > Wipe Style, its four in WipeKind's order
+    WipeHorizontal,
+    WipeVertical,
+    WipeDiagonal,
+    WipeMix,
+    WipePreparing,      // B is being developed
+    WipeFailed,         // a prefix, as ErrorExport
     OverlayOff,
     GuideThirds,
     GuideGoldenRatio,
@@ -628,10 +641,7 @@ enum class Str : int {
     StampCameraAf600,
     StampCameraNatura,
     CornerCamera,
-    CornerBr,
-    CornerBl,
-    CornerTr,
-    CornerTl,
+    CornerFlip,
     BorderStyle,
     BorderWidth,
     BorderNone,
@@ -660,7 +670,8 @@ enum class Str : int {
 
     // Library's view icons and the two-photo Compare view (plan 15b task 3, P15b-R2)
     ActCompare,         // View > Compare (C) and the third icon's tooltip
-    CompareSelectTwo,   // the empty side's hint
+    CompareReference, CompareDropHere,   // the left side without a reference; its name's prefix
+    CompareNoPhoto,                      // the right side without a photo
 
     // plan 15c task 2 (P15c-R7, R11): the Crop & Rotate group's title (the copy dialog's box, the section's ↺ and its History row "<title> Reset")
     // and the History rows of its steps (the control names crop, crop_angle, crop_aspect, rotate_left, rotate_right, flip_horizontal,
@@ -1052,6 +1063,7 @@ enum class Str : int {
     ExportFirstOf,             // the example line's end: "(1 of %1)"
     ExportChooseLater,         // R3: the Location check box
     CollisionApplyAll,         // %1 = the clashes still to come
+    CollisionStop,             // a run's box: nothing is exported
     ExportRunTitle,            // the progress window's title
     ExportPreparing,           // "%1 / %2"
     ExportMinLeft,             // %1 = minutes
@@ -1149,6 +1161,17 @@ enum class Str : int {
     // plan 33 task 4 (R14, R17): an AI program changes the open photo
     ActAiControl,      // Settings' entry, checkable
     AiControlTip,
+    AiControlWarning,  // the box before it is switched on, and its button
+    AiControlAllow,
+    ActAiCatalogs,     // Settings' entry under it (owner 2027-01-01), and its window
+    AiCatalogsTitle,
+    AiCatalogsWarning,
+    AiCatalogsNote,
+    AiCatalogsEach,
+    AiCatalogsAll,
+    AiCatalogsSave,
+    AiUnsaved,
+    ActConfirmRemove,  // Settings' entry, checkable: the way back from the box's RemoveCatalogDontShow
     StepAiChange,      // the History step "ai_change"
     InfoAiChanged,     // the info line: the changed settings' names follow, up to four
     InfoAiMore,        // "%1" how many more; after the fourth name

@@ -136,7 +136,7 @@ private:
 
 // The info line's change piece's font, its figures tabular (Task 13 fix round 1, L1): Pretendard's and Inter's
 // default figures are proportional, so its value would move the pieces after it at every drag frame. Both have tnum
-// (Noto Sans KR's figures are tabular already); HarfBuzz applies it under the FreeType engine too. The other pieces
+// (Pretendard JP's figures only by tnum too); HarfBuzz applies it under the FreeType engine too. The other pieces
 // keep the default figures: their values do not change while developing, and tabular ones space "1" loosely.
 QFont figures_font() {
     QFont f = style::font(kInfoFont);
@@ -351,9 +351,38 @@ void ModeSwitch::mousePressEvent(QMouseEvent* e) {
         if (cell(i).contains(e->position())) actions_[size_t(i)]->trigger();
 }
 
+// "R 255": the letter, a space, three figures
+static int readout_column() { return int(std::ceil(QFontMetricsF(style::mono_font(kRgbFont)).horizontalAdvance(QStringLiteral("R 255")))); }
+
+RgbReadout::RgbReadout(QWidget* parent) : QWidget(parent) { setFixedSize(3 * readout_column() + 2 * kRgbGap, kModeTrack); }
+
+void RgbReadout::set_value(const std::optional<std::array<int, 3>>& v) {
+    if (v == value_) return;
+    value_ = v;
+    update();
+}
+
+void RgbReadout::paintEvent(QPaintEvent*) {
+    if (!value_) return;
+    QPainter p(this);
+    const QFont f = style::mono_font(kRgbFont);
+    const QFontMetricsF m(f);
+    p.setFont(f);
+    const uint32_t colours[] = {kScopeRed, kScopeGreen, kScopeBlue};
+    const double y = height() / 2.0 + m.capHeight() / 2, column = readout_column();
+    for (int c = 0; c < 3; ++c) {
+        const double x = c * (column + kRgbGap);
+        const QString n = QString::number((*value_)[size_t(c)]);
+        p.setPen(style::colour(colours[c]));
+        p.drawText(QPointF(x, y), QString(QLatin1Char("RGB"[c])));
+        p.setPen(style::colour(style::ui().text));
+        p.drawText(QPointF(x + column - m.horizontalAdvance(n), y), n);
+    }
+}
+
 TopBar::TopBar(QWidget* parent) : Card(parent) { setFixedHeight(kTopBarHeight); }
 
-void TopBar::set_parts(std::vector<QWidget*> left, ModeSwitch* centre, std::vector<QWidget*> right,
+void TopBar::set_parts(std::vector<QWidget*> left, QWidget* centre, std::vector<QWidget*> right,
                        std::vector<int> right_gaps) {
     left_ = std::move(left);
     centre_ = centre;
@@ -361,9 +390,6 @@ void TopBar::set_parts(std::vector<QWidget*> left, ModeSwitch* centre, std::vect
     right_gaps_ = std::move(right_gaps);
     lay_out();
 }
-
-// WindowToolbar.swift:40-44: from kCentreFrom on (1,200 Mac pt at 100 %) the switch stands in the middle.
-bool TopBar::centred() const { return window()->width() >= kCentreFrom; }
 
 void TopBar::resizeEvent(QResizeEvent*) { lay_out(); }
 
@@ -374,7 +400,7 @@ void TopBar::lay_out() {
         place(w, x);
         x += w->width() + kTopBarSpacing;
     }
-    if (centre_) place(centre_, centred() ? (width() - centre_->width()) / 2 : x);
+    if (centre_) place(centre_, (width() - centre_->width()) / 2);
     x = width() - kTopBarPad;
     for (size_t i = right_.size(); i-- > 0;) {
         x -= right_[i]->width();
@@ -1610,6 +1636,19 @@ void AddButton::paintEvent(QPaintEvent*) {
     const double r = kResetGlyph / 2.0;
     p.drawLine(QPointF(mid.x() - r, mid.y()), QPointF(mid.x() + r, mid.y()));
     p.drawLine(QPointF(mid.x(), mid.y() - r), QPointF(mid.x(), mid.y() + r));
+}
+
+void ArrowButton::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const theme::Colours& u = style::ui();
+    QPen pen(style::colour(underMouse() || isDown() ? u.title : u.fold), 1.4);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    p.setPen(pen);
+    const QPointF mid(width() / 2.0, height() / 2.0);
+    const double r = kInk / 2.0;
+    p.drawPolyline(QPolygonF{QPointF(mid.x() - r, mid.y() - r / 2), QPointF(mid.x(), mid.y() + r / 2), QPointF(mid.x() + r, mid.y() - r / 2)});
 }
 
 ElideLabel::ElideLabel(QWidget* parent, bool boxed) : QLabel(parent), boxed_(boxed) {

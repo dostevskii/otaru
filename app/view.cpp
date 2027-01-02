@@ -38,6 +38,29 @@ ViewState anchor_on(ViewState v, double ix, double iy, double x, double y, int i
                      canvas_h);
 }
 
+int zoom_percent(double zoom) {
+    for (const ZoomLevel& l : kZoomLevels)
+        if (l.zoom == zoom) return l.percent;
+    return int(std::lround(zoom * 100));
+}
+
+std::optional<double> zoom_level(int percent) {
+    for (const ZoomLevel& l : kZoomLevels)
+        if (l.percent == percent) return l.zoom;
+    return std::nullopt;
+}
+
+ViewState fill_view(ViewState v, int img_w, int img_h, int canvas_w, int canvas_h) {
+    if (img_w <= 0 || img_h <= 0 || canvas_w <= 0 || canvas_h <= 0) return v;
+    v.one_to_one = v.fill = true;
+    v.zoom = std::max(double(canvas_w) / img_w, double(canvas_h) / img_h);
+    return pan_view(v, 0, 0, img_w, img_h, canvas_w, canvas_h);   // the clamp
+}
+
+bool drag_needs_full(const ViewState& v, int full_long, int preview_long) {
+    return v.one_to_one && v.zoom * full_long > preview_long;
+}
+
 std::optional<ImagePoint> image_at(const ViewState& v, double x, double y, int img_w, int img_h, int canvas_w,
                                    int canvas_h, display::FitInset inset) {
     if (img_w <= 0 || img_h <= 0 || std::min(canvas_w, canvas_h) < display::kCanvasMinSide) return std::nullopt;
@@ -57,6 +80,21 @@ std::optional<PickPixel> pick_pixel(const ViewState& v, double x, double y, int 
     if (!at) return std::nullopt;
     return PickPixel{std::clamp(int(std::floor(at->x * render_w / img_w)), 0, render_w - 1),
                      std::clamp(int(std::floor(at->y * render_h / img_h)), 0, render_h - 1)};
+}
+
+std::optional<PictureArea> area_at(const ViewState& v, double x, double y, int img_w, int img_h, int canvas_w, int canvas_h,
+                                   display::FitInset inset) {
+    const std::optional<ImagePoint> p = image_at(v, std::floor(x), std::floor(y), img_w, img_h, canvas_w, canvas_h, inset);
+    if (!p) return std::nullopt;
+    const double side = v.one_to_one ? 1.0 / v.zoom : display::fit_view(img_w, img_h, canvas_w, canvas_h, inset).scale;
+    return PictureArea{p->x / img_w, p->y / img_h, (p->x + side) / img_w, (p->y + side) / img_h};
+}
+
+std::array<int, 2> pixels_in(double a, double b, int n) {
+    const int first = std::clamp(int(std::ceil(a * n - 0.5)), 0, n), end = std::clamp(int(std::ceil(b * n - 0.5)), 0, n);
+    if (first < end) return {first, end};
+    const int one = std::clamp(int(std::floor((a + b) / 2 * n)), 0, n - 1);
+    return {one, one + 1};
 }
 
 CanvasCursor canvas_cursor(bool one_to_one, bool over_image, bool dragging) {

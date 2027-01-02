@@ -6,7 +6,11 @@
 // argv[1]: a scratch folder under the build tree; the test makes its test catalogs there and deletes them through
 // clean_data_dir, never recursively. "--crash-in-commit <edits folder>": writes crash_photo()'s record and ends the
 // process (std::_Exit) inside before_commit, holding the record's lock, as an OTARU that crashed mid-write.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include <QCoreApplication>
 #include <QDir>
@@ -52,6 +56,8 @@
 #include "app/photo_meta.hpp"
 #include "app/library.hpp"
 #include "engine/paths.hpp"
+#include "tests/held.hpp"
+#include "tests/os.hpp"
 #include "engine/scene_adjust.hpp"
 #include "engine/settings.hpp"
 #include "engine/settings_json.hpp"
@@ -70,7 +76,7 @@ QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); 
 
 // A photo the records name; nothing is ever read or written there.
 PhotoRef photo(const std::wstring& name, uint64_t size = 24'000'000) {
-    return {fs::path(L"C:\\otaru-test-photos") / name, size, 1'700'000'000'000};
+    return {fs::path(here(L"C:\\otaru-test-photos")) / name, size, 1'700'000'000'000};
 }
 PhotoRef crash_photo() { return photo(L"crash.ARW"); }
 
@@ -142,8 +148,12 @@ uint64_t rev_of(const fs::path& f) {
         return 0;
     }
 }
-// The NTFS file index: a file replaced by a rename (QSaveFile) gets a new one, a file rewritten in place keeps its own.
+// The NTFS file index (the Mac's inode): a file replaced by a rename (QSaveFile) gets a new one, a file rewritten in place keeps its own.
 uint64_t file_id(const fs::path& f) {
+#ifndef _WIN32
+    struct stat s {};
+    return stat(f.c_str(), &s) == 0 ? uint64_t(s.st_ino) : 0;
+#else
     const HANDLE h = CreateFileW(f.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                  OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (h == INVALID_HANDLE_VALUE) return 0;
@@ -151,6 +161,7 @@ uint64_t file_id(const fs::path& f) {
     const bool ok = GetFileInformationByHandle(h, &i);
     CloseHandle(h);
     return ok ? (uint64_t(i.nFileIndexHigh) << 32) | i.nFileIndexLow : 0;
+#endif
 }
 std::vector<std::string> files_of(const fs::path& dir, const PhotoRef& p) {   // the names starting with p's key, sorted
     std::vector<std::string> v;
@@ -328,7 +339,7 @@ void test_json() {
     const PhotoRecord zcb = record_from(Json::parse(record_json(z).dump()));
     CHECK(zcb.steps.size() == 2 && std::signbit(zcb.steps[1].settings.tone_curve.luma.parametric.darks));
     // A Korean path with a space, a negative time, a zero size.
-    PhotoRecord k = record(PhotoRef{L"D:\\여행 사진\\보정 전.ARW", 0, -5}, 2);
+    PhotoRecord k = record(PhotoRef{here(L"D:\\여행 사진\\보정 전.ARW"), 0, -5}, 2);
     k.start.film = "kodak_gold_200";
     k.folded = false;
     CHECK(same(record_from(Json::parse(record_json(k).dump())), k));
@@ -1730,6 +1741,35 @@ void test_v10(const fs::path& dir) {
         CHECK(h.current() == s && render_settings_json(h.current()).dump() == render_settings_json(s).dump());
     }
 
+    // a record written before spec item 133 ("edge", no "kind"): read as "auto" in the start AND in the steps, whose "d" goes onto a start that has "kind" by then
+    // (owner 2026-12-31: 68 photos of a catalog could be neither pasted onto nor copied)
+    {
+        PhotoRecord made;
+        made.photo = r.photo;
+        made.start.marks.leak.seed = 7;
+        RenderSettings step = made.start;
+        step.marks.leak.amount = 4;
+        step.marks.leak.size = 0.95;
+        made.steps.push_back({"paste_settings", step, false, {}});
+        step.marks.leak.active = true;
+        made.steps.push_back({"marks_leak_active", step, false, {}});
+        made.position = 2;
+        Json x = record_json(made);
+        x["version"] = 19;
+        x["start"]["marks"]["leak"].erase("kind");
+        x["start"]["marks"]["leak"]["edge"] = "auto";
+        x["steps"][0]["d"]["marks"]["leak"]["edge"] = "top";
+        x["steps"][1]["d"]["marks"]["leak"]["edge"] = "left";
+        try {
+            const PhotoRecord back = record_from(x);
+            CHECK(back.steps.size() == 2 && back.start.marks == made.start.marks);
+            CHECK(back.steps.at(0).settings.marks == made.steps[0].settings.marks && back.steps.at(1).settings.marks == made.steps[1].settings.marks);
+            CHECK(record_from(record_json(back)).steps.at(1).settings.marks == made.steps[1].settings.marks);   // and written new
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "a record with the old leak: %s\n", e.what());
+            CHECK(false);
+        }
+    }
     // old_record: a version-9 record (no "marks") reads with the default marks; an open writes nothing; the first save is version 10
     const PhotoRef p9 = photo(L"v10_v9.ARW");
     PhotoRecord o;
@@ -3557,9 +3597,13 @@ void test_write_failure(const fs::path& dir) {
     a.flush();
     CHECK_EQ(rev_of(f), uint64_t{1});
     const std::string rev1 = bytes(f);
+#ifdef _WIN32
     fs::permissions(f, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
                     fs::perm_options::remove);
     CHECK(!std::ofstream(f, std::ios::app));   // read-only indeed
+#else
+    std::optional<NoReplace> refused(std::in_place, f);   // a Mac replaces a read-only file; its folder can refuse
+#endif
     a.save(record(p, 2));
     a.flush();
     CHECK_EQ(errs.count(), size_t{1});
@@ -3569,7 +3613,11 @@ void test_write_failure(const fs::path& dir) {
     CHECK(kept && same(*kept, record(p, 2)));
     a.flush();   // tries again: still refused
     CHECK_EQ(errs.count(), size_t{2});
+#ifdef _WIN32
     fs::permissions(f, fs::perms::owner_write, fs::perm_options::add);
+#else
+    refused.reset();
+#endif
     a.flush();   // the disk takes it now
     CHECK_EQ(errs.count(), size_t{2});
     CHECK_EQ(rev_of(f), uint64_t{2});
@@ -3661,20 +3709,21 @@ void test_sharing_violation(const fs::path& dir) {
     a.save(record(p, 1));
     a.flush();
     CHECK_EQ(rev_of(f), uint64_t{1});
-    const HANDLE h = CreateFileW(f.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    CHECK(h != INVALID_HANDLE_VALUE);
+    std::optional<Held> held(std::in_place, f);
+    CHECK(held->held());
     a.save(record(p, 2));
     a.flush();
     CHECK_EQ(errs.count(), size_t{1});
     CHECK(errs.last_has(L"cannot be opened"));
     const auto kept = a.load(p);
     CHECK(kept && same(*kept, record(p, 2)));
-    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    held.reset();
     a.flush();   // tried again
     CHECK_EQ(errs.count(), size_t{1});
     CHECK_EQ(rev_of(f), uint64_t{2});
 }
 
+#ifdef _WIN32   // MAX_PATH is Windows'
 // A catalog path so long that catalog.json still opens but edits\<key>.json is past MAX_PATH for the C runtime (review
 // M1): an existing record is found, never taken for "no record", and never overwritten by a rev 1. The test touches
 // that file only through Qt (which handles such paths), never through the C runtime.
@@ -3712,6 +3761,7 @@ void test_long_path(const fs::path& catalog) {
     CHECK(j.is_object() && j.value("rev", 0) == 2 && j.at("steps").size() == 3);   // written over the rev it found
     CHECK_EQ(errs.count(), size_t{0});
 }
+#endif
 // Removes test_long_path's files (Qt: past MAX_PATH): the hex-named files in <catalog>\edits, that folder, the catalog.
 void remove_long(const fs::path& catalog) {
     const QString edits = qpath(catalog / L"edits");
@@ -3915,7 +3965,9 @@ int main(int argc, char** argv) {
     tidy();   // a run that stopped half-way
     fs::create_directories(t);
     CHECK(catalog_dir_refusal(c1, root, {}).empty() && catalog_dir_refusal(c2, root, {}).empty());
+#ifdef _WIN32
     CHECK(c3.native().size() == long_len && catalog_dir_refusal(c3, root, {}).empty());
+#endif
     {
         std::unique_ptr<Catalog> cat1, cat2;
         try {
@@ -3984,7 +4036,9 @@ int main(int argc, char** argv) {
             test_lock_held(dir);
             test_flush_waits_for_report(dir);
             test_sharing_violation(dir);
+#ifdef _WIN32
             if (catalog_dir_refusal(c3, root, {}).empty()) test_long_path(c3);
+#endif
             test_close_switch(dir, cat2->edits_dir());
             test_size(dir);
             test_size_curves(dir);

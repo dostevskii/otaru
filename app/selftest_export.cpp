@@ -262,6 +262,7 @@ int selftest_export(const Options& o) {
             std::optional<ExportDone> d;
             {
                 std::ifstream hold(o.out, std::ios::binary);
+                const NoReplace held(o.out.parent_path());
                 d = export_plus();
             }
             if (!d) replace = "WRONG(d: timeout)";

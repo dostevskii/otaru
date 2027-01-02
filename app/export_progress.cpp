@@ -140,14 +140,13 @@ void ExportProgress::show_progress(const BatchProgress& p) {
     file_->setText(QString::fromStdWString(p.file.filename().wstring()));
     file_->setToolTip(QString::fromStdWString(p.file.wstring()));
     bar_->setValue(p.total ? int(1000 * p.done / p.total) : 0);
-    background_->setEnabled(!stopping_);
+    background_->setEnabled(true);
     if (!stopping_) status_->setText(p.waiting ? qtr(Str::ExportWaiting) : export_time_text(p.seconds_left));
 }
 
 void ExportProgress::show_stopping() {
     stopping_ = true;
     status_->setText(qtr(Str::ExportStopping));
-    background_->setEnabled(false);
     cancel_->setEnabled(false);
 }
 

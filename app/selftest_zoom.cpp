@@ -118,6 +118,8 @@ namespace otaru::app {
 // - nearest: at 300 %, the canvas read back (capture_canvas): in its 60 x 60 device px centre the share of pixels equal
 //   to their left or right neighbour, at least 0.95 (nearest neighbour repeats each pixel 3 times; bilinear blends a
 //   textured photo). --out: that 300 % window as X-300.png.
+// - rgb (spec item 144): the mouse at P: the top bar's readout is the mean of the film render's pixels (read back at the Load) under that
+//   device pixel, 0 to 255, fitted and at 100 % and 300 %; off the image and after a Leave it is empty. ms: the longest wait for a value.
 // Exit 0 when every part passes, 2 when the photo cannot be loaded, else 1 (a wait that timed out is WRONG).
 int selftest_zoom(const Options& o) {
     const auto deadline = Clock::now() + std::chrono::seconds(80);
@@ -147,6 +149,10 @@ int selftest_zoom(const Options& o) {
     w.show();
     cover_work_area(w);
     const bool ready = pump_until([&] { return w.renderer()->ready(); }, deadline);
+    std::vector<float> film;   // the Load's full render
+    w.renderer()->on_full_pixels = [&film](JobKind k, std::span<const float> px) {
+        if (k == JobKind::Load) film.assign(px.begin(), px.end());
+    };
     w.open_photo(o.photo);
     if (!ready || !pump_until([&] { return load_of == w.generation() || !error.empty(); }, deadline)) {
         print_line(!error.empty() ? "selftest-zoom: load error: " + narrow(error)
@@ -205,6 +211,42 @@ int selftest_zoom(const Options& o) {
     const size_t steps0 = w.history().steps(), rows0 = w.history_list()->rows();
     const QPointF P = QPointF(c->width() / 2.0, c->height() / 2.0) + QPointF(20, 10);
 
+    w.renderer()->on_full_pixels = nullptr;
+    std::string rgb = "ok";
+    {
+        double longest = 0;
+        for (const Act a : {Act::Fit, Act::ActualSize, Act::Zoom300, Act::Fit}) {
+            const auto from = Clock::now();
+            if (w.view().one_to_one != (a != Act::Fit) || a == Act::Zoom300) {
+                w.action(a)->trigger();
+                view_after(from);
+            }
+            send(c, new QEvent(QEvent::Leave));
+            const bool cleared = !w.rgb_readout()->value();
+            const auto moved = Clock::now();
+            move(P);
+            const bool came = pump_until([&] { return w.rgb_readout()->value().has_value(); }, std::min(deadline, Clock::now() + kWait));
+            longest = std::max(longest, std::chrono::duration<double, std::milli>(Clock::now() - moved).count());
+            const std::optional<PictureArea> area = area_at(w.view(), P.x() * dpr, P.y() * dpr, iw, ih, s.width(), s.height(), inset);
+            if (!cleared || !came || !area || film.size() != size_t(iw) * size_t(ih) * 3) {
+                rgb = "WRONG(none)";
+                break;
+            }
+            const auto [x0, x1] = pixels_in(area->x0, area->x1, iw);
+            const auto [y0, y1] = pixels_in(area->y0, area->y1, ih);
+            std::array<double, 3> sum{};
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                    for (size_t k = 0; k < 3; ++k) sum[k] += film[(size_t(y) * size_t(iw) + size_t(x)) * 3 + k];
+            for (size_t k = 0; k < 3; ++k)
+                if (std::lround(std::clamp(sum[k] / ((x1 - x0) * (y1 - y0)), 0.0, 1.0) * 255) != (*w.rgb_readout()->value())[k]) rgb = "WRONG(value)";
+        }
+        move(QPointF(2, c->height() / 2));   // off the image
+        if (w.rgb_readout()->value()) rgb = "WRONG(off_image)";
+        if (rgb == "ok") rgb = "ok(" + std::to_string(int(std::lround(longest))) + "ms)";
+        film = {};
+    }
+
     // theme_canvas: the canvas's surround and edge follow the theme.
     std::string theme_canvas = "ok";
     {
@@ -215,14 +257,16 @@ int selftest_zoom(const Options& o) {
             if (theme_canvas != "ok") break;
             if (style::current_theme() != t)
                 w.action(t == ThemeName::LightGray ? Act::ThemeLightGray : Act::ThemeDarkGray)->trigger();
-            std::optional<NavImage> n;
-            w.capture_canvas([&n](const NavImage& got) { n = got; });
             const theme::Colours& u = theme::colours(t);
-            const bool ok = pump_until([&] { return n.has_value(); }, std::min(deadline, Clock::now() + kWait)) &&
-                            n->width == s.width() && n->height == s.height() && style::current_theme() == t &&
-                            n->bgra[size_t(mid * n->width + qx)] ==
-                                (0xFF000000u | theme::surround_colour(theme::default_surround(t))) &&
-                            n->bgra[size_t(mid * n->width)] == (0xFF000000u | u.wall);
+            bool ok = false;
+            for (const auto until = std::min(deadline, Clock::now() + kWait); !ok && Clock::now() < until;) {   // again: a View drawn before the change may answer
+                std::optional<NavImage> n;
+                w.capture_canvas([&n](const NavImage& got) { n = got; });
+                ok = pump_until([&] { return n.has_value(); }, until) && n->width == s.width() && n->height == s.height() && style::current_theme() == t &&
+                     n->bgra[size_t(mid * n->width + qx)] == (0xFF000000u | theme::surround_colour(theme::default_surround(t))) &&
+                     n->bgra[size_t(mid * n->width)] == (0xFF000000u | u.wall);
+                if (!n) w.capture_canvas([](const NavImage&) {});   // the first must not write into the gone n
+            }
             if (!ok) theme_canvas = t == ThemeName::LightGray ? "WRONG(light)" : "WRONG(dark)";
         }
     }
@@ -622,6 +666,64 @@ int selftest_zoom(const Options& o) {
         w.action(Act::Fit)->trigger();
     }
 
+    // levels (spec item 154): the header's arrow holds the zoom menu; each of its entries is that view, checked, and no step; the third button is the
+    // last zoom beside 100 %; Fill has no letterbox, a click there is the last zoom and the next click Fill again.
+    std::string levels = "ok";
+    {
+        const auto fail_level = [&levels](const std::string& why) {
+            if (levels == "ok") levels = "WRONG(" + why + ")";
+        };
+        const auto& entries = w.zoom_actions();
+        const auto choose = [&](size_t i) {
+            t = Clock::now();
+            entries[i]->trigger();
+            return view_after(t) && entries[i]->isChecked();
+        };
+        QToolButton* arrow = nullptr;
+        for (QToolButton* b : w.left_panel()->findChildren<QToolButton*>())
+            if (b->menu() && b->menu()->actions().contains(entries[0])) arrow = b;
+        if (!arrow || !arrow->isVisible() || arrow->menu()->actions().size() != 15) fail_level("arrow");
+        const size_t steps = w.history().steps();
+        for (size_t i = 0; i < std::size(kZoomLevels); ++i) {
+            const ZoomLevel& l = kZoomLevels[i];
+            const QString text = QString::number(l.percent) + QStringLiteral("%");
+            if (!choose(i + 2) || entries[i + 2]->text() != text || !w.view().one_to_one || w.view().fill || w.view().zoom != l.zoom ||
+                w.click_zoom() != l.zoom || w.zoom_text() != text.toStdWString() || (l.zoom != 1 && w.action(Act::Zoom300)->text() != text))
+                fail_level(std::to_string(l.percent));
+        }
+        const auto covers = [&] {
+            const ViewState& v = w.view();
+            return v.one_to_one && v.fill && image_at(v, 0, 0, iw, ih, s.width(), s.height()) &&
+                   image_at(v, s.width() - 1, s.height() - 1, iw, ih, s.width(), s.height()) &&
+                   std::abs(std::min(iw * v.zoom - s.width(), ih * v.zoom - s.height())) <= 1e-6;
+        };
+        const auto shot = [&](const wchar_t* name) {
+            if (o.out.empty()) return;
+            std::optional<NavImage> n;
+            wait_zoom_text_gone(w);
+            w.capture_canvas([&n](const NavImage& got) { n = got; });
+            if (!pump_until([&] { return n.has_value(); }, std::min(deadline, Clock::now() + kWait)) ||
+                !window_image(w, w.devicePixelRatioF(), &*n).save(beside(name)))
+                fail_level("png");
+        };
+        if (!choose(2)) fail_level("6_again");
+        shot(L"-6");
+        if (!choose(1) || !covers() || w.click_zoom() != 1.0 / 16) fail_level("fill");
+        shot(L"-fill");
+        if (!choose(4)) fail_level("25");
+        if (!choose(1)) fail_level("fill_again");
+        t = Clock::now();
+        click(P);
+        if (!view_after(t) || w.view().fill || w.view().zoom != 0.25) fail_level("click_from_fill");
+        t = Clock::now();
+        click(P);
+        if (!view_after(t) || !covers()) fail_level("click_to_fill");
+        if (w.history().steps() != steps) fail_level("undo");
+        if (!choose(0) || w.view().one_to_one) fail_level("fit");
+        w.action(Act::ActualSize)->trigger();   // the click zoom 100 % again for the parts after
+        w.action(Act::Fit)->trigger();
+    }
+
     // preview: a click while only the embedded JPEG is shown zooms by the RAW's size; its Load keeps the view.
     // A photo held decoded shows no Preview (plan 22d, F3), so a copy the loader does not hold is opened.
     namespace fs = std::filesystem;
@@ -641,9 +743,19 @@ int selftest_zoom(const Options& o) {
                   w.view().one_to_one && w.view().centre_x == kept.centre_x && w.view().centre_y == kept.centre_y;
     }
 
-    // reopen: at 100 %, an open is fitted at once; the cursor follows the last mouse position once the size is known.
+    // carry (spec item 154): at 100 % the next photo opens at the same zoom and place.
     if (!w.view().one_to_one) w.action(Act::ActualSize)->trigger();
     bool reopen = w.view().one_to_one;
+    {
+        const ViewState kept = w.view();
+        w.open_photo(copy);
+        const uint64_t g = w.generation();
+        reopen = reopen && pump_until([&] { return load_of == g || !error.empty(); }, deadline) && load_of == g && w.view().one_to_one &&
+                 w.view().zoom == kept.zoom && close_to(w.view().centre_x, kept.centre_x) && close_to(w.view().centre_y, kept.centre_y);
+        if (!reopen) fail("carry");
+    }
+    // reopen: fitted, the cursor follows the last mouse position once the size is known.
+    w.action(Act::Fit)->trigger();
     w.open_photo(copy);
     const uint64_t g3 = w.generation();
     reopen = reopen && !w.view().one_to_one;
@@ -712,20 +824,20 @@ int selftest_zoom(const Options& o) {
     char line[1024];
     std::snprintf(line, sizeof line,
                   "selftest-zoom: photo=%s dpr=%.2f threshold=%d%s cursor_fit=%s cursor_off=%s click_in=%s drag=%s "
-                  "jitter=%s fit_drag=%s edge=%s keys=%s buttons=%s lost_move=%s hide=%s level300=%s nearest=%s "
-                  "preview=%s reopen=%s early=%s undo=%s load_fail=%s theme_canvas=%s surround=%s ignored=%zu%s",
+                  "jitter=%s fit_drag=%s edge=%s keys=%s buttons=%s lost_move=%s hide=%s level300=%s nearest=%s levels=%s "
+                  "preview=%s reopen=%s early=%s undo=%s load_fail=%s theme_canvas=%s surround=%s rgb=%s ignored=%zu%s",
                   std::string(name.begin(), name.end()).c_str(), dpr, d,
                   windows_threshold ? "" : "(WRONG: not Windows' drag threshold)", mark(cursor_fit), cursor_off.c_str(),
                   mark(click_in), mark(drag), mark(jitter), mark(fit_drag), mark(edge), mark(keys), mark(buttons),
-                  mark(lost_move), mark(hide), level300.c_str(), nearest.c_str(), mark(preview), mark(reopen),
-                  mark(early), mark(undo), load_fail.c_str(), theme_canvas.c_str(), surround.c_str(), ignored,
+                  mark(lost_move), mark(hide), level300.c_str(), nearest.c_str(), levels.c_str(), mark(preview), mark(reopen),
+                  mark(early), mark(undo), load_fail.c_str(), theme_canvas.c_str(), surround.c_str(), rgb.c_str(), ignored,
                   window.c_str());
     print_line(line, o.report);
     return cursor_fit && cursor_off != "WRONG" && click_in && drag && jitter && fit_drag && edge && keys && buttons &&
-                   lost_move && hide && level300 == "ok" && nearest.find("WRONG") == std::string::npos && preview &&
+                   lost_move && hide && level300 == "ok" && levels == "ok" && nearest.find("WRONG") == std::string::npos && preview &&
                    reopen && early && undo &&
                    (load_fail == "ok" || load_fail == "n/a") && windows_threshold && theme_canvas == "ok" &&
-                   surround == "ok" && window != " window=WRONG"
+                   surround == "ok" && rgb.starts_with("ok") && window != " window=WRONG"
                ? 0
                : 1;
 }

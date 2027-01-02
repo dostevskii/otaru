@@ -165,7 +165,7 @@ int selftest_search(const Options& o) {
             print_line("selftest-search: data-dir refused: " + why, o.report);
             return 1;
         }
-        if (!files.native().starts_with(root.native())) {
+        if (!wide(files).starts_with(wide(root))) {
             print_line("selftest-search: the photo folder is not under the build tree: " + u8(files), o.report);
             return 1;
         }
@@ -663,7 +663,7 @@ int selftest_search(const Options& o) {
         boxes.clear();
         box_mode = 0;
         press(Qt::CTRL | Qt::Key_Backspace);
-        why("cancel_box", boxes.size() == 1 && box_title == std::wstring(tr(Str::RemoveCatalogTitle, Lang::En)));
+        why("cancel_box", boxes.size() == 1 && (kMac || box_title == std::wstring(tr(Str::RemoveCatalogTitle, Lang::En))));
         why("cancel_same", cat() == all3 && jsize() == j0 && letters() == "B");
         boxes.clear();
         box_mode = 1;
@@ -1170,8 +1170,8 @@ int selftest_search(const Options& o) {
         const fs::path index_dir = w->catalog()->library_dir() / L"index";
         close();
         std::error_code ec;
-        why("index_dir_ours", normal_path(index_dir).native().starts_with(a.native()));   // only the scratch catalog's own folder is removed
-        if (normal_path(index_dir).native().starts_with(a.native())) fs::remove_all(index_dir, ec);   // its index shard folder
+        why("index_dir_ours", wide(normal_path(index_dir)).starts_with(wide(a)));   // only the scratch catalog's own folder is removed
+        if (wide(normal_path(index_dir)).starts_with(wide(a))) fs::remove_all(index_dir, ec);   // its index shard folder
         hold.hold = true;
         if (const std::string up = start(a, /*create=*/false); !up.empty()) {
             hold.hold = false;

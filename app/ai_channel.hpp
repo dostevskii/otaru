@@ -29,7 +29,7 @@ public:
     static constexpr int kLifeMs = 15'000;       // one connection, from its start to its end: a request and its answer
     static constexpr int kTryAgainMs = 5'000;    // while another OTARU of this folder holds the pipe
 
-    AiChannel(Handler handler, QObject* parent, std::wstring name = pipe_name(), std::wstring client = L"otaru-mcp.exe", int life_ms = kLifeMs);
+    AiChannel(Handler handler, QObject* parent, std::wstring name = pipe_name(), std::wstring client = kMcpProgram, int life_ms = kLifeMs);
     ~AiChannel() override;
 
     void set_on(bool on);   // off: every connection ends at once
@@ -46,7 +46,7 @@ private:
     const int life_ms_;
     QLocalServer server_;
     QTimer again_;
-    void* first_ = nullptr;   // the mutex: the first OTARU to make it listens
+    void* first_ = nullptr;   // hold_name's: the first OTARU to take it listens
 };
 
 }  // namespace otaru::app

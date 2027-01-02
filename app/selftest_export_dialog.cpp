@@ -182,7 +182,7 @@ int selftest_export_dialog(const Options& o) {
             return 1;
         }
         for (const fs::path& d : {outdir, photos})
-            if (!d.native().starts_with(root.native())) {
+            if (!wide(d).starts_with(wide(root))) {
                 print_line("selftest-export-dialog: a work folder is not under the build tree: " + u8(d), o.report);
                 return 1;
             }

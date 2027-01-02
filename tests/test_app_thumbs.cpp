@@ -2,7 +2,11 @@
 // cache, errors, skipping, 4 workers on the CC0 samples at once, teardown. No window.
 // argv[1]: a folder under the build tree; the test makes its files there and deletes only those, by exact name.
 // argv[2]: the CC0 samples folder (read-only); without its manifest.json only the parallel check is skipped.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <QThread>
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -63,13 +67,19 @@ struct Log {
     }
     ThumbCache::KeyFn on_start() {
         return [this](const std::string& k) {
+#ifdef _WIN32
             const bool low = GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_BELOW_NORMAL;
             const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // refused while an STA is held
             if (SUCCEEDED(hr)) CoUninitialize();
+            const bool apartment = hr == RPC_E_CHANGED_MODE;
+#else
+            const bool low = QThread::currentThread()->priority() == QThread::LowPriority;
+            const bool apartment = true;   // COM is Windows'
+#endif
             {
                 std::lock_guard lk(mu);
                 low_priority = low_priority && low;
-                sta = sta && hr == RPC_E_CHANGED_MODE;
+                sta = sta && apartment;
             }
             push(started, k);
         };

@@ -3,7 +3,7 @@
 - Source: https://github.com/rsms/inter, release v4.1 (2024-11-16), asset Inter-4.1.zip, files from extras/otf/
 - Zip SHA-256: 9883FDD4A49D4FB66BD8177BA6625EF9A64AA45899767DDE3D36AA425756B11E
 - Licence: SIL Open Font License 1.1, see LICENSE.txt. Files are not modified.
-- Role: used only when Pretendard cannot be loaded — Latin from Inter, Hangul from Noto Sans KR (owner, 2026-11-15).
+- Role: used only when Pretendard cannot be loaded — Latin from Inter, Hangul from Pretendard JP (owner, 2026-11-15; Noto Sans KR until 2026-12-30).
 - Files:
 
   - Inter-Regular.otf  SHA-256 D4F2B9E148059A15F014CB0F0B8FEA8CD11BFA447DD483BEDF1B0ADC0E2BA799

@@ -119,16 +119,30 @@ private:
     std::array<QAction*, 2> actions_;
 };
 
+// Spec item 144 (owner 2026-12-30, as Capture One's): the picture's R, G and B, 0 to 255, under the cursor's tip. Three columns of
+// fixed width, so no figure moves another; the letters in the scopes' colours. Nothing is drawn without a value.
+class RgbReadout : public QWidget {
+public:
+    explicit RgbReadout(QWidget* parent);
+    void set_value(const std::optional<std::array<int, 3>>& v);
+    const std::optional<std::array<int, 3>>& value() const { return value_; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    std::optional<std::array<int, 3>> value_;
+};
+
 // P8-R5, WindowToolbar.swift: the top bar's card, kTopBarHeight high. Its parts are placed by hand, each centred
 // vertically: the left ones from kTopBarPad, kTopBarSpacing apart; the right ones ending kTopBarPad before the end,
-// right_gaps[i] between right[i] and right[i + 1]; the switch in the bar's middle when centred(), else kTopBarSpacing
-// after the last left part.
+// right_gaps[i] between right[i] and right[i + 1]; centre in the bar's middle (owner 2026-12-30: the RGB readout; the
+// switch stands after the F7 button).
 class TopBar : public Card {
 public:
     explicit TopBar(QWidget* parent);
-    void set_parts(std::vector<QWidget*> left, ModeSwitch* centre, std::vector<QWidget*> right,
+    void set_parts(std::vector<QWidget*> left, QWidget* centre, std::vector<QWidget*> right,
                    std::vector<int> right_gaps);
-    bool centred() const;   // window()->width() >= kCentreFrom
 
 protected:
     void resizeEvent(QResizeEvent*) override;
@@ -138,7 +152,7 @@ private:
 
     std::vector<QWidget*> left_, right_;
     std::vector<int> right_gaps_;
-    ModeSwitch* centre_ = nullptr;
+    QWidget* centre_ = nullptr;
 };
 
 // 12.6 section header (Rows.swift FoldHeader, FoldTitle), the left panel's: kHeaderHeight high across its column;
@@ -208,6 +222,17 @@ class AddButton : public QToolButton {
 public:
     explicit AddButton(QWidget* parent);
     QSize sizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+};
+
+// Spec item 154: the small down arrow beside the Navigator header's zoom buttons, in the +'s colours; a press opens its menu.
+class ArrowButton : public AddButton {
+public:
+    using AddButton::AddButton;
+    static constexpr int kInk = 8;   // the arrow's width
+    QSize sizeHint() const override { return {kInk + 6, AddButton::sizeHint().height()}; }
 
 protected:
     void paintEvent(QPaintEvent*) override;

@@ -35,6 +35,12 @@ int thumb_exposure(RenderSettings& s, bool on) {
     return ae;
 }
 
+// Raise the number when the date stamp or the light leak is drawn in another way: only the saved pictures of photos that have one are made again.
+// 3: the camera mist and the lens blur do not touch the date and the leak.
+// 2: the date has two places, On Camera and Flip Camera.
+// 1: the date no longer follows the exposure; thumbnails of portrait photos have the leak on its own side, and the date.
+static std::string marks_rev(const RenderSettings& s) { return s.marks.light_identity() ? "" : "\nmarks3"; }
+
 uint64_t film_key(uint64_t photo_id, const RenderSettings& current, int ae, std::string_view engine_stamp, OutputGamut gamut) {
     std::string bytes(8, '\0');
     for (int i = 0; i < 8; ++i) bytes[size_t(i)] = char(photo_id >> (8 * i));
@@ -43,6 +49,7 @@ uint64_t film_key(uint64_t photo_id, const RenderSettings& current, int ae, std:
     bytes += engine_stamp;
     bytes += '\n';   // the stamp has none
     bytes += film_settings_text(current);
+    bytes += marks_rev(current);
     return fnv1a64(bytes);
 }
 
@@ -59,6 +66,7 @@ uint64_t standard_tag(uint64_t photo_id, const RenderSettings& shown, OutputGamu
     bytes += engine_stamp;
     bytes += '\n';
     bytes += std::to_string(kStandardRev);
+    bytes += marks_rev(shown);
     return fnv1a64(bytes);
 }
 
@@ -85,7 +93,7 @@ std::string engine_stamp_of(const std::filesystem::path& data_dir) {
     std::string text;
     for (const auto& [p, size, mtime] : files)
         text += p + '\n' + std::to_string(size) + '\n' + std::to_string(mtime) + '\n';
-    return std::string(OTARU_VERSION) + "-r" + std::to_string(kRenderRev) + "-" + film_key_hex(fnv1a64(text));
+    return "0.1.2-r" + std::to_string(kRenderRev) + "-" + film_key_hex(fnv1a64(text));   // a fixed text, the version it once was: a new version alone makes no picture again
 }
 
 const std::string& engine_stamp() {

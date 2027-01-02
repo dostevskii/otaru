@@ -89,6 +89,7 @@ void ws_click(QWidget* at, QPointF p) {
     ws_mouse(at, p, QEvent::MouseButtonRelease);
 }
 void ws_key(QWidget* to, Qt::Key key, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    if (kMac && QWindowSystemInterface::handleShortcutEvent(to->windowHandle(), 0, key, m, 0, 0, 0)) return;   // there the platform asks for shortcuts first, not Qt
     for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease})
         QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(to->windowHandle(), type, key, m);
 }
@@ -167,7 +168,7 @@ int export_batch_perf(const Options& o) {
         std::vector<fs::path> args{o.photo, o.perf};
         if (const fs::path def = default_catalog_path(documents_folder()); !def.empty()) args.push_back(def);
         if (const std::string why = catalog_dir_refusal(a, root, args); !why.empty()) return say("data-dir refused: " + why), 1;
-        if (!outdir.native().starts_with(root.native())) return say("the work folder is not under the build tree"), 1;
+        if (!wide(outdir).starts_with(wide(root))) return say("the work folder is not under the build tree"), 1;
     }
     const auto tidy = [&] {
         clean_data_dir(a, root);
@@ -348,7 +349,7 @@ int export_batch_perf(const Options& o) {
                         "peak_commit_mib={:.0f} card_peak_mib={:.0f} gpu_budget_usage_mib={:.0f} device_peak_mib={:.0f} borrowed_so_far={} batch_job_max_ms={:.0f}",
                         name, p.r.total, p.r.written, p.r.failed.size(), p.r.skipped, p.wall_s, p.r.ms / 1000, p.r.written / p.wall_s,
                         peak_working_set_mib(), peak_commit_mib(), p.card_peak, g.budget_usage_mib, g.device_peak_mib, g.batch_borrowed, g.batch_job_max_ms));
-        for (const BatchFailure& f : p.r.failed) say("  failed: " + narrow(f.why));
+        for (const BatchFailure& f : p.r.failed) say("  failed: " + narrow(wide(f.photo.path.filename())) + ": " + narrow(f.why));
     };
     const auto erase = [](const fs::path& d) {   // this test's own output
         std::error_code ec;
@@ -570,7 +571,7 @@ int export_batch_perf(const Options& o) {
                     { const auto image = raw::decode_as_shot(f); }
                     decode.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t).count());
                 }
-                omp_pause_resource_all(omp_pause_hard);
+                if (!kMac) omp_pause_resource_all(omp_pause_hard);
             }).join();
             for (size_t i = 0; i < fx3.size(); i += 6) {
                 if (!open_photo(ref_of(fx3[i]))) break;
@@ -624,7 +625,7 @@ int selftest_export_batch(const Options& o) {
                 return 1;
             }
         for (const fs::path& d : {outdir, photos})
-            if (!d.native().starts_with(root.native())) {
+            if (!wide(d).starts_with(wide(root))) {
                 print_line("selftest-export-batch: a work folder is not under the build tree: " + u8(d), o.report);
                 return 1;
             }
@@ -913,6 +914,12 @@ int selftest_export_batch(const Options& o) {
         ok = ok && r.skipped == 2 && r.written == 2 && files_in(d).size() == 5 && asked.size() == 4;
         for (size_t i = 0; ok && i < 4; ++i) ok = asked[i].second == named[i] && (slurp(named[i]) != was[i]) == (i == 2);
         ok = ok && fs::is_regular_file(d / (four[1].path.stem().wstring() + L"-2.jpg"));
+        // [Cancel Export] at the second box: nothing is written, the app goes on
+        asked.clear();
+        const auto as_was = bytes();
+        answer = [](size_t remaining) { return CollisionAnswer{Collision::Overwrite, false, remaining == 2}; };
+        const BatchResult stopped = run(four, es);
+        ok = ok && stopped.stop == BatchStop::Cancelled && stopped.not_done == 4 && stopped.written == 0 && asked.size() == 2 && bytes() == as_was;
         answer = [](size_t) { return CollisionAnswer{}; };
         check("ask_apply_all", ok);
     }

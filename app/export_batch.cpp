@@ -39,22 +39,22 @@ CollisionTarget RunNames::claim(const fs::path& wanted, Collision decided) {
 
 CollisionTarget RunNames::reclaim(const fs::path& mine, Collision decided) {
     const std::lock_guard lk(mu_);
-    return take(mine, decided, fold_case(mine.native()));
+    return take(mine, decided, fold_case(wide(mine)));
 }
 
 CollisionTarget RunNames::take(const fs::path& wanted, Collision decided, const std::wstring& own) {
     const auto of_run = [&](const fs::path& p) {
-        const std::wstring key = fold_case(p.native());
+        const std::wstring key = fold_case(wide(p));
         if (key != own && names_.contains(key)) return true;
-        const auto [from, to] = files_.equal_range(fold_case(p.filename().native()));
+        const auto [from, to] = files_.equal_range(fold_case(wide(p.filename())));
         return std::any_of(from, to, [&](const auto& f) {
             std::error_code ec;
-            return fold_case(f.second.native()) != key && fs::equivalent(f.second.parent_path(), p.parent_path(), ec);
+            return fold_case(wide(f.second)) != key && fs::equivalent(f.second.parent_path(), p.parent_path(), ec);
         });
     };
     if (decided != Collision::Ask && of_run(wanted)) decided = Collision::NewName;   // R6: a run never writes over, nor skips for, its own
     const CollisionTarget t = collision_target(wanted, decided, [&](const fs::path& p) { return of_run(p) || is_original(p); });
-    if (names_.insert(fold_case(t.path.native())).second) files_.emplace(fold_case(t.path.filename().native()), t.path);
+    if (names_.insert(fold_case(wide(t.path))).second) files_.emplace(fold_case(wide(t.path.filename())), t.path);
     return t;
 }
 
@@ -76,9 +76,9 @@ std::vector<BatchItem> prepare_batch(const std::vector<BatchPhoto>& photos, cons
             const PhotoRef now = there ? photo_ref(ref.path) : PhotoRef{};
             if (!there) {
                 // the root is asked here, not by relink.hpp's root_present: relink.o would bring the importer and the platform library with it
-                item.failed = fs::exists(ref.path.root_path(), ec) ?std::wstring(tr(Str::ExportFileNotFound))
+                item.failed = fs::exists(disk_root(ref.path), ec) ?std::wstring(tr(Str::ExportFileNotFound))
                                                      : QString::fromStdWString(std::wstring(tr(Str::DriveNotConnected)))
-                                                           .arg(QString::fromStdWString(ref.path.root_name().wstring()))
+                                                           .arg(QString::fromStdWString(root_text(ref.path)))
                                                            .toStdWString();
             } else if (now.size != ref.size || now.mtime_ms != ref.mtime_ms) {
                 item.failed = tr(Str::ExportFileChanged);
@@ -93,7 +93,7 @@ std::vector<BatchItem> prepare_batch(const std::vector<BatchPhoto>& photos, cons
                 if (!full_path(item.path.parent_path()))
                     item.failed = tr(Str::ErrorExportFolder);
                 else
-                    item.clash = wanted.insert(fold_case(item.path.native())).second && fs::exists(item.path, ec);
+                    item.clash = wanted.insert(fold_case(wide(item.path))).second && fs::exists(item.path, ec);
                 if (!item.clash && item.decided == Collision::Overwrite) item.decided = Collision::NewName;   // nothing there to write over: see decide_name
             }
         } catch (const RecordError& e) {   // never exported with the defaults instead
@@ -158,7 +158,7 @@ uint64_t batch_gpu_limit(uint64_t budget, uint64_t card, std::optional<uint64_t>
 uint64_t batch_gpu_bytes(uint64_t pixels, const RenderSettings& s) {
     const bool mist = s.mist.active || s.enlarger_mist.active;
     const bool plain = s.masks.empty() && s.scene == SceneAdjust{} && s.sharpen == Sharpen{} && s.edit == EditLayer{};
-    return pixels * (mist ? 233 : plain ? 132 : 153) + (uint64_t(256) << 20);
+    return pixels * (mist ? 193 : plain ? 132 : 153) + (uint64_t(256) << 20);
 }
 
 std::optional<double> batch_seconds_left(size_t done, size_t total, double busy_seconds) {

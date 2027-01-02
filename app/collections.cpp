@@ -1,7 +1,6 @@
 #include "app/collections.hpp"
 
 #include <algorithm>
-#include <cwctype>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -14,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 
@@ -27,16 +27,6 @@ namespace {
 constexpr int kVersion = 1;       // the file without a smart collection: today's bytes
 constexpr int kSmartVersion = 2;  // plan 26 (R8): the file holds a smart collection; a newer one than this is read only
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
-
-std::wstring trimmed(const std::wstring& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::iswspace(wint_t(s[a]))) ++a;
-    while (b > a && std::iswspace(wint_t(s[b - 1]))) --b;
-    return s.substr(a, b - a);
-}
-
-QString folded(const std::wstring& s) { return QString::fromStdWString(s).toCaseFolded(); }
 bool name_ok(const std::wstring& n) { return !n.empty() && n.size() <= CollectionStore::kMaxName; }
 
 // The paths in one shape, none twice (first wins), in the order given.
@@ -45,7 +35,7 @@ std::vector<fs::path> normalized(const std::vector<fs::path>& v) {
     std::unordered_set<std::wstring> seen;
     for (const fs::path& p : v) {
         fs::path n = normal_path(p);
-        if (seen.insert(n.native()).second) out.push_back(std::move(n));
+        if (seen.insert(wide(n)).second) out.push_back(std::move(n));
     }
     return out;
 }
@@ -272,10 +262,10 @@ std::vector<fs::path> CollectionStore::add(uint64_t id, const std::vector<fs::pa
     if (c->smart) throw std::invalid_argument("a smart collection holds no photos by hand");
     require_writable();
     std::unordered_set<std::wstring> members;
-    for (const fs::path& p : c->photos) members.insert(p.native());
+    for (const fs::path& p : c->photos) members.insert(wide(p));
     std::vector<fs::path> added;
     for (fs::path& p : normalized(now))
-        if (members.insert(p.native()).second) added.push_back(std::move(p));
+        if (members.insert(wide(p)).second) added.push_back(std::move(p));
     if (added.empty()) return added;
     const State before{list_, next_id_};
     c->photos.insert(c->photos.end(), added.begin(), added.end());
@@ -289,17 +279,17 @@ std::vector<fs::path> CollectionStore::take(uint64_t id, const std::vector<fs::p
     if (c->smart) throw std::invalid_argument("a smart collection holds no photos by hand");
     require_writable();
     std::unordered_set<std::wstring> members;
-    for (const fs::path& p : c->photos) members.insert(p.native());
+    for (const fs::path& p : c->photos) members.insert(wide(p));
     std::vector<fs::path> taken_out;
     std::unordered_set<std::wstring> gone;
     for (fs::path& p : normalized(now))
-        if (members.contains(p.native())) {
-            gone.insert(p.native());
+        if (members.contains(wide(p))) {
+            gone.insert(wide(p));
             taken_out.push_back(std::move(p));
         }
     if (taken_out.empty()) return taken_out;
     const State before{list_, next_id_};
-    std::erase_if(c->photos, [&](const fs::path& p) { return gone.contains(p.native()); });
+    std::erase_if(c->photos, [&](const fs::path& p) { return gone.contains(wide(p)); });
     commit(before);
     return taken_out;
 }
@@ -310,23 +300,23 @@ std::vector<PhotoRef> CollectionStore::photos_of(uint64_t id, const std::vector<
     if (!c) return out;
     if (c->smart) return catalog;   // the candidates; the window's base step applies the rules
     std::unordered_set<std::wstring> members;
-    for (const fs::path& p : c->photos) members.insert(p.native());
+    for (const fs::path& p : c->photos) members.insert(wide(p));
     for (const PhotoRef& r : catalog)
-        if (members.contains(member_path(r).native())) out.push_back(r);   // plan 16: a copy is its own member
+        if (members.contains(wide(member_path(r)))) out.push_back(r);   // plan 16: a copy is its own member
     return out;
 }
 
 void CollectionStore::rekey(const std::vector<std::pair<fs::path, fs::path>>& members) {
     std::unordered_map<std::wstring, fs::path> to;   // normal first -> normal second
-    for (const auto& [a, b] : members) to.emplace(normal_path(a).native(), normal_path(b));
+    for (const auto& [a, b] : members) to.emplace(wide(normal_path(a)), normal_path(b));
     std::vector<Collection> next = list_;
     for (Collection& c : next) {
         if (c.smart) continue;
         std::unordered_set<std::wstring> held;
-        for (const fs::path& p : c.photos) held.insert(p.native());
+        for (const fs::path& p : c.photos) held.insert(wide(p));
         for (fs::path& p : c.photos)
-            if (const auto it = to.find(p.native()); it != to.end() && it->second.native() != p.native()) {
-                if (held.contains(it->second.native())) throw std::logic_error("collection " + std::to_string(c.id) + " holds both " + narrow(p.wstring()) + " and " + narrow(it->second.wstring()));
+            if (const auto it = to.find(wide(p)); it != to.end() && wide(it->second) != wide(p)) {
+                if (held.contains(wide(it->second))) throw std::logic_error("collection " + std::to_string(c.id) + " holds both " + narrow(p.wstring()) + " and " + narrow(it->second.wstring()));
                 p = it->second;
             }
     }

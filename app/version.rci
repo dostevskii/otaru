@@ -1,8 +1,10 @@
-// The programs' version, in the file's properties and in Windows' list of installed programs. The same number as project(OTARU VERSION ...) in
-// CMakeLists.txt: tools/make-installer.ps1 stops when they differ. Before including it: OTARU_FILE and OTARU_WHAT.
+// The programs' version, in the file's properties and in Windows' list of installed programs. It is CMakeLists.txt's
+// (OTARU_RC_VERSION). Before including it: OTARU_FILE and OTARU_WHAT.
+#define OTARU_TEXT_(x) #x
+#define OTARU_TEXT(x) OTARU_TEXT_(x)
 1 VERSIONINFO
-FILEVERSION 0,1,2,0
-PRODUCTVERSION 0,1,2,0
+FILEVERSION OTARU_V1,OTARU_V2,OTARU_V3,0
+PRODUCTVERSION OTARU_V1,OTARU_V2,OTARU_V3,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -12,12 +14,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "FRAMEWORKS"
             VALUE "FileDescription", OTARU_WHAT
-            VALUE "FileVersion", "0.1.2"
+            VALUE "FileVersion", OTARU_TEXT(OTARU_V1.OTARU_V2.OTARU_V3)
             VALUE "InternalName", OTARU_FILE
             VALUE "LegalCopyright", "(C) 2026 FRAMEWORKS. GPL-3.0-only"
             VALUE "OriginalFilename", OTARU_FILE
             VALUE "ProductName", "OTARU"
-            VALUE "ProductVersion", "0.1.2"
+            VALUE "ProductVersion", OTARU_TEXT(OTARU_V1.OTARU_V2.OTARU_V3)
         END
     END
     BLOCK "VarFileInfo"

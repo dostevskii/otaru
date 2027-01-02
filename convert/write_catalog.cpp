@@ -1,6 +1,5 @@
 #include "convert/write_catalog.hpp"
 
-#include <QFileInfo>
 #include <QSaveFile>
 #include <QString>
 
@@ -16,15 +15,18 @@
 #include "app/collections.hpp"
 #include "app/edits.hpp"
 #include "app/export_batch.hpp"   // batch_settings
+#include "app/film_store.hpp"     // is_link
+#include "app/qt_text.hpp"
 
 namespace otaru::convert {
 
 namespace fs = std::filesystem;
+using app::is_link;
+using app::qpath;
 using app::Str;
 
 namespace {
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 // normal_path without a trailing separator
 fs::path clean(const fs::path& p) {
@@ -41,20 +43,15 @@ bool same_or_inside(const fs::path& p, const std::vector<fs::path>& folders) {
     std::error_code ec;
     for (const fs::path& f : folders) {
         const fs::path c = clean(f);
-        if (text.insert(app::fold_case(c.native())).second && fs::is_directory(c, ec)) there.push_back(c);
+        if (text.insert(app::fold_case(wide(c))).second && fs::is_directory(c, ec)) there.push_back(c);
     }
     for (fs::path a = p;; a = a.parent_path()) {
-        if (text.contains(app::fold_case(a.native()))) return true;
+        if (text.contains(app::fold_case(wide(a)))) return true;
         if (fs::exists(a, ec))
             for (const fs::path& f : there)
                 if (fs::equivalent(a, f, ec)) return true;
         if (a == a.parent_path()) return false;
     }
-}
-
-bool is_link(const fs::path& p) {
-    const QFileInfo fi(qpath(p));
-    return fi.isSymLink() || fi.isJunction();
 }
 
 // Takes back what write_catalog made, each file by its name, never through a junction or a link. `made`: the folders it created, the deepest

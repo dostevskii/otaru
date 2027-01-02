@@ -40,9 +40,13 @@
 #include "raw/raw_decode.hpp"
 #include "tests/check.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
 #include <wincodec.h>
+#else
+#include "raw/image_frame.hpp"
+#endif
 
 using namespace otaru;
 using namespace otaru::app;
@@ -71,7 +75,8 @@ std::map<std::wstring, std::string> all_bytes(const fs::path& dir) {
 }
 std::vector<std::string> names_in(const fs::path& dir) {
     std::vector<std::string> v;
-    for (const auto& e : fs::directory_iterator(dir)) v.push_back(narrow(e.path().filename().wstring()));
+    for (const auto& e : fs::directory_iterator(dir))
+        if (e.path().filename() != "OTARU-mcp-render.lock") v.push_back(narrow(e.path().filename().wstring()));   // a Mac's: one, for good (app::hold_name)
     std::ranges::sort(v);
     return v;
 }
@@ -91,7 +96,20 @@ Picture decode(const fs::path& f) {
     const raw::ComApartment com;
     const std::string b = bytes(f);
     if (f.extension() == L".jpg" && !b.ends_with("\xFF\xD9")) return {};   // the decoder fills a cut JPEG with grey
-    if (f.extension() == L".png" && b.find("IEND") != b.size() - 8) return {};
+    if (f.extension() == L".png" && b.rfind("IEND") != b.size() - 8) return {};   // the last one: 200 MB of packed pixels can say IEND by chance
+#ifndef _WIN32
+    Picture p;
+    try {
+        raw::Frame frame;
+        raw::open_frame(f, frame);
+        std::vector<uint8_t> rgb8;
+        raw::frame_codes(f, frame, rgb8, p.px);
+        for (uint8_t v : rgb8) p.px.push_back(uint16_t(v * 257));   // as WIC widens them
+        p.w = frame.width;
+        p.h = frame.height;
+    } catch (const raw::RawError&) { p = {}; }
+    return p;
+#else
     IWICImagingFactory* factory = nullptr;
     IWICBitmapDecoder* decoder = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
@@ -109,6 +127,7 @@ Picture decode(const fs::path& f) {
     if (decoder) decoder->Release();
     if (factory) factory->Release();
     return p;
+#endif
 }
 Picture decode(const std::vector<uint8_t>& jpeg) {
     const fs::path f = root / L"answer.jpg";
@@ -183,7 +202,7 @@ struct Library {
         m.fields[size_t(MetaField::Title)] = L"TITLEX";
         m.fields[size_t(MetaField::Creator)] = L"CREATORX";
         MetadataStore(c->metadata_file()).set({{p[0].path, m}, {p[1].path, m}});
-        for (const bool on : {false, true}) std::ofstream(root / (on ? L"on.json" : L"off.json")) << (on ? "{\"auto_exposure\":true}" : "{\"auto_exposure\":false}");
+        for (const bool on : {false, true}) std::ofstream(root / (on ? L"on.json" : L"off.json")) << (on ? R"({"auto_exposure":true,"ai_all_catalogs":true})" : R"({"auto_exposure":false,"ai_all_catalogs":true})");
     }
     std::vector<std::wstring> args(const fs::path& out, bool ae = true) const {
         return {L"--catalog", w(dir), L"--config", w(root / (ae ? L"on.json" : L"off.json")), L"--export-dir", w(out)};
@@ -426,9 +445,14 @@ void test_cancel(const Library& lib) {
     const Json many = {{"ids", {lib.id[0], lib.id[1], lib.id[2], lib.id[3], lib.id[5]}}, {"format", "png"}, {"bits", 16}};
     cancelled("export_photos", many, 700ms, 15);     // in the decodes
     CHECK(names_in(out).size() < 5);                 // the run was stopped, not waited for
-    cancelled("export_photos", many, 4000ms, 15);    // in the renders and the writes
+    cancelled("export_photos", many, kMac ? 2500ms : 4000ms, 15);    // in the renders and the writes
     for (const auto& e : fs::directory_iterator(out)) {   // what stands is whole; nothing half written is left
-        CHECK(e.path().extension() == L".png" && !decode(e.path()).px.empty());
+        const bool whole = e.path().extension() == L".png" && !decode(e.path()).px.empty();
+        CHECK(whole);
+        if (!whole) {
+            const std::string b = bytes(e.path());
+            std::printf("left by the cancel: %s, %zu bytes, IEND first at %zu, last at %zu\n", narrow(e.path().filename().wstring()).c_str(), b.size(), b.find("IEND"), b.rfind("IEND"));
+        }
         fs::remove(e.path());
     }
     CHECK(t.ok("export_photos", {{"ids", {lib.id[0]}}}).structured.at("written").size() == 1);
@@ -503,7 +527,7 @@ void test_exe_cancel(const Library& lib) {
     CHECK(m.is_object() && m.value("id", Json()) == 2 && m.at("result").at("isError") == false);   // the next answer is the next call's: the first has none
     const Json content = m.at("result").at("content");
     CHECK(content.is_array() && std::ranges::any_of(content, [](const Json& j) { return j.at("type") == "image" && j.at("mimeType") == "image/jpeg"; }));
-    c.call(3, "export_photos", {{"ids", {lib.id[1], lib.id[3]}}, {"format", "png"}}, true);   // R3: stdin's end cancels too
+    c.call(3, "export_photos", {{"ids", {lib.id[0], lib.id[1], lib.id[2], lib.id[3], lib.id[5]}}, {"format", "png"}, {"bits", 16}}, true);   // more than a second of work; R3: stdin's end cancels too
     CHECK(c.read().value("method", "") == "notifications/progress");
     const Clock::time_point t = Clock::now();
     c.p.closeWriteChannel();
@@ -565,6 +589,7 @@ void test_killed(const Library& lib) {
         CHECK(c.p.waitForFinished(10'000));
     }
     for (const auto& e : fs::directory_iterator(tmp_dir)) {
+        if (!e.is_directory()) continue;
         std::printf("killed (render_photo): left %s in the temporary folder, %zu files in it\n", narrow(e.path().filename().wstring()).c_str(), names_in(e.path()).size());
         for (const auto& f : fs::directory_iterator(e.path())) fs::remove(f.path());
         fs::remove(e.path());
@@ -592,6 +617,9 @@ void test_two_servers(const Library& lib) {   // the one place where two program
 // ---- --measure: the 33 MP sample through the real exe
 
 void memory(const Child& c, const char* when) {
+#ifndef _WIN32
+    std::printf("  %s: another process's memory is measured on Windows only (pid %lld)\n", when, static_cast<long long>(c.p.processId()));
+#else
     const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(c.p.processId()));
     PROCESS_MEMORY_COUNTERS_EX m{};
     m.cb = sizeof(m);
@@ -605,6 +633,7 @@ void memory(const Child& c, const char* when) {
     gpu.waitForFinished(20'000);
     std::printf("%s", gpu.readAllStandardOutput().constData());
     std::fflush(stdout);
+#endif
 }
 
 int measure(const Library& lib) {
@@ -652,7 +681,7 @@ int main(int argc, char** argv) {
     if (argc != 4 && !only_measure) return 2;
     const QStringList args = QCoreApplication::arguments().mid(only_measure ? 2 : 1);
     samples = args[0].toStdWString(), root = normal_path(args[1].toStdWString()), server = args[2].toStdWString();
-    if (root.filename() != L"mcp_render" || root.wstring().find(L"\\build\\") == std::wstring::npos) return 2;   // it is emptied
+    if (root.filename() != L"mcp_render" || root.generic_wstring().find(L"/build/") == std::wstring::npos) return 2;   // it is emptied
     if (!claim_selftest_lock()) {   // one OTARU GPU test at a time
         std::printf("mcp_render: another OTARU self-test holds the lock\n");
         return 1;
@@ -661,6 +690,9 @@ int main(int argc, char** argv) {
     tmp_dir = fresh(L"tmp");
     qputenv("TMP", QString::fromStdWString(tmp_dir.wstring()).toLocal8Bit());   // ours, and the servers' we start
     qputenv("TEMP", qgetenv("TMP"));
+#ifndef _WIN32
+    qputenv("TMPDIR", qgetenv("TMP"));
+#endif
     CHECK(fs::equivalent(QDir::tempPath().toStdWString(), tmp_dir));
     const Library lib;
     if (only_measure) return measure(lib);

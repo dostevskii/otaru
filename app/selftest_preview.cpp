@@ -450,7 +450,9 @@ int selftest_preset_preview(const Options& o) {
         why("rating", rest(plain) && (send_key(*w, Qt::Key_3), !w->preset_preview()) && w->settings() == own);
         w->undo();
         QEvent back(QEvent::ActivationChange);
-        why("window", rest(plain) && (QCoreApplication::sendEvent(w.get(), &back), !w->preset_preview()));
+        // a Mac makes the test's window the active one: the event then says nothing was left, and the preview stays
+        why("window", rest(plain) && (QCoreApplication::sendEvent(w.get(), &back), bool(w->preset_preview()) == (kMac && w->isActiveWindow())));
+        leave();
         why("scroll", rest(plain) && (list->move(list->pos() - QPoint(0, 5)), !w->preset_preview()));   // the rows moved under a still mouse
         list->move(list->pos() + QPoint(0, 5));
         why("crop", rest(plain) && (w->set_crop_mode(true), !w->preset_preview()));

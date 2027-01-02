@@ -20,6 +20,7 @@
 #include "app/export_batch.hpp"
 #include "app/metadata_store.hpp"
 #include "convert/write_catalog.hpp"
+#include "engine/paths.hpp"
 #include "engine/settings_json.hpp"
 #include "tests/check.hpp"
 #include "tests/convert_fixture.hpp"
@@ -329,7 +330,11 @@ void every_change_reported() {
 }
 
 void junction(const fs::path& link, const fs::path& target) {
+#ifdef _WIN32
     CHECK(_wsystem((L"mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" > nul").c_str()) == 0);
+#else
+    fs::create_directory_symlink(target, link);
+#endif
 }
 
 void target_refused() {
@@ -359,7 +364,7 @@ void target_refused() {
     refused(file, Str::ConvertTargetNotFolder);
     refused(rig.source / L"a.otaru", Str::ConvertTargetInSource);
     refused(rig.out / L".." / L"source" / L"deep" / L"a.otaru", Str::ConvertTargetInSource);
-    refused(rig.base / L"SOURCE" / L"a.otaru\\", Str::ConvertTargetInSource);
+    refused(rig.base / L"SOURCE" / (std::wstring(L"a.otaru") + wchar_t(fs::path::preferred_separator)), Str::ConvertTargetInSource);
     refused(rig.photos / L"sub" / L"a.otaru", Str::ConvertTargetInPhotos);
     refused(rig.photos / L"sub" / L"deeper" / L"a.otaru", Str::ConvertTargetInPhotos);
     refused(rig.photos / L"not there" / L"a.otaru", Str::ConvertTargetInPhotos);
@@ -489,7 +494,7 @@ void open_failure_names_the_rest() {
         if (!hit) continue;
         CHECK(fs::exists(rig.dir / L"stray"));
         CHECK(detail.find(tr(Str::ConvertNotRemoved)) != std::wstring::npos);
-        CHECK(detail.find(L"new.otaru\\stray") != std::wstring::npos);
+        CHECK(detail.find(std::wstring(L"new.otaru") + wchar_t(fs::path::preferred_separator) + L"stray") != std::wstring::npos);
     }
     CHECK(hit);
 }
@@ -558,11 +563,12 @@ void deep_missing_folder() {
     const Resolved r = resolve(rig.src, rig.stop, {});
     CHECK(t.elapsed() < 700);
     CHECK_EQ(r.found, size_t(0));
-    CHECK(r.refs[0] && r.refs[0]->path.native().find(L"\\Sub\\level0\\level1\\") != std::wstring::npos && r.refs[0]->path.native().ends_with(L"\\a.jpg"));
+    CHECK(r.refs[0] && r.refs[0]->path.generic_wstring().find(L"/Sub/level0/level1/") != std::wstring::npos && r.refs[0]->path.generic_wstring().ends_with(L"/a.jpg"));
 }
 
 // A folder that was made and will not go, though it is empty (it is a program's current folder), is named too.
 void empty_folder_named() {
+    if (otaru::kMac) return;   // a Mac removes a folder though it is a program's current one
     Rig rig;
     full_source(rig);
     const fs::path was = fs::current_path();

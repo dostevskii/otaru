@@ -1,15 +1,8 @@
 #include "raw/image_decode.hpp"
 
-#include "engine/paths.hpp"
-#include "raw/image_exif_find.hpp"
-
-#include <windows.h>
-#include <wincodec.h>
+#include "raw/image_frame.hpp"
 
 #include <algorithm>
-#include <bit>
-#include <cctype>
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -17,27 +10,6 @@
 #include <string>
 
 namespace otaru::raw {
-namespace {
-
-[[noreturn]] void fail(const std::filesystem::path& file, const std::string& what) { throw RawError(utf8_of(file.native()) + ": " + what); }
-
-std::string lower_ext(const std::filesystem::path& file) {
-    std::string e = utf8_of(file.extension().native());
-    for (char& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return e;
-}
-
-struct Release {
-    void operator()(IUnknown* p) const { p->Release(); }
-};
-template <class T>
-using Com = std::unique_ptr<T, Release>;
-
-void hc(const std::filesystem::path& file, HRESULT hr, const char* what) {
-    if (FAILED(hr)) throw RawError(hr_message(file, what, hr));
-}
-
-}  // namespace
 
 // ---- the EXIF block, found by hand (P17-R8): positioned reads of the ranges that are needed, never a memory map -------------------
 
@@ -235,147 +207,15 @@ ByteVec heic_exif_block(const ByteSource& s) {
 
 namespace {
 
-// The file read with positioned, bounded reads. A short read or a failed one (a card pulled, a file that shrank) is a RawError.
-struct FileSource : detail::ByteSource {
-    HANDLE file = INVALID_HANDLE_VALUE;
-    uint64_t n = 0;
-    std::filesystem::path path;
-    explicit FileSource(const std::filesystem::path& p) : path(p) {
-        file = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) fail(p, "cannot open file (error " + std::to_string(GetLastError()) + ")");
-        LARGE_INTEGER size{};
-        if (!GetFileSizeEx(file, &size)) fail(p, "read error");
-        if (size.QuadPart == 0) fail(p, "empty file");
-        n = uint64_t(size.QuadPart);
-    }
-    ~FileSource() override {
-        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-    }
-    FileSource(const FileSource&) = delete;
-    FileSource& operator=(const FileSource&) = delete;
-    uint64_t size() const override { return n; }
-    void read(uint64_t offset, size_t length, uint8_t* out) const override {
-        detail::g_file_bytes_read += length;
-        for (size_t done = 0; done < length;) {
-            const DWORD want = DWORD(std::min<size_t>(length - done, 1u << 30));
-            OVERLAPPED ov{};
-            const uint64_t at = offset + done;
-            ov.Offset = DWORD(at & 0xFFFFFFFFu), ov.OffsetHigh = DWORD(at >> 32);
-            DWORD got = 0;
-            if (!ReadFile(file, out + done, want, &got, &ov) || got == 0) fail(path, "read error (the file changed or cannot be read)");
-            done += got;
-        }
-    }
-};
-
 // The EXIF of the file. A TIFF is the block itself: parse_exif reads only the IFDs and the values it needs.
 ExifBlock read_exif_block(const std::filesystem::path& file) {
-    const FileSource src(file);
+    const auto opened = open_source(file);
+    const detail::ByteSource& src = *opened;
     const std::string e = lower_ext(file);
     if (e == ".jpg" || e == ".jpeg") return parse_exif(detail::jpeg_exif_block(src));
     if (e == ".png") return parse_exif(detail::png_exif_block(src));
     if (e == ".heic" || e == ".heif") return parse_exif(detail::heic_exif_block(src));
     return parse_exif_from(src);
-}
-
-// ---- WIC --------------------------------------------------------------------------------------------------------------------
-
-struct Frame {
-    ComApartment com;
-    Com<IWICImagingFactory> factory;
-    Com<IWICBitmapDecoder> decoder;
-    Com<IWICBitmapFrameDecode> frame;
-    UINT width = 0, height = 0;
-    int bits = 8;   // per channel of the file's pixel format, 8 or 16 for the decode
-    GUID format{};  // the frame's own pixel format
-};
-
-// The file opened as WIC's decoder, its first frame (HEIC: the primary image), refused when it is not its extension's format, over
-// 200 MP (before any pixel is read), CMYK or floating/fixed point.
-void open_frame(const std::filesystem::path& file, Frame& f) {
-    {
-        IWICImagingFactory* p = nullptr;
-        hc(file, CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&p)), "WIC factory");
-        f.factory.reset(p);
-    }
-    {
-        IWICBitmapDecoder* p = nullptr;
-        hc(file, f.factory->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &p),
-           "CreateDecoderFromFilename");
-        f.decoder.reset(p);
-    }
-    GUID container{};
-    hc(file, f.decoder->GetContainerFormat(&container), "GetContainerFormat");
-    const std::string e = lower_ext(file);
-    const bool jpeg = e == ".jpg" || e == ".jpeg", tiff = e == ".tif" || e == ".tiff", png = e == ".png";
-    const GUID& want = jpeg ? GUID_ContainerFormatJpeg : tiff ? GUID_ContainerFormatTiff : png ? GUID_ContainerFormatPng : GUID_ContainerFormatHeif;
-    if (!IsEqualGUID(container, want))   // the extension decides (P17-R2); the decoder WIC picked is for something else
-        fail(file, std::string("not a ") + (jpeg ? "JPEG" : tiff ? "TIFF" : png ? "PNG" : "HEIC") + " image (the content is another format)");
-    {
-        IWICBitmapFrameDecode* p = nullptr;
-        hc(file, f.decoder->GetFrame(0, &p), "GetFrame");
-        f.frame.reset(p);
-    }
-    hc(file, f.frame->GetSize(&f.width, &f.height), "GetSize");
-    if (uint64_t(f.width) * f.height > kMaxJpegPixels) fail(file, "image too large: " + std::to_string(f.width) + "x" + std::to_string(f.height));
-    WICPixelFormatGUID fmt{};
-    hc(file, f.frame->GetPixelFormat(&fmt), "GetPixelFormat");
-    f.format = fmt;
-    for (const GUID* cmyk : {&GUID_WICPixelFormat32bppCMYK, &GUID_WICPixelFormat64bppCMYK, &GUID_WICPixelFormat40bppCMYKAlpha, &GUID_WICPixelFormat80bppCMYKAlpha})
-        if (IsEqualGUID(fmt, *cmyk)) fail(file, "CMYK images are not supported");
-    Com<IWICComponentInfo> info;
-    {
-        IWICComponentInfo* p = nullptr;
-        hc(file, f.factory->CreateComponentInfo(fmt, &p), "CreateComponentInfo");
-        info.reset(p);
-    }
-    Com<IWICPixelFormatInfo2> pf;
-    {
-        IWICPixelFormatInfo2* p = nullptr;
-        hc(file, info->QueryInterface(IID_PPV_ARGS(&p)), "pixel format info");
-        pf.reset(p);
-    }
-    WICPixelFormatNumericRepresentation rep{};
-    hc(file, pf->GetNumericRepresentation(&rep), "GetNumericRepresentation");
-    if (rep == WICPixelFormatNumericRepresentationFloat || rep == WICPixelFormatNumericRepresentationFixed)
-        fail(file, "floating-point images are not supported");
-    // bits per channel: the width of the first channel's mask (a 32bppBGR has 8 bits per channel, not 32 / 3)
-    BYTE mask[16] = {};
-    UINT got = 0;
-    int bits = 0;
-    if (SUCCEEDED(pf->GetChannelMask(0, sizeof mask, mask, &got)))
-        for (UINT i = 0; i < std::min<UINT>(got, sizeof mask); ++i) bits += std::popcount(unsigned(mask[i]));
-    if (bits == 0) {
-        UINT bpp = 0, channels = 0;
-        pf->GetBitsPerPixel(&bpp), pf->GetChannelCount(&channels);
-        bits = channels ? int(bpp / channels) : 8;
-    }
-    f.bits = bits > 8 ? 16 : 8;
-}
-
-std::vector<uint8_t> frame_icc(const Frame& f) {
-    UINT n = 0;
-    if (FAILED(f.frame->GetColorContexts(0, nullptr, &n)) || n == 0) return {};
-    n = std::min<UINT>(n, 16);   // the first of them
-    std::vector<Com<IWICColorContext>> own;
-    std::vector<IWICColorContext*> list;
-    for (UINT i = 0; i < n; ++i) {
-        IWICColorContext* c = nullptr;
-        if (FAILED(f.factory->CreateColorContext(&c))) return {};
-        own.emplace_back(c);
-        list.push_back(c);
-    }
-    UINT actual = 0;
-    if (FAILED(f.frame->GetColorContexts(n, list.data(), &actual))) return {};
-    for (UINT i = 0; i < std::min(n, actual); ++i) {
-        WICColorContextType type{};
-        UINT size = 0;
-        if (FAILED(list[i]->GetType(&type)) || type != WICColorContextProfile || FAILED(list[i]->GetProfileBytes(0, nullptr, &size)) || size == 0)
-            continue;
-        std::vector<uint8_t> icc(size);
-        if (SUCCEEDED(list[i]->GetProfileBytes(size, icc.data(), &size))) return icc;
-    }
-    return {};
 }
 
 // The file's EXIF read, then the frame opened (so the refusals come from open_frame as before).
@@ -400,20 +240,6 @@ std::string ascii(const ExifTags& tags, uint16_t id) {
     return {};
 }
 
-}  // namespace
-
-std::string hr_message(const std::filesystem::path& file, const char* what, long hr) {
-    const auto u = static_cast<unsigned long>(hr);
-    const std::string e = lower_ext(file);
-    if ((u == 0x88982F50ul || u == 0xC00D5212ul) && (e == ".heic" || e == ".heif"))
-        return utf8_of(file.native()) + ": HEIC needs the HEIF Image Extensions and HEVC Video Extensions from the Microsoft Store";
-    char buf[48];
-    std::snprintf(buf, sizeof buf, " (HRESULT 0x%08lX)", u);
-    return utf8_of(file.native()) + ": " + what + buf;
-}
-
-namespace {
-
 // The file's codes, upright. keep8 (decode_image, P17d-R6): an 8-bit file's codes go straight into rgb8 (3 bytes a pixel, no uint16
 // buffer); else into rgb as decode_image_codes gives them.
 ImageCodes decode_codes(const std::filesystem::path& file, bool keep8) {
@@ -422,31 +248,7 @@ ImageCodes decode_codes(const std::filesystem::path& file, bool keep8) {
     out.exif = open_with_exif(file, f);
     out.icc = frame_icc(f);
     out.bits = f.bits;
-    const size_t count = size_t(f.width) * f.height * 3;
-    if (IsEqualGUID(f.format, GUID_WICPixelFormat16bppGray)) {
-        // WIC's gray -> RGB converter is off by a code at small values (measured: 148 -> 147): the gray codes are copied as they are
-        out.rgb.resize(count);
-        std::vector<uint16_t> gray(size_t(f.width) * f.height);
-        hc(file, f.frame->CopyPixels(nullptr, f.width * 2, UINT(gray.size() * 2), reinterpret_cast<BYTE*>(gray.data())), "CopyPixels");
-        for (size_t i = 0; i < gray.size(); ++i) out.rgb[3 * i] = out.rgb[3 * i + 1] = out.rgb[3 * i + 2] = gray[i];
-    } else {
-        Com<IWICFormatConverter> conv;
-        {
-            IWICFormatConverter* p = nullptr;
-            hc(file, f.factory->CreateFormatConverter(&p), "CreateFormatConverter");
-            conv.reset(p);
-        }
-        // integer to integer: the codes keep their values (palette becomes the palette colour), alpha is dropped
-        hc(file, conv->Initialize(f.frame.get(), f.bits == 16 ? GUID_WICPixelFormat48bppRGB : GUID_WICPixelFormat24bppRGB,
-                                  WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom), "converter Initialize");
-        if (f.bits == 16) {
-            out.rgb.resize(count);
-            hc(file, conv->CopyPixels(nullptr, f.width * 6, UINT(count * 2), reinterpret_cast<BYTE*>(out.rgb.data())), "CopyPixels");
-        } else {
-            out.rgb8.resize(count);
-            hc(file, conv->CopyPixels(nullptr, f.width * 3, UINT(count), out.rgb8.data()), "CopyPixels");
-        }
-    }
+    frame_codes(file, f, out.rgb8, out.rgb);
     out.flip = flip_of(file, out.exif);
     out.width = int(f.width), out.height = int(f.height);
     if (out.flip) {

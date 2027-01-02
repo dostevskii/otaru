@@ -13,6 +13,7 @@ namespace otaru::app {
 namespace {
 
 constexpr double kGap = 0.01, kRemoveMargin = 0.2, kSplitGap = 0.05;
+constexpr double kOnLine = 6;   // px: a press this near the curve is on it
 
 double unit(double v) { return std::clamp(v, 0.0, 1.0); }
 // min(max()) as SpektraLab writes it: std::clamp asserts when lo > hi by an ulp (splits 0.05 apart added up in doubles)
@@ -23,7 +24,7 @@ double held(double v, double lo, double hi) { return std::min(std::max(v, lo), h
 std::optional<Press> press(ChannelCurve& c, Vec2 p, Vec2 size, double radius) {
     std::vector<Vec2>& pts = c.points;
     if (!(size[0] > 0 && size[1] > 0) || pts.size() < 2) return std::nullopt;
-    const auto take = [&](size_t i) { return Press{i, {pts[i][0] - p[0], pts[i][1] - p[1]}, false}; };
+    const auto take = [&](size_t i) { return Press{i, {pts[i][0] - p[0], pts[i][1] - p[1]}, false, false}; };
     std::optional<size_t> best;   // the point nearest to p within radius, in px (a wide plot keeps a round target)
     double best_d = 0;
     for (size_t i = 0; i < pts.size(); ++i) {
@@ -32,15 +33,20 @@ std::optional<Press> press(ChannelCurve& c, Vec2 p, Vec2 size, double radius) {
     }
     if (best) return take(*best);
     if (!(p[0] > pts.front()[0] + kGap && p[0] < pts.back()[0] - kGap)) return std::nullopt;   // past an end: flat
-    if (std::abs(evaluate_points(pts, p[0]) - p[1]) * size[1] > radius) return std::nullopt;
+    if (-p[1] * size[1] > radius || (p[1] - 1) * size[1] > radius) return std::nullopt;   // above or below the plot
     for (size_t i = 0; i < pts.size(); ++i)   // a new point there would sit under 0.01 from this one
-        if (std::abs(pts[i][0] - p[0]) < kGap) return take(i);
+        if (std::abs(pts[i][0] - p[0]) < kGap) {   // (it is over `radius` away: it comes to the press)
+            pts[i][1] = unit(p[1]);
+            return Press{i, {pts[i][0] - p[0], pts[i][1] - p[1]}, false, true};
+        }
     if (pts.size() >= kMaxCurvePoints) return std::nullopt;
-    const Vec2 on{p[0], evaluate_points(pts, p[0])};
+    Vec2 on{p[0], evaluate_points(pts, p[0])};
+    const bool bent = std::abs(on[1] - p[1]) * size[1] > kOnLine;
+    if (bent) on[1] = unit(p[1]);
     const auto at = std::find_if(pts.begin(), pts.end(), [&](const Vec2& q) { return q[0] > on[0]; });
     const size_t i = size_t(at - pts.begin());   // (before the insert: the operands' order is unspecified)
     pts.insert(at, on);
-    return Press{i, {on[0] - p[0], on[1] - p[1]}, true};
+    return Press{i, {on[0] - p[0], on[1] - p[1]}, true, bent};
 }
 
 std::optional<size_t> drag(ChannelCurve& c, size_t i, Vec2 u) {

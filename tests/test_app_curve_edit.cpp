@@ -36,18 +36,22 @@ void test_press_point() {   // a press 10 px from (0.5, 0.7) takes that point
     CHECK(p && std::abs(p->offset[1] + 10.0 / 300) < 1e-12 && std::abs(p->offset[0]) < 1e-12);
 }
 
-void test_press_curve() {   // 15 px above the identity curve at x 0.4: a new point ON the curve, the curve unchanged
+void test_press_curve() {   // 5 px above the identity curve at x 0.4: a new point ON the curve, the curve unchanged
     ChannelCurve c;
     const ChannelCurve before = c;
-    const std::optional<Press> p = press(c, {0.4, 0.4 + 15.0 / 300}, kPlot);
-    CHECK(p && p->added && p->index == 1 && c.points.size() == 3);
+    const std::optional<Press> p = press(c, {0.4, 0.4 + 5.0 / 300}, kPlot);
+    CHECK(p && p->added && !p->bent && p->index == 1 && c.points.size() == 3);
     CHECK(c.points[1] == Vec2({0.4, 0.4}));
     for (const double x : {0.0, 0.1, 0.4, 0.77, 1.0}) CHECK(std::abs(evaluate(c, x) - evaluate(before, x)) < 1e-12);
 }
 
 void test_press_empty() {
     ChannelCurve c;
-    CHECK(!press(c, {0.4, 0.4 + 60.0 / 300}, kPlot) && c.points.size() == 2);   // far off the curve
+    CHECK(!press(c, {0.4, 1 + 30.0 / 300}, kPlot) && !press(c, {0.4, -30.0 / 300}, kPlot) && c.points.size() == 2);   // outside the plot
+    const std::optional<Press> far = press(c, {0.4, 0.9}, kPlot);   // off the curve: the point stands there, the curve goes through it
+    CHECK(far && far->added && c.points.size() == 3 && far->bent && c.points[1] == Vec2({0.4, 0.9}) && far->offset == Vec2({0, 0}));
+    const std::optional<Press> same_x = press(c, {0.405, 0.3}, kPlot);   // under that point: it comes to the press
+    CHECK(same_x && !same_x->added && same_x->bent && c.points.size() == 3 && c.points[1] == Vec2({0.4, 0.3}));
     c.points = {{0.2, 0}, {1, 1}};                                              // the black point moved in
     CHECK(!press(c, {0.1, 0.1}, kPlot));                                         // left of it: flat, no place
     CHECK(!press(c, {0.5, 0.5}, Vec2{0, 0}));                                    // a plot with no size

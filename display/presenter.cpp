@@ -16,11 +16,7 @@ void vk_check(VkResult r, const char* what) {
 
 Presenter::Presenter(gpu::Context& ctx, uintptr_t native_window) : ctx_(ctx) {
     try {
-        VkWin32SurfaceCreateInfoKHR si{};
-    si.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-        si.hinstance = GetModuleHandleW(nullptr);
-        si.hwnd = reinterpret_cast<HWND>(native_window);
-        vk_check(vkCreateWin32SurfaceKHR(ctx_.instance(), &si, nullptr, &surface_), "vkCreateWin32SurfaceKHR");
+        vk_check(create_surface(ctx_.instance(), native_window, &surface_), "making the window's surface");
 
         VkBool32 supported = VK_FALSE;
         vk_check(vkGetPhysicalDeviceSurfaceSupportKHR(ctx_.physical(), ctx_.queue_family(), surface_, &supported),
@@ -63,11 +59,17 @@ Presenter::~Presenter() {
     vkDestroySurfaceKHR(ctx_.instance(), surface_, nullptr);
 }
 
+// What the surface is now; an extent of 0x0 when there is nothing to show on
+static VkSurfaceCapabilitiesKHR surface_now(const gpu::Context& ctx, VkSurfaceKHR surface) {
+    VkSurfaceCapabilitiesKHR caps;
+    vk_check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical(), surface, &caps), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+    if (caps.currentExtent.width == UINT32_MAX) caps.currentExtent = {0, 0};   // "not known": a Mac's layer without a size (a window never shown)
+    return caps;
+}
+
 // (Re)creates the swapchain at the surface's current extent; nothing changes when that extent is empty.
 void Presenter::recreate() {
-    VkSurfaceCapabilitiesKHR caps;
-    vk_check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx_.physical(), surface_, &caps),
-             "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+    const VkSurfaceCapabilitiesKHR caps = surface_now(ctx_, surface_);
     if (caps.currentExtent.width == 0 || caps.currentExtent.height == 0) return;
 
     VkSwapchainCreateInfoKHR ci{};
@@ -100,9 +102,7 @@ void Presenter::recreate() {
 }
 
 VkExtent2D Presenter::ensure_extent() {
-    VkSurfaceCapabilitiesKHR caps;
-    vk_check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx_.physical(), surface_, &caps),
-             "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+    const VkSurfaceCapabilitiesKHR caps = surface_now(ctx_, surface_);
     const VkExtent2D now = caps.currentExtent;
     if (now.width == 0 || now.height == 0) return {0, 0};
     if (!swapchain_ || now.width != extent_.width || now.height != extent_.height) recreate();

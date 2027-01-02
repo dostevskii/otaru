@@ -21,4 +21,10 @@ private:
 // True when `bytes` more of this PC's memory leave Windows and the other programs 2 GiB, of the RAM and of what can be committed (plan 31 task 8)
 bool system_memory_for(uint64_t bytes);
 
+// Where the graphics share the computer's memory (a Mac): how much more they may take, 2 GiB left for the system and the other programs.
+// nullopt: the card has its own memory
+std::optional<uint64_t> shared_memory_free();
+
+extern const char* const kWindowSurface;   // the Vulkan extension that shows a picture in one of this system's windows
+
 }  // namespace otaru::gpu

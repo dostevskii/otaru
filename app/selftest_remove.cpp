@@ -116,7 +116,7 @@ int selftest_remove(const Options& o) {
             print_line("selftest-remove: data-dir refused: " + why, o.report);
             return 1;
         }
-        if (!files.native().starts_with(root.native())) {
+        if (!wide(files).starts_with(wide(root))) {
             print_line("selftest-remove: the photo folder is not under the build tree: " + u8(files), o.report);
             return 1;
         }
@@ -321,7 +321,7 @@ int selftest_remove(const Options& o) {
         why("one_box", boxes.size() == 1);
         if (!boxes.empty()) {
             const BoxSeen& b = boxes[0];
-            why("title", b.title == std::wstring(tr(Str::RemoveCatalogTitle, Lang::En)));
+            why("title", kMac || b.title == std::wstring(tr(Str::RemoveCatalogTitle, Lang::En)));
             why("text", b.text == qtr(Str::RemoveCatalogQuestion).arg(photos_text(1)).toStdWString() &&
                             b.text.find(L"not deleted") != std::wstring::npos);
             why("checkbox", b.check == L"Don't show again");
@@ -478,7 +478,10 @@ int selftest_remove(const Options& o) {
         why("no_box", boxes.empty() && cat().size() == 2 && !in_catalog(P2));
         press(Qt::CTRL | Qt::Key_Z);
         why("back2", cat() == all3);
-        w->set_confirm_remove(true);   // the box again for what follows
+        QAction* const again = w->action(Act::ConfirmRemove);
+        why("unchecked", !again->isChecked());
+        again->trigger();   // Settings: the box again, for what follows too
+        why("asks_again", again->isChecked() && w->confirm_remove() && confirm_on_disk());
         check("remove_dont_show", why.s.empty(), why.s);
     }
 
@@ -565,7 +568,7 @@ int selftest_remove(const Options& o) {
         press(Qt::Key_Delete);
         if (boxes.size() == 1) {
             const BoxSeen& b = boxes[0];
-            why("title", b.title == L"카탈로그에서 제거");
+            why("title", kMac || b.title == L"카탈로그에서 제거");
             why("text", b.text == L"사진 1장을 카탈로그에서 제거할까요? 사진 파일은 지워지지 않고 디스크에 그대로 남습니다.");
             why("check", b.check == L"다시 보지 않기");
             why("buttons", b.buttons.size() == 2 && b.buttons[0] == L"확인" && b.buttons[1] == L"취소");
