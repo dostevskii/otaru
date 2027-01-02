@@ -1,7 +1,7 @@
 #version 450
 #extension GL_EXT_control_flow_attributes : require
-// All the Stockham stages of the 1D complex FFTs of contiguous rows of length n in one dispatch (engine/fft.hpp, the
-// transposed path): a workgroup takes per_group = floor(6144 / n) whole rows (the last group fewer) into the shared array
+// All the Stockham stages of the 1D complex FFTs of contiguous rows of length n in one dispatch (engine/fft.hpp,
+// Fft2d::lines): a workgroup takes per_group = floor(6144 / n) whole rows (the last group fewer) into the shared array
 // (one contiguous copy) and runs every stage there; the last stage writes dst (scaled), so a pass reads and writes the
 // grid once. The stages are fft_stockham.comp's: radix 5, then 3, then 2 (c5, c3, c2 of them), the same table (tw[0..2] the
 // DFT roots, then per stage exp(-2 pi i k q / (ns r)) at tw_offset + k (r - 1) + q - 1, conjugated for the inverse) and

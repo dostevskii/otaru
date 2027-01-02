@@ -9,6 +9,7 @@
 #include "app/info.hpp"
 #include "engine/paths.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -413,7 +414,7 @@ IndexEntry full_entry() {
     return e;
 }
 
-PhotoRef photo_of(const std::wstring& name, uint64_t size) { return PhotoRef{L"C:\\Trip\\" + name, size, 0}; }
+PhotoRef photo_of(const std::wstring& name, uint64_t size) { return PhotoRef{here(L"C:\\Trip\\" + name), size, 0}; }
 
 void test_rows_full() {
     const std::vector<InfoRow> r = library_info_rows(photo_of(L"DSC00001.ARW", 25270000), full_entry());   // 24.1 MiB

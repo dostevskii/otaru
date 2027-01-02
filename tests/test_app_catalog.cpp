@@ -33,7 +33,9 @@
 #include "app/collections.hpp"
 #include "app/data_guard.hpp"
 #include "app/library.hpp"
+#include "engine/paths.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 using otaru::OutputGamut;
@@ -96,6 +98,7 @@ std::vector<std::wstring> names_in(const fs::path& dir) {   // sorted
 // A catalog that should have opened: a failed CHECK when it did not; true when it did
 #define CHECK_OPENED(c) [&] { CHECK(c != nullptr); return c != nullptr; }()
 
+#ifdef _WIN32
 fs::path free_drive() {   // a drive letter with no drive behind it; empty when every one is taken
     for (wchar_t l = L'Z'; l >= L'D'; --l) {
         std::error_code ec;
@@ -104,6 +107,7 @@ fs::path free_drive() {   // a drive letter with no drive behind it; empty when 
     }
     return {};
 }
+#endif
 
 }  // namespace
 
@@ -141,22 +145,22 @@ int main(int argc, char** argv) {
     fs::create_directories(t);
 
     // Paths
-    CHECK(default_catalog_path(L"C:\\Users\\x\\Documents").native() ==
-          L"C:\\Users\\x\\Documents\\OTARU\\OTARU_Catalog.otaru");
+    CHECK(otaru::wide(default_catalog_path(here(L"C:\\Users\\x\\Documents"))) ==
+          here(L"C:\\Users\\x\\Documents\\OTARU\\OTARU_Catalog.otaru"));
     CHECK(default_catalog_path({}).empty());
     // The owner's rule (2026-11-19): a catalog name the app picks itself is English only, '_' for spaces
-    const std::wstring default_name = default_catalog_path(L"C:\\D").filename().wstring();
+    const std::wstring default_name = default_catalog_path(here(L"C:\\D")).filename().wstring();
     CHECK(!default_name.empty() && std::all_of(default_name.begin(), default_name.end(), [](wchar_t ch) {
         return ch > L' ' && ch < 0x7F;
     }));
-    CHECK(catalog_path_from(L"c:/x/Trip").native() == L"C:\\x\\Trip.otaru");
-    CHECK(catalog_path_from(L"C:\\x\\a.OTARU").native() == L"C:\\x\\a.OTARU");
-    CHECK(catalog_path_from(L"C:\\x\\여행 사진").native() == L"C:\\x\\여행 사진.otaru");   // typed: kept as typed
-    CHECK(is_catalog_name(L"C:\\x\\a.otaru") && !is_catalog_name(L"C:\\x\\a.otaru.bak") &&
-          !is_catalog_name(L"C:\\x\\otaru"));
+    CHECK(otaru::wide(catalog_path_from(here(L"c:/x/Trip"))) == here(L"C:\\x\\Trip.otaru"));
+    CHECK(otaru::wide(catalog_path_from(here(L"C:\\x\\a.OTARU"))) == here(L"C:\\x\\a.OTARU"));
+    CHECK(otaru::wide(catalog_path_from(here(L"C:\\x\\여행 사진"))) == here(L"C:\\x\\여행 사진.otaru"));   // typed: kept as typed
+    CHECK(is_catalog_name(here(L"C:\\x\\a.otaru")) && !is_catalog_name(here(L"C:\\x\\a.otaru.bak")) &&
+          !is_catalog_name(here(L"C:\\x\\otaru")));
 
     // new: made with its catalog.json and its lock; edits\ and previews\ not yet
-    const fs::path p = L"D:\\사진\\여행 1", q = L"C:\\a & b";
+    const fs::path p = here(L"D:\\사진\\여행 1"), q = here(L"C:\\a & b");
     CHECK(!fs::exists(a));
     if (const std::unique_ptr<Catalog> c = open_or_null(a, true); CHECK_OPENED(c)) {
         CHECK(json_of(a) == QJsonObject({{"version", 2}, {"name", "A"}, {"recent_folders", QJsonArray()}}));
@@ -208,11 +212,13 @@ int main(int argc, char** argv) {
     fs::create_directories(e);
     CHECK(fault_of(e, false) == CatalogFault::Missing && names_in(e).empty());
     // a catalog on a drive that is not there (an external drive unplugged): missing, made or not
+#ifdef _WIN32
     if (const fs::path drive = free_drive(); !drive.empty())
         CHECK(fault_of(drive / L"x.otaru", false) == CatalogFault::Missing &&
               fault_of(drive / L"x.otaru", true) == CatalogFault::Missing);
     else
         std::fprintf(stderr, "app_catalog: every drive letter is taken; the missing drive is not checked\n");
+#endif
 
     // not_cat: a name without .otaru is not made; a folder holding something else is neither written nor emptied
     CHECK(fault_of(plain, true) == CatalogFault::NotCatalog && !fs::exists(plain));
@@ -298,7 +304,7 @@ int main(int argc, char** argv) {
         const std::string before = bytes(g_set / L"catalog.json");
         bool threw = false;
         {
-            std::ifstream hold(g_set / L"catalog.json", std::ios::binary);
+            const NoReplace hold(g_set / L"catalog.json");
             try {
                 c->set_output_gamut(OutputGamut::Cam16Classic);
             } catch (const std::runtime_error&) {
@@ -329,7 +335,7 @@ int main(int argc, char** argv) {
         const std::string before = bytes(a / L"catalog.json");
         bool threw = false;
         {
-            std::ifstream hold(a / L"catalog.json", std::ios::binary);
+            const NoReplace hold(a / L"catalog.json");
             try {
                 c->set_recent_folders({q});
             } catch (const std::runtime_error&) {
@@ -341,7 +347,7 @@ int main(int argc, char** argv) {
     }
 
     // ---- plan 14 task 1: catalog version 2 (P14-R5, P14-R6) ----
-    const auto ref = [](const std::wstring& path, uint64_t size, int64_t m) { return PhotoRef{path, size, m}; };
+    const auto ref = [](const std::wstring& path, uint64_t size, int64_t m) { return PhotoRef{here(path), size, m}; };
     const auto wipe = [&](const fs::path& c) {   // a test folder under the scratch folder: gone, recursively, by name
         std::error_code ec;
         if (!fs::exists(c, ec) || !data_dir_refusal(c, root, {}).empty()) return;
@@ -419,7 +425,11 @@ int main(int argc, char** argv) {
         const fs::path all = c->previews_dir(), other = t / L"other";
         const auto link = [](const fs::path& from, const fs::path& to) {
             const auto native = [](const fs::path& f) { return QDir::toNativeSeparators(QString::fromStdWString(f.wstring())); };
+#ifdef _WIN32
             return QProcess::execute(QStringLiteral("cmd.exe"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), native(from), native(to)}) == 0;
+#else
+            return QFile::link(native(to), native(from));   // a symbolic link, the Mac's junction
+#endif
         };
         fs::create_directories(other / L"film");
         write(other / L"mine.jpg", "x");
@@ -478,6 +488,27 @@ int main(int argc, char** argv) {
                 added += c->add_photos({shuffled.begin() + i, shuffled.begin() + std::min(i + 2500, shuffled.size())});
             CHECK(added == 20000 && c->photos() == want);
         }
+        // network_places: photos, relink.json and steps.json, each place once whatever the case; text that is no path and a broken file add none
+        if (const std::unique_ptr<Catalog> c = open_or_null(ph, false); CHECK_OPENED(c)) {
+            CHECK(c->network_places().empty());
+#ifdef _WIN32   // \\server\share is Windows'
+            write(ph / L"library" / L"relink.json", R"({"version":1,"pairs":[{"from":{"p":"D:\\a.jpg"},"to":{"p":"\\\\srv\\one\\a.jpg"}}]})");
+            write(ph / L"library" / L"steps.json", R"({"steps":[{"x":[["//SRV/One/b.jpg","C:\\c.jpg"]]},{"\\\\pc\\d\\k.jpg":1}]})");
+            CHECK((c->network_places() == std::vector<std::wstring>{L"\\\\srv\\one", L"\\\\pc\\d"}));
+            // the journal's group files and any other file of the library folder, the slashes written as escapes too
+            fs::create_directories(ph / L"library" / L"steps");
+            write(ph / L"library" / L"steps" / L"1.json", R"({"version":1,"id":1,"photos":[{"p":"\u005c\u005cgrp\\s\\a.jpg"},{"p":"D:\\b.jpg"}]})");
+            write(ph / L"library" / L"other.json", R"({"at":"\/\/oth\/s\/a.jpg"})");
+            CHECK(c->network_places().size() == 4);
+            fs::remove(ph / L"library" / L"other.json");
+            fs::remove(ph / L"library" / L"steps.json");
+            write(ph / L"library" / L"relink.json", "{broken");
+            CHECK((c->network_places() == std::vector<std::wstring>{L"\\\\grp\\s"}));
+            fs::remove_all(ph / L"library" / L"steps");
+            CHECK(c->network_places().empty());
+            fs::remove(ph / L"library" / L"relink.json");
+#endif
+        }
         if (const std::unique_ptr<Catalog> c = open_or_null(ph, false); CHECK_OPENED(c)) {
             CHECK(c->photos() == want);
             // add_twice: the same refs again -> 0 new, nothing written (both files' times and bytes as they were)
@@ -507,8 +538,8 @@ int main(int argc, char** argv) {
     // photos_broken: photos.json that is not the shape -> Unreadable, its bytes unchanged, no lock left
     fs::create_directories(pb / L"library");
     write(pb / L"catalog.json", R"({"version":2,"name":"pb"})");
-    for (const char* text : {"[]", "not json {", R"({"version":1,"photos":[{"p":"C:\\a.ARW","m":1}]})",
-                             R"({"version":1,"photos":[{"p":"C:\\a.ARW","s":-1,"m":1}]})", R"({"version":1})"}) {
+    for (const std::string text : {"[]", "not json {", R"({"version":1,"photos":[{"p":"C:\\a.ARW","m":1}]})",
+                                   R"({"version":1,"photos":[{"p":"C:\\a.ARW","s":-1,"m":1}]})", R"({"version":1})"}) {
         write(pb / L"library" / L"photos.json", text);
         CHECK(fault_of(pb, false) == CatalogFault::Unreadable && bytes(pb / L"library" / L"photos.json") == text &&
               !fs::exists(pb / L"catalog.lock"));
@@ -519,18 +550,18 @@ int main(int argc, char** argv) {
     CHECK(fault_of(pb, false) == CatalogFault::Newer && bytes(pb / L"library" / L"photos.json") == R"({"version":3,"photos":[]})" &&
           !fs::exists(pb / L"catalog.lock"));
     write(pb / L"library" / L"photos.json",
-          R"({"version":1,"photos":[{"p":"c:\\p\\q\\..\\a.ARW","s":5,"m":1},{"p":"C:\\p\\a.ARW","s":5,"m":1},{"p":"C:/p/a.ARW","s":5,"m":1}]})");
+          here(R"({"version":1,"photos":[{"p":"c:\\p\\q\\..\\a.ARW","s":5,"m":1},{"p":"C:\\p\\a.ARW","s":5,"m":1},{"p":"C:/p/a.ARW","s":5,"m":1}]})"));
     if (const std::unique_ptr<Catalog> c = open_or_null(pb, false); CHECK_OPENED(c))
-        CHECK(c->photos().size() == 1 && c->photos()[0].path == normal_path(L"C:\\p\\a.ARW"));
+        CHECK(c->photos().size() == 1 && c->photos()[0].path == normal_path(here(L"C:\\p\\a.ARW")));
     // ---- plan 16 task 1 (P16-R3): the photo list version 2, virtual copies ----
     {
         const auto copy = [&](const std::wstring& path, uint64_t size, int64_t m, uint32_t n) {
-            PhotoRef r{path, size, m};
+            PhotoRef r{here(path), size, m};
             r.copy = n;
             return r;
         };
         const fs::path pj = vc / L"library" / L"photos.json";
-        const std::string v1_text = R"({"version":1,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":6},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})";
+        const std::string v1_text = here(R"({"version":1,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":6},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})");
         fs::create_directories(vc / L"library");
         write(vc / L"catalog.json", R"({"version":2,"name":"vc"})");
         write(pj, v1_text + "\n");
@@ -539,19 +570,19 @@ int main(int argc, char** argv) {
             CHECK(c->photos().size() == 2 && c->photos()[0].copy == 0 && c->photos()[1].copy == 0);
             CHECK(bytes(pj) == v1_text + "\n");   // an open writes nothing
             CHECK(c->add_photos({ref(L"C:\\p\\a.ARW", 5, 7)}) == 0);   // a master with new values: written as version 1, no "c"
-            CHECK(bytes(pj) == R"({"version":1,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":7},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})" "\n");
+            CHECK(bytes(pj) == here(R"({"version":1,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":7},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})" "\n"));
             CHECK(c->add_photos({ref(L"C:\\p\\a.ARW", 5, 6)}) == 0);   // and back
             CHECK(bytes(pj) == v1_text + "\n");
             // a copy makes it version 2 with "c"; the master keeps its entry as it was
             CHECK(c->add_photos({copy(L"C:\\p\\a.ARW", 5, 6, 1), copy(L"C:\\p\\a.ARW", 5, 6, 2)}) == 2);
             CHECK(c->photos().size() == 4 && c->photos()[0].copy == 0 && c->photos()[1].copy == 1 && c->photos()[2].copy == 2 &&
-                  c->photos()[3].path == normal_path(L"C:\\p\\b.ARW"));
-            CHECK(bytes(pj) == R"({"version":2,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":6},{"p":"C:\\p\\a.ARW","s":5,"m":6,"c":1},)"
-                               R"({"p":"C:\\p\\a.ARW","s":5,"m":6,"c":2},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})" "\n");
+                  c->photos()[3].path == normal_path(here(L"C:\\p\\b.ARW")));
+            CHECK(bytes(pj) == here(R"({"version":2,"photos":[{"p":"C:\\p\\a.ARW","s":5,"m":6},{"p":"C:\\p\\a.ARW","s":5,"m":6,"c":1},)"
+                                    R"({"p":"C:\\p\\a.ARW","s":5,"m":6,"c":2},{"p":"C:\\p\\b.ARW","s":7,"m":8}]})" "\n"));
             CHECK(c->add_photos({copy(L"C:\\p\\a.ARW", 5, 6, 1)}) == 0);   // the same copy again: nothing new
         }
         if (const std::unique_ptr<Catalog> c = open_or_null(vc, false); CHECK_OPENED(c)) {   // version 2 opens as the same list
-            CHECK(c->photos().size() == 4 && c->photos()[1] == copy(normal_path(L"C:\\p\\a.ARW").wstring(), 5, 6, 1) &&
+            CHECK(c->photos().size() == 4 && c->photos()[1] == copy(normal_path(here(L"C:\\p\\a.ARW")).wstring(), 5, 6, 1) &&
                   c->photos()[2].copy == 2);
             // catalog_remove_copies: the copies go, the master stays; a master among them is refused and nothing changes
             const std::string before = bytes(pj);
@@ -570,7 +601,7 @@ int main(int argc, char** argv) {
             CHECK(bytes(pj) == v1_text + "\n");   // the last copy gone: version 1 again, the same bytes
         }
         // version 1 holds no "c" (Unreadable); "c" is a whole number >= 1; the file is left as it was
-        for (const char* text : {R"({"version":1,"photos":[{"p":"C:\\a.ARW","s":1,"m":1,"c":1}]})",
+        for (const std::string text : {R"({"version":1,"photos":[{"p":"C:\\a.ARW","s":1,"m":1,"c":1}]})",
                                  R"({"version":1,"photos":[{"p":"C:\\a.ARW","s":1,"m":1,"c":0}]})",
                                  R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1,"c":0}]})",
                                  R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1,"c":-1}]})",
@@ -580,12 +611,12 @@ int main(int argc, char** argv) {
             write(pj, text);
             CHECK(fault_of(vc, false) == CatalogFault::Unreadable && bytes(pj) == text && !fs::exists(vc / L"catalog.lock"));
         }
-        write(pj, R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1}]})");
+        write(pj, here(R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1}]})"));
         if (const std::unique_ptr<Catalog> c = open_or_null(vc, false); CHECK_OPENED(c))   // a version-2 list without a copy reads; (path, copy) once
             CHECK(c->photos().size() == 2);
         // catalog_master_change_moves_copies (Review 3): the master's new size and time reach every copy of its path, the numbers stay
         for (const bool by_replace : {true, false}) {
-            write(pj, R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":2},{"p":"C:\\b.ARW","s":9,"m":9,"c":1}]})");
+            write(pj, here(R"({"version":2,"photos":[{"p":"C:\\a.ARW","s":1,"m":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":1},{"p":"C:\\a.ARW","s":1,"m":1,"c":2},{"p":"C:\\b.ARW","s":9,"m":9,"c":1}]})"));
             if (const std::unique_ptr<Catalog> c = open_or_null(vc, false); CHECK_OPENED(c)) {
                 const PhotoRef was = ref(L"C:\\a.ARW", 1, 1), now = ref(L"C:\\a.ARW", 2, 3);
                 if (by_replace) CHECK(c->replace_photo(was, now));
@@ -653,6 +684,7 @@ int main(int argc, char** argv) {
         CHECK(refused(sa_cl) && fs::exists(sa_cl) && names_in(sa_cl).empty());
         // a cleanup that cannot remove something says so in the error (final fix round): a read-only file copied into the new
         // catalog stays when the copy fails later (edits\x.json is still a folder), and the text says so
+#ifdef _WIN32   // a read-only file cannot be removed: Windows only
         {
             const fs::path ro = src / L"library" / L"ro.txt";
             write(ro, "read only");
@@ -673,6 +705,7 @@ int main(int argc, char** argv) {
             fs::remove(ro, pe);
             wipe(sa_half);
         }
+#endif
         fs::remove(src / L"edits" / L"x.json");
         CHECK(!refused(sa_cl) && fs::exists(sa_cl / L"catalog.json"));   // an empty folder is allowed
         std::error_code ec;

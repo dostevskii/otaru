@@ -274,7 +274,7 @@ void test_dest_outside_source(const fs::path& root) {
     CHECK(folder_pick(dcim / L"New") == refused);                         // inside it, not made yet
     CHECK(folder_pick(card / L"DCIM") == refused);                        // above it
     CHECK(folder_pick(base) == refused);                                  // further above
-    CHECK(folder_pick(fs::path(dcim.wstring() + L"\\")) == refused);      // a trailing separator
+    CHECK(folder_pick(fs::path(dcim.wstring() + wchar_t(fs::path::preferred_separator))) == refused);      // a trailing separator
     {   // upper and lower case, and a "." in the path, are the same folder
         std::wstring up = dcim.wstring();
         for (wchar_t& c : up) c = wchar_t(std::towupper(c));

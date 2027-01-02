@@ -227,7 +227,6 @@ int main() {
     CHECK_EQ(kRoundGlyph, 13);
     CHECK_EQ(kExportWidth, 93);
     CHECK_EQ(kExportFont, 14);
-    CHECK_EQ(kCentreFrom, 1333);
     CHECK_EQ(kBarRoundGap, 7);
     CHECK_EQ(kBarExportGap, 9);
     CHECK_EQ(kBarToggleGap, 16);

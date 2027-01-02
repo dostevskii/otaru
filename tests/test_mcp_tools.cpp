@@ -29,8 +29,13 @@
 #include "raw/raw_decode.hpp"
 #include "tests/check.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+#include "tests/held.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -112,6 +117,7 @@ struct Library {
     PhotoRef gone;             // on a drive that is not there: p[2] and p[3] are too
     Library(const fs::path& tmp, const fs::path& samples) : root(tmp / L"SECRETDIR 사진"), dir(root / L"My.otaru") {
         fs::create_directories(root);
+        spit(root / L"allow.json", R"({"ai_all_catalogs":true})");
         spit(root / L"서울 🎞 밤.ARW", "not a photo");
         const PhotoRef seoul = photo_ref(root / L"서울 🎞 밤.ARW");
         PhotoRef copy = seoul;
@@ -264,11 +270,12 @@ void test_changes(Tools& t, Library& lib) {
     // metadata.json held by another program when it is read: said, not taken for "no texts"; what needs no text is answered; let go, it is read again
     QThread::msleep(20);
     store.set({{lib.p[2].path, m}, {lib.p[3].path, m}});
-    const HANDLE held = CreateFileW(app->metadata_file().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    CHECK(held != INVALID_HANDLE_VALUE);
-    CHECK(t.refused("find_photos", {{"text", "new title"}}).starts_with("the catalog could not be read") &&
-          t.refused("get_photo", {{"id", id}}).starts_with("the catalog could not be read") && t.found({{"rating_at_least", 3}}).size() == 2);
-    CloseHandle(held);
+    {
+        const Held held(app->metadata_file());
+        CHECK(held.held());
+        CHECK(t.refused("find_photos", {{"text", "new title"}}).starts_with("the catalog could not be read") &&
+              t.refused("get_photo", {{"id", id}}).starts_with("the catalog could not be read") && t.found({{"rating_at_least", 3}}).size() == 2);
+    }
     CHECK(t.found({{"text", "new title"}}).size() == 2 && now().at("title") == "New title");
     store.set({{lib.p[3].path, {}}});
 
@@ -308,7 +315,7 @@ void test_render_arguments(Tools& t, const Library& lib) {
     const QTemporaryDir elsewhere;   // lib.root holds a photo
     const fs::path out = normal_path(elsewhere.path().toStdWString()) / L"SECRETDIR out";
     fs::create_directories(out);
-    Tools e({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"none.json"), L"--export-dir", w(out)});
+    Tools e({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"allow.json"), L"--export-dir", w(out)});
     CHECK_EQ(e.refused("export_photos"), std::string("ids: is needed"));
     CHECK_EQ(e.refused("export_photos", {{"ids", Json::array()}}), std::string("ids: must not be empty"));
     CHECK_EQ(e.refused("export_photos", {{"ids", Json(std::vector<std::string>(201, iphone))}}), std::string("ids: at most 200 at a time"));
@@ -317,7 +324,9 @@ void test_render_arguments(Tools& t, const Library& lib) {
                          "long_edge: must be a whole number\nquality: allowed 100, 95, 90, 85, 80"));
     CHECK_EQ(e.refused("export_photos", {{"ids", {iphone}}, {"bits", 16}}), std::string("bits: a JPEG has 8; choose tiff or png for 16"));
     // nothing can be exported: each has its reason, the graphics card is not asked
-    CHECK(e.ok("export_photos", {{"ids", {away, "x", away}}}) ==
+    Json none = e.ok("export_photos", {{"ids", {away, "x", away}}});
+    CHECK(none.erase("notice") == 1);   // the first answer of this server
+    CHECK(none ==
           Json({{"where", "in the registered export folder"}, {"written", Json::array()},
                 {"failed", {{{"id", away}, {"name", "DSC1.ARW"}, {"why", no_file}}, {{"id", "x"}, {"name", nullptr}, {"why", "no such photo; call find_photos again"}}}}}));
     CHECK(fs::is_empty(out));
@@ -327,7 +336,7 @@ void test_render_arguments(Tools& t, const Library& lib) {
     fs::remove(out);
     CHECK_EQ(e.refused("export_photos", {{"ids", {away}}}), std::string("the export folder is not there; its drive may be disconnected"));
     for (const fs::path& d : {lib.dir, lib.dir / L"library"}) {
-        Tools inside({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"none.json"), L"--export-dir", w(d)});
+        Tools inside({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"allow.json"), L"--export-dir", w(d)});
         CHECK_EQ(inside.refused("export_photos", {{"ids", {away}}}), std::string("the export folder is inside the catalog's own folder; choose another one"));
     }
 }
@@ -336,31 +345,134 @@ void test_no_catalog(const Library& lib) {
     const auto reason = [](const std::vector<std::wstring>& args) {
         Tools t(args);
         const std::string why = t.refused("find_photos");
-        CHECK(t.refused("get_photo", {{"id", "x"}}) == why);
+        CHECK(t.refused("get_photo", {{"id", "x"}}) == why || (args[0] == L"--config" && t.refused("get_photo", {{"id", "x/x"}}) == why));   // the ids of every catalog have two parts
         CHECK(!t.call("list_settings", {{"section", "Exposure"}}).error);   // needs no catalog
         return why;
     };
-    CHECK_EQ(reason({}), std::string("otaru-mcp was started without --catalog <folder.otaru>"));
-    const std::string usage = "otaru-mcp was started with wrong arguments; use --catalog <folder.otaru> [--export-dir <folder>] [--config <app.json>]";
+    CHECK_EQ(reason({L"--config", w(lib.root / L"allow.json")}), std::string("OTARU has opened no catalog on this PC yet; ask the user to open one in OTARU"));
+    const std::string usage = "otaru-mcp was started with wrong arguments; use [--catalog <folder.otaru>] [--export-dir <folder>] [--config <app.json>]";
     CHECK_EQ(reason({L"--catalog"}), usage);
     CHECK_EQ(reason({L"--catalog", L""}), usage);
     CHECK_EQ(reason({L"--catalog", w(lib.dir), L"--other", L"x"}), usage);
     CHECK_EQ(reason({w(lib.dir)}), usage);
+#ifdef _WIN32   // network names are Windows' own
     for (const wchar_t* network : {L"\\\\SECRETDIR\\x.otaru", L"//SECRETDIR/x.otaru", L"\\\\?\\C:\\SECRETDIR\\x.otaru"}) {
         CHECK_EQ(reason({L"--catalog", network}), std::string("--catalog names a network folder, which OTARU cannot use; give a folder on this PC"));
         CHECK_EQ(reason({L"--catalog", w(lib.dir), L"--export-dir", network}), std::string("--export-dir names a network folder, which OTARU cannot use; give a folder on this PC"));
         CHECK_EQ(reason({L"--catalog", w(lib.dir), L"--config", network}), std::string("--config names a network folder, which OTARU cannot use; give a folder on this PC"));
     }
-    CHECK(reason({L"--catalog", w(lib.root / L"No.otaru")}).starts_with("the catalog was not found"));
+#endif
+    CHECK(reason({L"--catalog", w(lib.root / L"No.otaru"), L"--config", w(lib.root / L"allow.json")}).starts_with("the catalog was not found"));
     CHECK(!fs::exists(lib.root / L"No.otaru"));
-    CHECK(reason({L"--catalog", w(lib.root)}).starts_with("the folder given with --catalog is not an OTARU catalog"));
+    CHECK(reason({L"--catalog", w(lib.root), L"--config", w(lib.root / L"allow.json")}).starts_with("the folder is not an OTARU catalog"));
     fs::create_directories(lib.root / L"New.otaru");
     spit(lib.root / L"New.otaru" / L"catalog.json", R"({"version":99,"name":"New"})");
-    CHECK_EQ(reason({L"--catalog", w(lib.root / L"New.otaru")}), std::string("the catalog was made by a newer version of OTARU"));
+    CHECK_EQ(reason({L"--catalog", w(lib.root / L"New.otaru"), L"--config", w(lib.root / L"allow.json")}), std::string("the catalog was made by a newer version of OTARU"));
     spit(lib.root / L"New.otaru" / L"catalog.json", "{");
-    CHECK_EQ(reason({L"--catalog", w(lib.root / L"New.otaru")}), std::string("the catalog could not be read; try again"));
-    Tools slash({L"--catalog", w(lib.dir) + L"\\"});   // as a shell completes a folder's name
+    CHECK_EQ(reason({L"--catalog", w(lib.root / L"New.otaru"), L"--config", w(lib.root / L"allow.json")}), std::string("the catalog could not be read; try again"));
+    Tools slash({L"--catalog", w(lib.dir / L""), L"--config", w(lib.root / L"allow.json")});   // as a shell completes a folder's name
     CHECK(slash.ok("find_photos").at("total") == 7);
+}
+
+// Registered without --catalog (owner 2026-12-31), Settings › Catalogs AI Can See on "All catalogs": every catalog app.json names, each photo with its own catalog's edits.
+void test_all_catalogs(const Library& lib) {
+    const fs::path second = lib.root / L"Second.otaru", config = lib.root / L"all.json", gone = lib.root / L"Gone.otaru";
+    {
+        const std::unique_ptr<Catalog> c = Catalog::open(second, true);
+        c->add_photos({lib.p[2], lib.p[5]});   // both are in the first catalog too
+        save(c->edits_dir(), lib.p[2], app_default_settings(), {4, Flag::None, Label::Green});
+    }
+    std::wstring upper = w(lib.dir);
+    std::ranges::transform(upper, upper.begin(), [](wchar_t c) { return c < 128 ? wchar_t(towupper(c)) : c; });
+    const Json last = {{"path", narrow(w(lib.p[2].path))}, {"copy", 0}};
+#ifdef _WIN32
+    const std::string network = "\\\\SECRETDIR\\share\\Net.otaru";
+#else
+    const std::string network = narrow(w(gone));   // no network names here
+#endif
+    spit(config, Json{{"ai_all_catalogs", true},
+                      {"last_catalog", narrow(w(lib.dir))},
+                      {"recent_catalogs", {narrow(upper), network, narrow(w(gone))}},   // the first one again; a network folder
+                      {"last_photos", {{narrow(w(second)), last}}}}.dump());
+    Tools t({L"--config", w(config)});
+    CHECK(t.tools.size() == 8 && t.tools[0].name == "list_catalogs");
+    const Json first_answer = t.ok("list_catalogs"), list = first_answer.at("catalogs");
+    CHECK(first_answer.at("notice").get<std::string>().find("Anthropic") != std::string::npos);
+    CHECK(list.size() == 3 && list[0].at("name") == "My" && list[0].at("current") == true && list[0].at("available") == true);
+    CHECK(list[1].at("name") == "Gone" && list[1].at("available") == false && list[2].at("name") == "Second" && list[2].at("current") == false);
+    const std::string mine = list[0].at("id"), other = list[2].at("id"), key = photo_key(lib.p[2]);
+
+    const Json now = t.ok("find_photos");
+    CHECK(now.at("total") == 7 && now.at("catalog") == Json({{"id", mine}, {"name", "My"}}) && !now.contains("notice"));   // said once
+    const Json there = t.ok("find_photos", {{"catalog", other}, {"rating_at_least", 4}});
+    CHECK(there.at("total") == 1 && there.at("photos")[0].at("id") == other + "/" + key && there.at("catalog").at("name") == "Second");
+    // the same file in two catalogs, whatever was opened last
+    CHECK(t.ok("get_photo", {{"id", mine + "/" + key}}).at("rating") == 0 && t.ok("get_photo", {{"id", other + "/" + key}}).at("rating") == 4);
+    CHECK(t.ok("get_photo", {{"id", other + "/" + key}}).at("id") == other + "/" + key);
+    for (const std::string& id : {key, "/" + key, mine + "/", mine + "/x"}) CHECK_EQ(t.refused("get_photo", {{"id", id}}), std::string("no such photo; call find_photos again"));
+    for (const char* tool : {"get_photo", "render_photo"}) CHECK_EQ(t.refused(tool, {{"id", "0123456789abcdef/" + key}}), std::string("no such catalog; call list_catalogs"));
+    CHECK_EQ(t.refused("find_photos", {{"catalog", narrow(w(lib.dir))}}).substr(0, 8), std::string("catalog:"));   // a path is too long, or no id
+    CHECK_EQ(t.refused("find_photos", {{"catalog", "C:\\x.otaru"}}), std::string("no such catalog; call list_catalogs"));
+    CHECK(t.refused("find_photos", {{"catalog", list[1].at("id")}}).starts_with("the catalog was not found"));
+    CHECK_EQ(t.refused("change_settings", {{"photo_id", key}, {"changes", {{"exposure_ev", 1}}}}), std::string("photo_id: not an id from get_current_photo"));
+    CHECK(t.refused("change_settings", {{"photo_id", mine + "/" + key}, {"changes", {{"exposure_ev", 1}}}}).starts_with("OTARU is not running"));
+
+    const QTemporaryDir elsewhere;
+    const fs::path out = normal_path(elsewhere.path().toStdWString());
+    Tools e({L"--config", w(config), L"--export-dir", w(out)});
+    const Json r = e.ok("export_photos", {{"ids", {other + "/" + key, mine + "/" + key, "x"}}});
+    CHECK(r.at("written").empty() && r.at("failed").size() == 3 && r.at("failed")[0].at("why") == "file not found; its drive may be disconnected" &&
+          r.at("failed")[1].at("why") == "a photo of another catalog; export it in a call of its own" && r.at("failed")[2].at("why") == "no such photo; call find_photos again");
+    CHECK_EQ(e.refused("export_photos", {{"ids", {"x"}}}), std::string("no such photo; call find_photos again"));
+    Tools inside({L"--config", w(config), L"--export-dir", w(lib.dir)});   // of the other catalog's folder
+    CHECK_EQ(inside.refused("export_photos", {{"ids", {other + "/" + key}}}), std::string("the export folder is inside the catalog's own folder; choose another one"));
+    Tools one({L"--catalog", w(second), L"--config", w(config)});   // --catalog: that one only, and its ids as before
+    CHECK(one.tools.size() == 7 && one.ok("find_photos").at("photos")[0].at("id").get<std::string>().size() == 16);
+    CHECK(one.refused("find_photos", {{"catalog", mine}}) == "catalog: no such argument");
+}
+
+// Settings › Catalogs AI Can See (owner 2027-01-01): nothing at first; the ticked ones; a change counts at the next call of the same server.
+void test_allowed(const Library& lib) {
+    const fs::path second = lib.root / L"Second.otaru", config = lib.root / L"some.json";   // test_all_catalogs made it
+    const std::string key = photo_key(lib.p[2]), none = "the user has let AI programs see no catalog here";
+    const auto choose = [&](bool all, const std::vector<std::string>& ticked) {
+        spit(config, Json{{"last_catalog", narrow(w(lib.dir))}, {"recent_catalogs", {narrow(w(lib.dir)), narrow(w(second))}}, {"ai_all_catalogs", all}, {"ai_catalogs", ticked}}.dump());
+    };
+    choose(false, {});
+    Tools t({L"--config", w(config)}), one({L"--catalog", w(lib.dir), L"--config", w(config)});
+    CHECK(t.ok("list_catalogs").at("catalogs").empty());
+    for (Tools* x : {&t, &one}) {
+        for (const char* tool : {"find_photos", "get_current_photo"}) CHECK(x->refused(tool).starts_with(none));
+        for (const char* tool : {"get_photo", "render_photo"}) CHECK(x->refused(tool, {{"id", x == &t ? "x/" + key : key}}).starts_with(none));
+        CHECK(x->refused("change_settings", {{"photo_id", key}, {"changes", {{"exposure_ev", 1}}}}).starts_with(none));
+    }
+    choose(true, {});
+    const Json both = t.ok("list_catalogs").at("catalogs");
+    CHECK(both.size() == 2 && one.ok("find_photos").at("total") == 7);
+    const std::string mine = both[0].at("id"), other = both[1].at("id");
+
+    std::wstring upper = w(second);
+#ifdef _WIN32
+    std::ranges::transform(upper, upper.begin(), [](wchar_t c) { return c < 128 ? wchar_t(towupper(c)) : c; });
+#endif
+    choose(false, {narrow(upper)});   // the second only; the current one is not
+    const Json list = t.ok("list_catalogs").at("catalogs");
+    CHECK(list.size() == 1 && list[0].at("id") == other && list[0].at("current") == false);
+    CHECK(t.ok("find_photos", {{"catalog", other}}).at("total") == 2 && t.ok("get_photo", {{"id", other + "/" + key}}).at("rating") == 4);
+    CHECK(t.refused("find_photos").starts_with("the current catalog is not one the user lets AI programs see"));
+    CHECK_EQ(t.refused("find_photos", {{"catalog", mine}}), std::string("no such catalog; call list_catalogs"));
+    for (const char* tool : {"get_photo", "render_photo"}) CHECK_EQ(t.refused(tool, {{"id", mine + "/" + key}}), std::string("no such catalog; call list_catalogs"));
+    CHECK_EQ(t.refused("change_settings", {{"photo_id", mine + "/" + key}, {"changes", {{"exposure_ev", 1}}}}), std::string("photo_id: not an id from get_current_photo"));
+    CHECK(one.refused("find_photos").starts_with(none));   // registered with the first one: this alone is no permission
+
+    const QTemporaryDir elsewhere;
+    Tools e({L"--config", w(config), L"--export-dir", normal_path(elsewhere.path().toStdWString()).wstring()});
+    CHECK_EQ(e.refused("export_photos", {{"ids", {mine + "/" + key}}}), std::string("no such catalog; call list_catalogs"));
+    CHECK(e.ok("export_photos", {{"ids", {other + "/" + key}}}).at("written").empty());   // its file is not there
+    Tools inside({L"--config", w(config), L"--export-dir", w(lib.dir)});   // a catalog it may not see is still never written into
+    CHECK_EQ(inside.refused("export_photos", {{"ids", {other + "/" + key}}}), std::string("the export folder is inside the catalog's own folder; choose another one"));
+    Tools bound({L"--catalog", w(second), L"--config", w(config), L"--export-dir", w(lib.dir)});   // registered with one: the same
+    CHECK_EQ(bound.refused("export_photos", {{"ids", {key}}}), std::string("the export folder is inside the catalog's own folder; choose another one"));
 }
 
 // The threads' pass gives what one record at a time gives, also when it is stopped half way.
@@ -433,15 +545,22 @@ void test_threads(const fs::path& root) {
 }
 
 double peak_mb() {
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS m{};
     GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m);
     return double(m.PeakWorkingSetSize) / 1048576;
+#else
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    return double(u.ru_maxrss) / 1048576;   // bytes on a Mac
+#endif
 }
 
 int bench() {
     constexpr size_t kPhotos = 50'000, kFolders = 250, kSteps = 10;
     QTemporaryDir tmp;
-    const fs::path dir = fs::path(tmp.path().toStdWString()) / L"Big.otaru";
+    const fs::path dir = fs::path(tmp.path().toStdWString()) / L"Big.otaru", allow = fs::path(tmp.path().toStdWString()) / L"allow.json";
+    spit(allow, R"({"ai_all_catalogs":true})");
     std::vector<PhotoRef> photos;
     for (size_t i = 0; i < kPhotos; ++i)
         photos.push_back({L"C:\\otaru-mcp-bench\\F" + std::to_wstring(i % kFolders) + L"\\DSC" + std::to_wstring(i) + L".ARW", 24'000'000 + i, 1'700'000'000'000 + int64_t(i), 0});
@@ -486,7 +605,7 @@ int bench() {
     std::printf("made; peak working set %.0f MB (the making's own)\n", peak_mb());
     std::fflush(stdout);
     {   // cancelled one second into the pass
-        Tools t({L"--catalog", dir.wstring()});
+        Tools t({L"--catalog", dir.wstring(), L"--config", allow.wstring()});
         Clock::time_point when;
         const std::unique_ptr<QThread> canceller(QThread::create([&] {
             QThread::msleep(1'000);
@@ -502,15 +621,19 @@ int bench() {
         std::printf("cancelled after 1 s: ended %.0f ms later (%s), progress told %zu times\n", std::chrono::duration<double, std::milli>(end - when).count(),
                     error ? "refused" : "it had finished", told);
     }
-    Tools t({L"--catalog", dir.wstring()});
+    Tools t({L"--catalog", dir.wstring(), L"--config", allow.wstring()});
     std::printf("find_photos with limit 200: %zu characters\n", t.ok("find_photos", {{"limit", 200}}).dump().size());
     const auto time = [&](const char* what, const Json& args) {
         const Clock::time_point start = Clock::now();
         const Json r = t.ok("find_photos", args);
+#ifdef _WIN32
         PROCESS_MEMORY_COUNTERS m{};
         GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m);
-        std::printf("%-46s %8.0f ms, %s found, working set %.0f MB\n", what, std::chrono::duration<double, std::milli>(Clock::now() - start).count(), r.at("total").dump().c_str(),
-                    double(m.WorkingSetSize) / 1048576);
+        const double used = double(m.WorkingSetSize) / 1048576;
+#else
+        const double used = peak_mb();
+#endif
+        std::printf("%-46s %8.0f ms, %s found, working set %.0f MB\n", what, std::chrono::duration<double, std::milli>(Clock::now() - start).count(), r.at("total").dump().c_str(), used);
         std::fflush(stdout);
     };
     time("first, no condition", Json::object());
@@ -571,7 +694,7 @@ int main(int argc, char** argv) {
     CHECK(tmp.isValid());
     Library lib(normal_path(tmp.path().toStdWString()), argv[1]);
     {
-        Tools t({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"none.json")});
+        Tools t({L"--catalog", w(lib.dir), L"--config", w(lib.root / L"allow.json")});
         test_find(t, lib);
         test_get(t, lib);
         test_list(t);
@@ -587,6 +710,8 @@ int main(int argc, char** argv) {
         test_changes(t, lib);
     }
     test_no_catalog(lib);
+    test_all_catalogs(lib);
+    test_allowed(lib);
     test_threads(lib.root);
     CHECK(said.size() > 100'000);
     for (const char* secret : {"SECRETDIR", "unplugged", "otaru-raw-samples", "CREATORX", "COPYRIGHTX", "SUBLOCATIONX", "CITYX", "STATEX", "COUNTRYX", "GPS", "atitude", "ongitude", "erial"})

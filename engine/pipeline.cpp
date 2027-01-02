@@ -226,8 +226,9 @@ struct ScenePush {
     float omega, t0;  // HAZE_STATS, HAZE_T: kHazeOmega, kHazeT0
     float ya;         // HAZE_STATS, HAZE_T: max(y_row . A, kHazeLightMin)
     uint32_t lite;    // task 5b: the APPLY passes and HAZE_T read a, b bilinearly from a grid this many times smaller; 0: per pixel
+    uint32_t packed;  // HAZE_*: g^2 as 1 and (a, b) as 2 floats a pixel
 };
-static_assert(sizeof(ScenePush) == 120);
+static_assert(sizeof(ScenePush) == 124);
 constexpr uint32_t kSceneCalibrate = 0;
 // the noise reduction's pointwise passes (P18-R5), the shader's NR_* modes
 constexpr uint32_t kNrColorStats = 1, kNrColorCoef = 2, kNrColorApply = 3, kNrLumaStats = 4, kNrLumaCoef = 5, kNrLumaApply = 6,
@@ -966,8 +967,20 @@ void Pipeline::record(double px, const StochasticInjection* inject, const TapFn&
             if (!lite) m.release_grid();
         }
     } mist_end{mist_, lite_frame_};
+    struct LeanEnd {   // a short card: what mist() frees before each mist goes at the end too, else the preview's mists have no room
+        Pipeline& p;
+        ~LeanEnd() {
+            if (p.lean_) p.dir_tmp_.reset(), p.dir_tmp2_.reset(), p.blur_.free_scratch();
+        }
+    } lean_end{*this};
     lite_frame_ = lite && cache && !reduce;   // P18-R13: only render_gpu's Drag frames
     area_used_ = false;
+    struct KmEnd {   // an area drag's KM goes with the drag: a full photo's is 12 B a pixel
+        Pipeline& p;
+        ~KmEnd() {
+            if (!p.lite_frame_ && !p.drag_area_ && p.km_ && !(p.km_key_ && p.km_key_->lite)) p.km_.reset(), p.km_key_.reset();
+        }
+    } km_end{*this};
     if (!s.scene.nr_on()) {   // P18-R7, owner Q3: K0 only while the noise reduction is on (first: nothing of this frame is recorded yet)
         k0_.reset();
         k0_key_.reset();
@@ -1107,7 +1120,7 @@ void Pipeline::record(double px, const StochasticInjection* inject, const TapFn&
     // Stage cache keys (P5-R5): K1 resets the spatial fields that only develop and later stages read; K2 adds
     // develop's inputs and resets the glare fields (scan).
     const Digested& d = digested_;
-    K1Key k1{input_gen_, px, s.film, s.film_exposure_ev, d.spatial, wb, s.scene_curve, scene ? gn : 0.0, s.camera_filter,
+    K1Key k1{input_gen_, px, s.film, s.film_exposure_ev, d.spatial, wb, s.scene_curve, scene || stamp_on() ? gn : 0.0, s.camera_filter,
              {}, {}, {}, {}, {}, {}, s.scene.effective()};   // scene: SceneAdjust{} when the stage is off (identity())
     k1.sharpen = s.sharpen.effective();   // plan 19 (P19-R6): Sharpen{} when off (then the stage may be off too)
     k1.defringe = s.lens.defringe.effective();   // plan 20b (P20b-R11): Defringe{} when off
@@ -1189,8 +1202,11 @@ void Pipeline::record(double px, const StochasticInjection* inject, const TapFn&
             // survives. The scene stage writes where the copy would land: a, or b when the Scene Curve then takes it to a.
             // KM (P23-R1): a drag frame on the K1 path with the camera mist on; a hit needs nothing before the lens blur (expose
             // copies KM into b; a is only its scratch), so no scene stage and no input copy.
-            const bool km_on = k1_path && lite_frame_ && digested_.spatial.mist.active;
-            const bool km_hit = km_on && cache_hit(km_key_, km_key_of(k1), true);
+            // An area drag (set_drag_area: the 100 % view) keeps KM too, not lite, while the card has room for it; the whole render after
+            // the drag may still hit it and then frees it (KmEnd).
+            const bool km_may = k1_path && digested_.spatial.mist.active, km_hit = km_may && cache_hit(km_key_, km_key_of(k1), lite_frame_);
+            const bool km_on = km_hit || (km_may && (lite_frame_ || (drag_area_ && !lean_ &&
+                                                                     (km_ || !card_short(px, width, height, px * f, moire || mask_ev, planes_to_come + rgb_bytes)))));
             if (km_hit) k1.lite = k2.k1.lite = km_key_->lite;   // K1 (and K2) made from KM is what KM is
             // P23-R2: this drag frame computes the camera mist at kMistDragScale: K1, K2 and KM made from it are lite
             else if (lite_frame_ && digested_.spatial.mist.active) k1.lite = k2.k1.lite = true;
@@ -1403,7 +1419,7 @@ Pipeline::KXKey Pipeline::kx_key() const {
     return k;
 }
 
-// P23-R1: the fields expose_effects reads (the lens blur, scatter and halation after the camera mist) at SpatialDigest{}'s values;
+// P23-R1: the fields read after the camera mist (expose_effects': the lens blur, scatter and halation; the light before the film) at their defaults;
 // everything before the mist stays in the key. A field added to expose_effects must be reset here too.
 Pipeline::K1Key Pipeline::km_key_of(K1Key k) {
     const SpatialDigest d{};
@@ -1422,6 +1438,14 @@ Pipeline::K1Key Pipeline::km_key_of(K1Key k) {
     s.scatter_tail_um = d.scatter_tail_um;
     s.scatter_tail_weight = d.scatter_tail_weight;
     s.lens_blur_um = d.lens_blur_um;
+    const K1Key none{};   // the light before the film, and the gain in the key only for the date (KM has no Scene Curve)
+    k.leak = none.leak;
+    k.stamp = none.stamp;
+    k.stamp_text = none.stamp_text;
+    k.stamp_turn = none.stamp_turn;
+    k.leak_turn = none.leak_turn;
+    k.light_rgb = none.light_rgb;
+    k.curve_gain = none.curve_gain;
     return k;
 }
 
@@ -1518,14 +1542,18 @@ void Pipeline::dehaze(gpu::Buffer& x, int width, int height, const Mat3& w, cons
             downscale_.apply(x, width, height, s3, gw, gh, &s1);
             xs = &s3;
         }
+        const bool packed = ls == 1 && sg >= 3;   // the narrow blurs: only the recursive one has them, HAZE_T's lite read has not
+        push.packed = packed ? 1 : 0;
         pass(kHazeDark, *xs, *xs, *xs, s1, true);    // s1 = (min_c max(x_c, 0) / A_c, 0, 0)
         window_min(s1, s2, 0);
         window_min(s2, s1, 1);                       // s1 = (D, ., .)
         pass(kHazeStats, *xs, s1, s3, s2, true);     // s2 = (g, t~, g t~), s3 = (g^2, ., .) (lite: over xs, read first)
         blur(s2, s1, {sg, sg, sg});                  // the means
-        blur(s3, s2, {sg, -1, -1});                  // (-1: channels nobody reads are not copied)
+        if (packed) blur_.gaussian(s3, s2, gw, gh, {sg, sg, sg}, 1);
+        else blur(s3, s2, {sg, -1, -1});             // (-1: channels nobody reads are not copied)
         pass(kHazeCoef, s1, s2, s2, s3, true);       // s3 = (a, b, 0)
-        blur(s3, s1, {sg, sg, -1});
+        if (packed) blur_.gaussian(s3, s1, gw, gh, {sg, sg, sg}, 2);
+        else blur(s3, s1, {sg, sg, -1});
         pass(kHazeT, x, s1, x, *kt_);      // KT = T, and x' in place on x (HAZE_APPLY fused: one pass fewer)
         key.lite = lite_frame_;
         if (cache) kt_key_ = key;
@@ -1606,8 +1634,9 @@ bool Pipeline::card_short(double px, int w, int h, double enlarger_px, bool mask
     constexpr uint64_t kLeanPixels = 10'000'000, kBack = uint64_t(256) << 20;
     const uint64_t pixels = uint64_t(width_) * uint64_t(height_), bytes = pixels * 3 * sizeof(float);
     if (pixels < kLeanPixels) return false;
-    const MistBytes a = mist_bytes(digested_.spatial.mist, px, width_, height_);
-    const MistBytes b = digested_.s.scan_film ? MistBytes{} : mist_bytes(digested_.spatial.enlarger_mist, enlarger_px, w, h);
+    const int lm = mist_.line_max();
+    const MistBytes a = mist_bytes(digested_.spatial.mist, px, width_, height_, lm);
+    const MistBytes b = digested_.s.scan_film ? MistBytes{} : mist_bytes(digested_.spatial.enlarger_mist, enlarger_px, w, h, lm);
     if (!a.grid && !b.grid) return false;
     const MistBytes held = mist_.on_card();
     // each kind apart: the buffers of a larger photo rendered before are held, but no room for a grid
@@ -1615,7 +1644,7 @@ bool Pipeline::card_short(double px, int w, int h, double enlarger_px, bool mask
     const auto size = [](const std::unique_ptr<gpu::Buffer>& b) { return b ? uint64_t(b->size()) : 0; };
     const uint64_t scratch = blur_.scratch_bytes() + size(dir_tmp_) + size(dir_tmp2_), spectra = more(a.spectra + b.spectra, held.spectra);
     const SceneAdjust& sc = digested_.s.scene;
-    uint64_t need = 2 * more(std::max(a.grid, b.grid), held.grid) + spectra + more(4 * bytes, scratch) + planes;
+    uint64_t need = more(std::max(a.grid, b.grid), held.grid) + spectra + more(4 * bytes, scratch) + planes;
     if (spectra) need += std::max(a.kernel, b.kernel);
     // what else a full render makes before a mist and keeps through it (new_input made the rest): test_size_change measures that all is here
     if (sc.nr_on()) need += more(bytes, size(k0_));
@@ -1667,37 +1696,6 @@ void Pipeline::expose(gpu::Buffer& in, gpu::Buffer& out, int width, int height, 
             boost_.apply(out, width, height, sp.boost_ev, sp.boost_range, sp.protect_ev);
         }
         sub("raw_boost", out);
-        if (light_on()) {   // P15-R7: after the boost (its maximum must not see the light), before mist, scatter and halation
-            gpu::ProfileScope sc_(ctx_, "film_light");
-            const FilmMarks& mk = digested_.s.marks;
-            // `out` is at gain() / scale of the scene: the light times that factor reaches to_log at the scene gain (1 on the
-            // K1 path, where to_log multiplies by the gain; the gain when it is already in the expose matrix or the Scene Curve)
-            const double f = gain() / scale;
-            FilmLightPush push{};
-            if (leak_on()) {
-                const double unit = mk.leak.amount * f;
-                push.field_w = uint32_t(leak_cache_.field.w);
-                push.field_h = uint32_t(leak_cache_.field.h);
-                for (int c = 0; c < 3; ++c) {
-                    push.front[c] = float(leak_rgb_[size_t(c)] * unit);
-                    push.back[c] = float(leak_rgb_[size_t(c)] * leak_through_[size_t(c)] * unit);
-                }
-            }
-            if (stamp_on()) {   // upload_light made the mask of this text and size
-                const StampMask& m = stamp_cache_.mask;
-                const auto [ox, oy] = stamp_origin(Rect{0, 0, width, height}, m, stamp_camera(mk.stamp.camera), mk.stamp.corner, stamp_cache_.turn);
-                push.mask_w = uint32_t(m.w);
-                push.mask_h = uint32_t(m.h);
-                push.ox = ox;
-                push.oy = oy;
-                for (int c = 0; c < 3; ++c) push.led[c] = float(stamp_rgb_[size_t(c)] * std::exp2(mk.stamp.ev) * f);
-            }
-            push.width = uint32_t(width);
-            push.height = uint32_t(height);
-            gpu::Buffer* bufs[] = {&out, light_tab_.buf.get()};
-            film_light_kernel_.dispatch(bufs, &push, groups(width), groups(height));
-            sub("raw_light", out);
-        }
         {
             gpu::ProfileScope sc_(ctx_, "mist");
             // filming.py:62-66; slot 0, the camera mist; a BW film's raw is one channel upstream: lane 0's kernel
@@ -1715,25 +1713,50 @@ void Pipeline::expose(gpu::Buffer& in, gpu::Buffer& out, int width, int height, 
         std::swap(cur, spare);
     }
     sub("raw_lens", *cur);
+    if (light_on()) {   // P15-R7; spec item 158: the date and the leak never went through the filter or the lens: after both, before the film's own scatter and halation
+        gpu::ProfileScope sc_(ctx_, "film_light");
+        const FilmMarks& mk = digested_.s.marks;
+        // `cur` is at gain() / scale of the scene: the light times that factor reaches to_log at the scene gain (1 on the
+        // K1 path, where to_log multiplies by the gain; the gain when it is already in the expose matrix or the Scene Curve)
+        const double f = gain() / scale;
+        FilmLightPush push{};
+        if (leak_on()) {
+            const double unit = mk.leak.amount * f;
+            push.field_w = uint32_t(leak_cache_.field.w);
+            push.field_h = uint32_t(leak_cache_.field.h);
+            for (int c = 0; c < 3; ++c) {
+                push.front[c] = float(leak_rgb_[size_t(c)] * unit);
+                push.back[c] = float(leak_rgb_[size_t(c)] * leak_through_[size_t(c)] * unit);
+            }
+        }
+        if (stamp_on()) {   // upload_light made the mask of this text and size
+            const StampMask& m = stamp_cache_.mask;
+            const auto [ox, oy] = stamp_origin(Rect{0, 0, width, height}, m, stamp_camera(mk.stamp.camera), stamp_cache_.turn);
+            push.mask_w = uint32_t(m.w);
+            push.mask_h = uint32_t(m.h);
+            push.ox = ox;
+            push.oy = oy;
+            for (int c = 0; c < 3; ++c) push.led[c] = float(stamp_rgb_[size_t(c)] * std::exp2(mk.stamp.ev) / scale);   // the camera's own lamp: not brighter with the photo's exposure
+        }
+        push.width = uint32_t(width);
+        push.height = uint32_t(height);
+        gpu::Buffer* bufs[] = {cur, light_tab_.buf.get()};
+        film_light_kernel_.dispatch(bufs, &push, groups(width), groups(height));
+        sub("raw_light", *cur);
+    }
     if (fx.scatter || fx.halation) grow(ctx_, dir_tmp_, bytes);   // develop's: free until then
     if (fx.scatter) {   // diffusion.py:53-56
         gpu::ProfileScope sc_(ctx_, "scatter");
         const Vec3& w = fx.tail_weight;
         const double s = fx.scatter_amount;
         blur_.gaussian(*cur, *spare, width, height, fx.core_sigma);         // core
-        blur_.exponential(*cur, *dir_tmp_, width, height, fx.tail_lambda);   // tail
-        blur_.axpby(*spare, *dir_tmp_, *spare, width, height, {1.0 - w[0], 1.0 - w[1], 1.0 - w[2]}, w);
-        blur_.axpby(*cur, *spare, *cur, width, height, {1.0 - s, 1.0 - s, 1.0 - s}, {s, s, s});
+        const Blur::Blend mix{*spare, {1.0 - w[0], 1.0 - w[1], 1.0 - w[2]}, w};
+        blur_.exponential(*cur, *dir_tmp_, width, height, fx.tail_lambda, &mix);   // (1 - w) core + w tail
+        blur_.axpby(*cur, *dir_tmp_, *cur, width, height, {1.0 - s, 1.0 - s, 1.0 - s}, {s, s, s});
     }
     sub("raw_scatter", *cur);
     if (fx.halation) {   // diffusion.py:69-77: spare = sum_k d_k G(raw; sigma_k)
         gpu::ProfileScope sc_(ctx_, "halation");
-        for (size_t k = 0; k < fx.bounce_weight.size(); ++k) {
-            const double d = fx.bounce_weight[k];
-            blur_.gaussian(*cur, *dir_tmp_, width, height, fx.bounce_sigma[k]);
-            if (k == 0) blur_.axpby(*dir_tmp_, *dir_tmp_, *spare, width, height, {d, d, d}, {0, 0, 0});
-            else blur_.axpby(*spare, *dir_tmp_, *spare, width, height, {1, 1, 1}, {d, d, d});
-        }
         const Vec3& a = fx.halation_a;
         Vec3 keep{1, 1, 1}, add = a;   // raw + a H, or (raw + a H) / (1 + a) as one step
         if (fx.renormalize)
@@ -1741,7 +1764,11 @@ void Pipeline::expose(gpu::Buffer& in, gpu::Buffer& out, int width, int height, 
                 keep[c] = 1 / (1 + a[c]);
                 add[c] = a[c] / (1 + a[c]);
             }
-        blur_.axpby(*cur, *spare, *cur, width, height, keep, add);
+        const Blur::Blend mix{*cur, keep, add};
+        const size_t n = fx.bounce_weight.size();
+        for (size_t k = 0; k < n; ++k)
+            blur_.gaussian_add(*cur, *spare, *dir_tmp_, width, height, fx.bounce_sigma[k], fx.bounce_weight[k], k == 0, k + 1 == n ? &mix : nullptr);
+        std::swap(cur, spare);
     }
     sub("raw_halation", *cur);
     if (k1) gpu::copy_buffer(ctx_, *cur, *k1, bytes);
@@ -1776,8 +1803,8 @@ void Pipeline::develop(gpu::Buffer& in, gpu::Buffer& out, int width, int height,
         grow(ctx_, dir_tmp2_, bytes);
         const double w = dd.tail_weight;
         blur_.gaussian(*dir_tmp_, out, width, height, {dd.sigma, dd.sigma, dd.sigma});
-        blur_.exponential(*dir_tmp_, *dir_tmp2_, width, height, {dd.tail_lambda, dd.tail_lambda, dd.tail_lambda});
-        blur_.axpby(out, *dir_tmp2_, *dir_tmp2_, width, height, {1.0 - w, 1.0 - w, 1.0 - w}, {w, w, w});
+        const Blur::Blend mix{out, {1.0 - w, 1.0 - w, 1.0 - w}, {w, w, w}};
+        blur_.exponential(*dir_tmp_, *dir_tmp2_, width, height, {dd.tail_lambda, dd.tail_lambda, dd.tail_lambda}, &mix);
         corr_blur = dir_tmp2_.get();
     }
     if (tap) tap("dir_corr_blur", *corr_blur);   // a positive's receiver Langmuir comes after it, in develop_b (P10-R15)

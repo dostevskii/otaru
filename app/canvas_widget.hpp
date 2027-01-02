@@ -26,7 +26,7 @@ public:
     // input method (P7-R4: E and D work with a Korean IME on); accepts drops; mouse tracking on (P8-R9: the cursor).
     explicit CanvasWidget(QWidget* parent);
     QPaintEngine* paintEngine() const override { return nullptr; }
-    uintptr_t native() const { return uintptr_t(winId()); }   // the HWND on Windows
+    uintptr_t native() const;                                  // canvas_surface of its window
     QSize device_size() const;                                 // size() * devicePixelRatioF(), rounded
 
     std::function<void()> on_redraw;                     // resizeEvent, paintEvent: the owner posts a View

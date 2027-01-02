@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <deque>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -107,8 +108,7 @@ struct BatchRun::State {
     }
     uint64_t free_at(const fs::path& folder) const {
         if (hooks.free_space) return hooks.free_space(folder);
-        std::error_code ec;
-        return fs::space(folder, ec).available;   // unknown: the largest number
+        return free_bytes(folder).value_or(std::numeric_limits<uint64_t>::max());
     }
 
     void decode_loop(const std::shared_ptr<State>& self, bool first);
@@ -151,7 +151,7 @@ int batch_decode_threads(bool xtrans, unsigned hardware_threads) { return xtrans
 // is no absolute one there, and lexically_normal would eat one of its two first "\"
 fs::path plain_folder(const fs::path& folder) {
     if (folder.is_absolute()) return folder.lexically_normal();
-    return L"\\" + fs::path(folder.native().substr(1)).lexically_normal().make_preferred().native();
+    return L"\\" + wide(fs::path(wide(folder).substr(1)).lexically_normal().make_preferred());
 }
 
 // A photo in flight and its charge. Held by the decoder, then by Job::batch_done, then by the write; the last one gone gives the charge back.
@@ -408,7 +408,9 @@ BatchRun::BatchRun(std::vector<BatchItem> items, const ExportSettings& es, const
             struct End {
                 State& s;
                 ~End() {
-                    omp_pause_resource_all(omp_pause_hard);   // this thread's OpenMP workers end here: they would outlive a QThread for ever
+                    // This thread's OpenMP workers end here: they would outlive a QThread for ever. Not on a Mac: LLVM's OpenMP hands them to the
+                    // next thread that asks, and this call would end the whole of it under the other decoders.
+                    if (!kMac) omp_pause_resource_all(omp_pause_hard);
                     const std::lock_guard lk(s.mu);
                     if (!s.decided && !s.stop) s.stop = BatchStop::Cancelled;   // the first one threw while deciding: nothing is written under a
                     s.decided = true;                                           // name that was not claimed, and the others do not wait for it

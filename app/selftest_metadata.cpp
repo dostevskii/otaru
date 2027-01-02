@@ -126,7 +126,7 @@ int selftest_metadata(const Options& o) {
             print_line(who + " data-dir refused: " + why, o.report);
             return 1;
         }
-        if (!files.native().starts_with(root.native())) {
+        if (!wide(files).starts_with(wide(root))) {
             print_line(who + " the photo folder is not under the build tree: " + u8(files), o.report);
             return 1;
         }

@@ -8,6 +8,7 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QPolygonF>
+#include <QTimer>
 #include <QToolButton>
 
 #include <algorithm>
@@ -244,9 +245,8 @@ std::optional<size_t> CurveEditor::point_near(QPointF at) const {
 void CurveEditor::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return e->ignore();
     const QPointF pos = e->position();
-    for (int i = 0; i < 5; ++i)   // a tab click alone does not engage the scene plot's backdrop
+    for (int i = 0; i < 5; ++i)
         if (tab_rect(i).contains(pos)) return set_channel(kCurveChannels[i]);
-    if (on_engage) on_engage();
     finish();   // a lost let-go
     just_added_.reset();   // (finish() set it for a press that was never let go)
     const CurveSet before = curves_;
@@ -266,6 +266,7 @@ void CurveEditor::mousePressEvent(QMouseEvent* e) {
     const double s = side();
     if (const std::optional<Press> p = press(cur(), to_unit(pos), {s, s}, kHandleRadius)) {
         hold_ = Hold{p->index, p->offset, -1, before, p->added};
+        if (p->bent) report(true);
         update();
     }
 }
@@ -331,13 +332,7 @@ void CurveEditor::changeEvent(QEvent* e) {
 
 void CurveEditor::hideEvent(QHideEvent* e) {
     end_drag();
-    if (on_hide) on_hide();
     QWidget::hideEvent(e);
-}
-
-void CurveEditor::showEvent(QShowEvent* e) {
-    QWidget::showEvent(e);
-    if (on_visible) on_visible();
 }
 
 QString CurveEditor::readout() const {
@@ -355,6 +350,7 @@ QString CurveEditor::readout() const {
 }
 
 void CurveEditor::paintEvent(QPaintEvent*) {
+    if (backdrop_.empty() && on_bare) QTimer::singleShot(0, this, on_bare);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setOpacity(isEnabled() ? 1 : kDisabledOpacity);   // film None: the whole editor dims as a slider row does

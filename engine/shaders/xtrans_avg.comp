@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // the mean of the directions that are smoothest here
+    where();
+    int mr = p.H - top < N + 4 ? p.H - top + 2 : mrow - top, mc = p.W - left < N + 4 ? p.W - left + 2 : mcol - left;
+    if (y < min(top, 8) || x < min(left, 8) || y >= mr - 8 || x >= mc - 8) return;
+    uint even = 0, odd = 0, even2 = 0, odd2 = 0;   // sums of up to 25 * 9 in bytes
+    for (int v = -2; v <= 2; v++) for (int h = -2; h <= 2; h++) {
+        uint n = homo[tile * NN + (y + v) * N + x + h];
+        even += n & 0x0f0f0f0fu; odd += n >> 4 & 0x0f0f0f0fu;
+    }
+    int hm[8];
+    for (int d = 0; d < 4; d++) { hm[2 * d] = int(even >> 8 * d & 255u); hm[2 * d + 1] = int(odd >> 8 * d & 255u); }
+    for (int d = 0; d < 4; d++) if (hm[d] < hm[d + 4]) hm[d] = 0; else if (hm[d] > hm[d + 4]) hm[d + 4] = 0;
+    int m = hm[0];
+    for (int d = 1; d < 8; d++) m = max(m, hm[d]);
+    m -= m >> 3;
+    ivec4 a = ivec4(0);
+    for (int d = 0; d < 8; d++) if (hm[d] >= m) a += ivec4(un(rgb[at(d)]), 1);
+    int o = row * p.W + col;
+    image[o] = pk(a.rgb / a.w) | uvec2(0, image[o].y & 0xffff0000u);
+}

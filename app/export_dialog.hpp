@@ -193,12 +193,14 @@ private:
 std::unique_ptr<QMessageBox> replace_box(const std::filesystem::path& p, QWidget* parent);
 // R6's box: "File exists", "<name>: a file with this name already exists.", [Use New Name] (AcceptRole) [Replace] (DestructiveRole) [Skip] (RejectRole: the
 // default and Esc). remaining > 0 (plan 31: a run's clashes still to come): the check box "apply_all". Not shown.
-std::unique_ptr<QMessageBox> collision_box(const std::filesystem::path& p, QWidget* parent, size_t remaining = 0);
+// In a run also [Cancel Export] (ActionRole).
+std::unique_ptr<QMessageBox> collision_box(const std::filesystem::path& p, QWidget* parent, std::optional<size_t> remaining = std::nullopt);
 // The box's answer as a Collision: Use New Name -> NewName, Replace -> Overwrite, anything else -> Skip.
 Collision collision_answer(const QMessageBox& box);
 struct CollisionAnswer {   // one box of a run (plan 31 R6)
     Collision what = Collision::Skip;
     bool all = false;      // "apply_all": the clashes still to come are answered the same
+    bool stop = false;     // [Cancel Export]: no photo is exported
 };
 
 // The dialog looped. `drive` (self-tests): called on the dialog instead of exec(); it ends the dialog accepted or rejected. Export on a target that is a

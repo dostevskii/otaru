@@ -19,8 +19,14 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
 
 #include <QDate>
 #include <QDateTime>
@@ -37,6 +43,19 @@ using namespace otaru::app;
 namespace fs = std::filesystem;
 
 namespace {
+
+#ifndef _WIN32
+// The Mac's file flags in Windows' words: read-only is "immutable" (cannot be removed), hidden is hidden
+constexpr uint32_t FILE_ATTRIBUTE_READONLY = UF_IMMUTABLE, FILE_ATTRIBUTE_HIDDEN = UF_HIDDEN, FILE_ATTRIBUTE_NORMAL = 0,
+                   INVALID_FILE_ATTRIBUTES = ~0u;
+constexpr uint32_t ERROR_ALREADY_EXISTS = 10000 + EEXIST, ERROR_FILE_EXISTS = 80;   // platform_mac.mm's codes
+using DWORD = uint32_t;
+int SetFileAttributesW(const char* file, uint32_t flags) { return chflags(file, flags) == 0; }
+DWORD GetFileAttributesW(const char* file) {
+    struct stat s;
+    return stat(file, &s) == 0 ? s.st_flags : INVALID_FILE_ATTRIBUTES;
+}
+#endif
 
 constexpr uint64_t kMiB = 1024 * 1024;
 const fs::file_time_type kOldTime = fs::file_time_type::clock::now() - std::chrono::hours(24 * 400);   // not "now"
@@ -63,7 +82,10 @@ std::string read_file(const fs::path& p) {
 
 std::span<const std::byte> bytes_of(const std::string& s) { return std::as_bytes(std::span(s.data(), s.size())); }
 
-fs::path part_of(const fs::path& dst) { return fs::path(dst.native() + L".otaru-part"); }
+fs::path part_of(const fs::path& dst) {
+    fs::path p = dst;
+    return p += L".otaru-part";
+}
 
 bool there(const fs::path& p) {
     std::error_code ec;
@@ -397,11 +419,15 @@ void test_drives() {
     CHECK(!threw);
     std::wstring last;
     for (const Drive& d : v) {
-        const std::wstring r = d.root.native();
+        const std::wstring r = d.root.wstring();
+#ifdef _WIN32
         CHECK(r.size() == 3 && r[0] >= L'A' && r[0] <= L'Z' && r[1] == L':' && r[2] == L'\\');
         CHECK(r > last);   // drive letter order
-        last = r;
         std::printf("removable drive: %c:\\\n", char(r.empty() ? '?' : r[0]));
+#else
+        CHECK(d.root.is_absolute());
+#endif
+        last = r;
     }
     std::printf("removable drives: %zu\n", v.size());
 }
@@ -482,7 +508,7 @@ struct Tree {
 Tree tree_of(const fs::path& dir) {
     Tree t;
     for (const auto& e : fs::recursive_directory_iterator(dir)) {
-        const std::wstring rel = fs::relative(e.path(), dir).wstring();
+        const std::wstring rel = e.path().lexically_relative(dir).wstring();
         if (e.is_directory()) t.folders.insert(rel);
         else t.files[rel] = {read_file(e.path()), fs::last_write_time(e.path())};
     }
@@ -549,8 +575,8 @@ void test_free_name(const fs::path& root) {
     CHECK(free_name(d / L"A.ARW", three) == d / L"A-4.ARW");
     CHECK(free_name(d / L"B.JPG", [&](const fs::path& p) { return p == d / L"B.JPG"; }) == d / L"B-2.JPG");
     CHECK(free_name(d / L"noext", [&](const fs::path& p) { return p == d / L"noext"; }) == d / L"noext-2");
-    CHECK(date_folder(int32_t(ms_at(2026, 12, 20) / 86'400'000)) == fs::path(L"2026\\2026-12-20"));
-    CHECK(date_folder(int32_t(ms_at(2026, 1, 5) / 86'400'000)) == fs::path(L"2026\\2026-01-05"));
+    CHECK(date_folder(int32_t(ms_at(2026, 12, 20) / 86'400'000)) == fs::path(L"2026") / L"2026-12-20");
+    CHECK(date_folder(int32_t(ms_at(2026, 1, 5) / 86'400'000)) == fs::path(L"2026") / L"2026-01-05");
 }
 
 void test_same_photo(const fs::path& root) {
@@ -818,11 +844,15 @@ void test_stop_source_gone(const fs::path& root) {
 // M3: the reader is unplugged and its letter is gone: the open fails with PATH_NOT_FOUND, not one of R8's codes; the root is gone, so it is one stop
 void test_stop_root_gone(const fs::path& root) {
     Card c = make_card(root, L"rootgone", 3);
+#ifdef _WIN32
     wchar_t letter = 0;
     for (wchar_t l = L'Z'; l >= L'D' && !letter; --l)
         if (!there(fs::path(std::wstring(1, l) + L":\\"))) letter = l;
     if (!letter) return;   // every letter is in use: nothing to test with
     for (ImportItem& i : c.items) i.src.path = fs::path(std::wstring(1, letter) + L":\\DCIM\\100TEST\\" + i.src.path.filename().wstring());
+#else
+    for (ImportItem& i : c.items) i.src.path = fs::path("/Volumes/otaru-test-no-such-card/DCIM/100TEST") / i.src.path.filename();
+#endif
     const ImportResult r = run_import(c.items, c.opts, always());
     CHECK(r.stop == ImportStop::SourceGone);
     CHECK_EQ(r.copied, size_t(0));

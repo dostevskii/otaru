@@ -17,50 +17,51 @@ int fft_size(int n);   // smallest 2^a 3^b 5^c >= n (n >= 1); std::invalid_argum
 // DFT constants are computed on the CPU in double and rounded to float, in a Device table per (axis length, direction)
 // that is cached. The buffer may be larger.
 //
-// The transposed path (plan 23, P23-R8; the mist uses it for every render): forward_t leaves the spectrum TRANSPOSED in
-// `data` (nx rows of ny: frequency (ky, kx) at kx * ny + ky), inverse_t takes that layout and returns the natural one
-// with the 1/(nx*ny) scale. forward_t = FFTs along x (the rows) -> transpose -> FFTs along y (now rows); inverse_t = along y
-// -> transpose -> along x. A row pass runs all its stages in shared memory, one dispatch (fft_line.comp, the same stages
-// and twiddle tables), when its line length n <= line_max(); a longer line falls back to the per-stage Stockham passes
-// above. The transpose (transpose.comp) writes into the scratch buffer, so the memory is the same as forward / inverse.
+// lines (the mist's, engine/mist.hpp: it does its columns as rows of a small buffer, so it never needs a scratch as
+// large as its grid): the 1D FFTs of `count` contiguous rows of length n in place, n of the form 2^a 3^b 5^c >= 2. All
+// the stages of a row run in shared memory, one dispatch (fft_line.comp, the same stages and twiddle tables), when
+// n <= line_max(); longer rows take the per-stage Stockham passes above, kBand bytes of rows at a time.
 class Fft2d {
 public:
+    static constexpr int kLineMax = 6144;   // fft_line.comp's shared array, complex64
+    static constexpr VkDeviceSize kBand = VkDeviceSize(64) << 20;
+
     explicit Fft2d(gpu::Context& ctx);   // ctx must outlive the Fft2d
     void forward(gpu::Buffer& data, int nx, int ny);
     void inverse(gpu::Buffer& data, int nx, int ny);   // includes the 1/(nx*ny) scale (numpy.fft.ifft2)
-    void forward_t(gpu::Buffer& data, int nx, int ny);   // natural ny x nx in, the transposed spectrum (nx x ny) out
-    void inverse_t(gpu::Buffer& data, int nx, int ny);   // transposed spectrum in, natural ny x nx out, 1/(nx*ny) scaled
+    void lines(gpu::Buffer& data, int n, int count, bool inverse, float scale = 1.0f);   // the result times scale
+    // The rows of n complex64 that kBand holds (at least 1), and the scratch bytes lines(n, count) needs
+    static int band_rows(int n) { return kBand > row_bytes(n) ? int(kBand / row_bytes(n)) : 1; }
+    static VkDeviceSize lines_scratch(int n, int count, int line_max) {
+        return n <= line_max ? 0 : VkDeviceSize(count < band_rows(n) ? count : band_rows(n)) * row_bytes(n);
+    }
     // The longest line fft_line.comp takes: its shared array (6144 complex64 = 48 KiB) when the device's
     // maxComputeSharedMemorySize holds it and the device takes its 512-invocation workgroup (maxComputeWorkGroupInvocations
     // and maxComputeWorkGroupSize[0] >= 512), else 0 (every pass then takes the per-stage fallback).
     int line_max() const { return line_ ? kLineMax : 0; }
+    VkDeviceSize scratch_bytes() const { return tmp_ ? tmp_->size() : 0; }
+    void reserve_scratch(VkDeviceSize bytes);   // grown to bytes, the smaller one freed first
     // Frees the scratch buffer (the twiddle tables stay); the next transform allocates it again (plan 23b, P23b-R3).
     void release_scratch() { tmp_.reset(); }
 
 private:
-    static constexpr int kLineMax = 6144;   // fft_line.comp's shared array, complex64
     struct Table {
         int n;
         bool inverse;
         std::unique_ptr<gpu::Buffer> buf;
     };
+    static VkDeviceSize row_bytes(int n) { return VkDeviceSize(n) * 2 * sizeof(float); }
     void run(gpu::Buffer& data, int nx, int ny, bool inverse);
-    void run_t(gpu::Buffer& data, int nx, int ny, bool inverse);
-    // The 1D FFTs of `lines` contiguous rows of length n (radices rad, twiddle table tw) from src into dst (src == dst
-    // allowed; src is scratch afterwards), the last stage scaled: one fft_line dispatch when n <= line_max(), else
-    // stages() with tmp_ as the partner.
-    void rows(gpu::Buffer& src, gpu::Buffer& dst, int n, int lines, const std::vector<int>& rad, gpu::Buffer& tw,
-              float scale);
-    // The same, one fft_stockham dispatch per stage (columns: along y of an n-row grid of `lines` columns instead), with
-    // partner as the ping-pong buffer when src == dst.
-    void stages(gpu::Buffer& src, gpu::Buffer& dst, gpu::Buffer& partner, int n, int lines, bool columns,
-                const std::vector<int>& rad, gpu::Buffer& tw, float scale);
+    // The 1D FFTs of `lines` rows of length n (radices rad, twiddle table tw) of data from row `first` on, in place, one
+    // fft_stockham dispatch per stage with tmp_ (at least those rows) as the ping-pong partner, the last stage scaled.
+    // columns: along y of an n-row grid of `lines` columns instead (first 0).
+    void stages(gpu::Buffer& data, int first, int n, int lines, bool columns, const std::vector<int>& rad, gpu::Buffer& tw,
+                float scale);
     gpu::Buffer& table(int n, const std::vector<int>& radices, bool inverse);
-    gpu::Buffer& scratch(VkDeviceSize bytes);   // tmp_, grown to bytes
     gpu::Context& ctx_;
-    gpu::Kernel stage_, transpose_;
+    gpu::Kernel stage_;
     std::unique_ptr<gpu::Kernel> line_;   // null when the device's shared memory is smaller than fft_line.comp's array
-    std::unique_ptr<gpu::Buffer> tmp_;    // ping-pong partner of data; the transpose target of the transposed path
+    std::unique_ptr<gpu::Buffer> tmp_;    // ping-pong partner of data
     std::vector<Table> tw_;               // twiddle tables in use
 };
 

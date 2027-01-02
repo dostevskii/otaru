@@ -2,12 +2,12 @@
 
 # OTARU
 
-**a spectral film darkroom for windows**
+**a spectral film darkroom for windows and mac**
 
 Develops RAW photographs through a physical simulation of film, enlarger and paper,<br>
 with a photo library and an editor around it.
 
-**[▶ Download for Windows — Releases](https://github.com/frwks-studio/otaru/releases)**
+**[▶ Download for Windows and Mac — Releases](https://github.com/frwks-studio/otaru/releases)**
 
 </div>
 
@@ -20,7 +20,7 @@ with a photo library and an editor around it.
 
 ## What is OTARU?
 
-OTARU is a Windows photo app that takes a camera RAW file through the chain a colour
+OTARU is a photo app for Windows and the Mac that takes a camera RAW file through the chain a colour
 darkroom does: light exposes a virtual negative, the negative is developed, an enlarger
 projects it onto paper, and the print is scanned. The physical model and much of the film
 data come from Andrea Volpato's [spektrafilm](https://github.com/andreavolpato/spektrafilm),
@@ -68,12 +68,12 @@ Two more programs are installed with it:
 
 - **OTARU Catalog Converter** — makes a new OTARU catalog from a Lightroom Classic catalog or a folder
   with XMP files. It only reads the original
-- **`otaru-mcp.exe`** — lets an AI program (an MCP client) search the catalog, render previews and export to one
+- **`otaru-mcp.exe`** — lets an AI program (an MCP client) search your catalogs, render previews and export to one
   folder you name. Changing the open photo is off until you switch it on ([how to register it](docs/otaru-mcp.md), Korean)
 
 ## Controls
 
-The keys follow Lightroom Classic where OTARU has the same command:
+The keys follow Lightroom Classic where OTARU has the same command. On a Mac, Command stands for `Ctrl` and Option for `Alt`:
 
 | Input | Result |
 | --- | --- |
@@ -107,10 +107,10 @@ The keys follow Lightroom Classic where OTARU has the same command:
 
 ## Tech stack
 
-- C++20 with [MinGW-w64 GCC 15.2](https://winlibs.com/), [CMake](https://cmake.org/) and [Ninja](https://ninja-build.org/)
-- [Vulkan](https://www.vulkan.org/) 1.3 compute for the film model
+- C++20 with [MinGW-w64 GCC 15.2](https://winlibs.com/) on Windows and Apple clang 21 on the Mac, [CMake](https://cmake.org/) and [Ninja](https://ninja-build.org/)
+- [Vulkan](https://www.vulkan.org/) 1.3 compute for the film model; on the Mac through [KosmicKrisp](https://docs.mesa3d.org/drivers/kosmickrisp.html), Mesa's Vulkan on Metal
 - [Qt 6.11](https://www.qt.io/) Widgets (LGPL-3.0, shared libraries)
-- [LibRaw](https://www.libraw.org/) 0.23.0-Snapshot202611 (commit a8f6488f) for RAW decoding, [libjxl](https://github.com/libjxl/libjxl) for stored previews
+- [LibRaw](https://www.libraw.org/) 0.23.0-Snapshot202611 (commit a8f6488f) for RAW decoding
 - [Inno Setup](https://jrsoftware.org/isinfo.php) 7 for the installer
 
 ## Project structure
@@ -131,12 +131,18 @@ docs/         # screenshots, how to register the MCP server (Korean)
 
 ## Getting started
 
-Download `OTARU-0.1.2-setup.exe` from [Releases](https://github.com/frwks-studio/otaru/releases) and run it. OTARU needs
+How to use it: [user manual](docs/manual.md).
+
+**Windows.** Download `OTARU-0.7.1-setup.exe` from [Releases](https://github.com/frwks-studio/otaru/releases) and run it. OTARU needs
 64-bit Windows 10 (1809) or later and a graphics card whose driver has Vulkan 1.3. The installer is not signed yet, so Windows may
 show "Windows protected your PC": choose **More info**, then **Run anyway**. The `.sha256` file beside it lets you check the download. Uninstalling leaves your
 catalogs, presets and settings in place.
 
-To build it, Qt 6.11.3 (qtbase only) must be built from source with the same MinGW-w64 GCC 15.2 UCRT; the official
+**Mac.** Download `OTARU-0.7.1-arm64.dmg`, open it and drag OTARU (and OTARU Catalog Converter, if you want it) onto Applications. OTARU
+needs a Mac with Apple silicon and macOS 26 or later. It is not signed with an Apple Developer ID or notarized, so macOS stops the first start:
+press **Done**, open **System Settings › Privacy & Security**, scroll down and choose **Open Anyway** beside the message about OTARU. Once for each app.
+
+To build it on Windows, Qt 6.11.3 (qtbase only) must be built from source with the same MinGW-w64 GCC 15.2 UCRT; the official
 Qt MinGW packages use another runtime. The presets look for the tools in the folder
 named by the environment variable `OTARU_TOOLS`: `mingw64`, `ninja` and `Qt/6.11.3-gcc15`.
 
@@ -151,16 +157,26 @@ pwsh tools/fetch-deps.ps1       # downloads LibRaw and nlohmann json, checks the
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.7.1-setup.exe
+```
+
+On a Mac with Apple silicon, macOS 26, Xcode 27 and PowerShell 7, the scripts fetch and build everything, Qt included:
+
+```bash
+bash tools/mac/fetch-tools.sh ~/otaru-mac   # CMake, Ninja, the Vulkan SDK, OpenMP and Qt, checked by their SHA-256
+pwsh tools/fetch-deps.ps1
+bash tools/mac/build.sh ~/otaru-mac         # build/release/dmg/OTARU-0.7.1-arm64.dmg
 ```
 
 ## Known limitations
 
-- Tested on one PC only: Windows 11 with an NVIDIA RTX 3080 Ti (12 GB). Smaller, AMD and Intel graphics cards are untested
-- The installer and the programs are not code-signed
+- Tested on one PC and one Mac only: Windows 11 with an NVIDIA RTX 3080 Ti (12 GB), and a MacBook Pro with M3 Pro (36 GB) and macOS 26.7.
+  Smaller, AMD and Intel graphics cards and other Macs are untested
+- On the Mac a slider follows the hand more slowly than on that PC: an exposure drag on that MacBook Pro takes about 70 ms a frame in Fit
+- The Windows installer, the Mac apps and the programs are not code-signed
 - The converter has been tested with catalogs made for the tests, not yet with a real Lightroom catalog; crop, rotation and orientation
   are not carried over
-- Folders at a network address (`\\server\folder`) are not supported yet; use a mapped drive letter
+- The Lightroom converter and `otaru-mcp.exe` do not take folders at a network address (`\\server\folder`); use a mapped drive letter there
 - HEIC can be opened but not exported
 
 ## Code signing policy
@@ -173,7 +189,8 @@ The installers are not signed yet. When signing starts, only an installer that G
 
 **Privacy.** This program will not transfer any information to other networked systems unless specifically requested by the user or the
 person installing or operating it. OTARU itself opens no network connection. If you register `otaru-mcp.exe` with an AI assistant, that
-assistant receives what it asks for ([what is sent and what is not](docs/otaru-mcp.md)), and its maker's privacy policy applies.
+assistant can search only the catalogs you allow in Settings › Catalogs AI Can See (none at first), and what it asks for, small pictures of your photos
+included, goes to its maker's servers (for Claude, Anthropic), whose privacy policy applies ([what is sent and what is not](docs/otaru-mcp.md)).
 
 ## Support
 
@@ -198,10 +215,11 @@ affiliated with or endorsed by the spektrafilm project.
 - Qt 6.11.3 (qtbase), LGPL-3.0, used as shared libraries; source: https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/
 - LibRaw, development version a8f6488f (LGPL-2.1 or CDDL-1.0)
 - nlohmann/json (MIT)
-- Pretendard 1.3.9 by Kil Hyung-jin (SIL Open Font License 1.1), the interface font (Regular, Medium, SemiBold and Light, the release's TrueType builds; Light for the menu bar, P9-R25), unmodified in `third_party/pretendard/` and built into `otaru.exe` (its licence in `fonts\pretendard\`); should it fail, Inter 4.1 by The Inter Project Authors and Noto Sans KR (Noto Sans CJK) by Adobe and Google (both SIL Open Font License 1.1, unmodified in `third_party/inter/`, `third_party/noto-sans-kr/`)
+- Pretendard 1.3.9 by Kil Hyung-jin (SIL Open Font License 1.1), the interface font (Regular, Medium, SemiBold and Light, the release's TrueType builds; Light for the menu bar, P9-R25), unmodified in `third_party/pretendard/` and built into `otaru.exe` (its licence in `fonts\pretendard\`); Pretendard JP 1.3.9 of the same release for Japanese and hanja (unmodified in `third_party/pretendard-jp/`); should Pretendard fail, Inter 4.1 by The Inter Project Authors (SIL Open Font License 1.1, unmodified in `third_party/inter/`) and Pretendard JP
 - Martian Mono 1.000 by Evil Martians (SIL Open Font License 1.1), the I info overlay's font and, Regular and Light, the English right panel's and Library | Develop's (P9-R25), unmodified in `third_party/martian-mono/` and built into `otaru.exe` (its licence in `fonts\martian-mono\`)
 - ICC profiles embedded, unmodified, in exports (P10-R24): Adobe RGB (1998) as Elle Stone's `ClayRGB-elle-V2-g22.icc` (CC BY-SA 3.0, https://github.com/ellelstone/elles_icc_profiles); Display P3 and ProPhoto RGB as saucecontrol's `DisplayP3-v2-micro.icc` and `ProPhoto-v2-micro.icc` (CC0 1.0, https://github.com/saucecontrol/Compact-ICC-Profiles); the Rec.709 (Gamma 2.4) and sRGB profiles are made by OTARU; their licences in `third_party/icc-licenses/` and beside the exe in `licenses\icc\`
-- GCC runtime libraries (GPL-3.0 with the GCC Runtime Library Exception) and winpthreads (MIT)
+- On Windows: GCC runtime libraries (GPL-3.0 with the GCC Runtime Library Exception) and winpthreads (MIT)
+- On the Mac: KosmicKrisp, a part of Mesa (MIT), the Vulkan loader (Apache-2.0) and LLVM's libomp (Apache-2.0 with LLVM Exceptions)
 
 ---
 
@@ -209,7 +227,7 @@ affiliated with or endorsed by the spektrafilm project.
 
 ## OTARU는?
 
-OTARU는 카메라 RAW 파일을 컬러 암실과 같은 순서로 처리하는 Windows 사진 앱입니다.
+OTARU는 카메라 RAW 파일을 컬러 암실과 같은 순서로 처리하는 Windows와 맥용 사진 앱입니다.
 빛이 가상의 네거티브를 노광하고, 네거티브를 현상하고, 확대기로 인화지에 옮기고,
 인화한 사진을 스캔합니다. 물리 모델과 필름 데이터의 많은 부분은 Andrea Volpato의
 [spektrafilm](https://github.com/andreavolpato/spektrafilm)에서 가져왔고, 앱의 결과는 spektrafilm을
@@ -255,12 +273,12 @@ C++와 Vulkan compute로 만들어서, 슬라이더를 끄는 동안에도 그�
 함께 설치되는 프로그램이 둘 있습니다.
 
 - **OTARU 카탈로그 변환** — Lightroom Classic 카탈로그나 XMP가 있는 폴더로 새 OTARU 카탈로그를 만듭니다. 원본은 읽기만 합니다
-- **`otaru-mcp.exe`** — AI 프로그램(MCP 클라이언트)이 카탈로그에서 사진을 찾고, 미리보기를 렌더하고, 지정한 한 폴더로 내보내게
+- **`otaru-mcp.exe`** — AI 프로그램(MCP 클라이언트)이 카탈로그들에서 사진을 찾고, 미리보기를 렌더하고, 지정한 한 폴더로 내보내게
   합니다. 열린 사진을 바꾸는 기능은 켜기 전까지 꺼져 있습니다([등록하는 법](docs/otaru-mcp.md))
 
 ## 조작
 
-같은 명령이 있으면 Lightroom Classic의 키를 따릅니다.
+같은 명령이 있으면 Lightroom Classic의 키를 따릅니다. 맥에서는 `Ctrl` 대신 Command, `Alt` 대신 Option을 씁니다.
 
 | 입력 | 결과 |
 | --- | --- |
@@ -295,10 +313,10 @@ C++와 Vulkan compute로 만들어서, 슬라이더를 끄는 동안에도 그�
 
 ## 기술 스택
 
-- C++20, [MinGW-w64 GCC 15.2](https://winlibs.com/), [CMake](https://cmake.org/), [Ninja](https://ninja-build.org/)
-- 필름 모델 계산: [Vulkan](https://www.vulkan.org/) 1.3 compute
+- C++20, 윈도우는 [MinGW-w64 GCC 15.2](https://winlibs.com/), 맥은 Apple clang 21, [CMake](https://cmake.org/), [Ninja](https://ninja-build.org/)
+- 필름 모델 계산: [Vulkan](https://www.vulkan.org/) 1.3 compute. 맥에서는 Mesa의 [KosmicKrisp](https://docs.mesa3d.org/drivers/kosmickrisp.html)가 Metal로 옮깁니다
 - 화면: [Qt 6.11](https://www.qt.io/) Widgets (LGPL-3.0, 공유 라이브러리)
-- RAW 디코드: [LibRaw](https://www.libraw.org/) 0.23.0-Snapshot202611 (commit a8f6488f), 저장 미리보기: [libjxl](https://github.com/libjxl/libjxl)
+- RAW 디코드: [LibRaw](https://www.libraw.org/) 0.23.0-Snapshot202611 (commit a8f6488f)
 - 설치 프로그램: [Inno Setup](https://jrsoftware.org/isinfo.php) 7
 
 ## 프로젝트 구조
@@ -319,11 +337,17 @@ docs/         # 화면 그림, MCP 서버 등록하는 법
 
 ## 시작하기
 
-[Releases](https://github.com/frwks-studio/otaru/releases)에서 `OTARU-0.1.2-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
+쓰는 법은 [사용 설명서](docs/manual.ko.md)에 있습니다.
+
+**윈도우.** [Releases](https://github.com/frwks-studio/otaru/releases)에서 `OTARU-0.7.1-setup.exe`를 받아 실행합니다. 64비트 Windows 10(1809) 이상과,
 드라이버가 Vulkan 1.3을 지원하는 그래픽카드가 필요합니다. 설치 파일에 아직 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수
 있습니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오. 옆에 있는 `.sha256` 파일로 받은 파일을 확인할 수 있습니다. 제거해도 카탈로그, 프리셋, 설정은 그대로 남습니다.
 
-직접 빌드하려면 Qt 6.11.3(qtbase만)을 같은 MinGW-w64 GCC 15.2 UCRT로 소스에서 빌드해야 합니다. Qt 공식 MinGW 패키지는 다른
+**맥.** `OTARU-0.7.1-arm64.dmg`를 받아 열고, OTARU를 Applications로 끌어다 놓습니다. OTARU 카탈로그 변환(OTARU Catalog Converter)도 쓰시려면 함께
+옮깁니다. Apple 칩이 든 맥과 macOS 26 이상이 필요합니다. Apple 개발자 서명과 공증이 없어서 macOS가 첫 실행을 막습니다. **완료**를 누른 다음
+**시스템 설정 › 개인정보 보호 및 보안**을 열고 아래로 내려가, OTARU에 관한 글 옆의 **그래도 열기**를 누르십시오. 앱마다 한 번만 하면 됩니다.
+
+윈도우에서 직접 빌드하려면 Qt 6.11.3(qtbase만)을 같은 MinGW-w64 GCC 15.2 UCRT로 소스에서 빌드해야 합니다. Qt 공식 MinGW 패키지는 다른
 런타임을 씁니다. 프리셋은 환경 변수 `OTARU_TOOLS`가 가리키는 폴더에서 `mingw64`, `ninja`, `Qt/6.11.3-gcc15`를 찾습니다.
 
 ```powershell
@@ -337,16 +361,26 @@ pwsh tools/fetch-deps.ps1       # LibRaw와 nlohmann json을 받고 SHA-256을 �
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
-pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
+pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.7.1-setup.exe
+```
+
+Apple 칩이 든 맥에서는 macOS 26, Xcode 27, PowerShell 7이 있으면 스크립트가 Qt까지 모두 받아서 빌드합니다.
+
+```bash
+bash tools/mac/fetch-tools.sh ~/otaru-mac   # CMake, Ninja, Vulkan SDK, OpenMP, Qt. SHA-256을 확인합니다
+pwsh tools/fetch-deps.ps1
+bash tools/mac/build.sh ~/otaru-mac         # build/release/dmg/OTARU-0.7.1-arm64.dmg
 ```
 
 ## 알려진 제한
 
-- PC 한 대에서만 시험했습니다: Windows 11, NVIDIA RTX 3080 Ti(12 GB). 메모리가 더 작은 그래픽카드와 AMD, Intel은 시험하지 않았습니다
-- 설치 파일과 프로그램에 코드 서명이 없습니다
+- PC 한 대와 맥 한 대에서만 시험했습니다: Windows 11과 NVIDIA RTX 3080 Ti(12 GB), MacBook Pro M3 Pro(36 GB)와 macOS 26.7.
+  메모리가 더 작은 그래픽카드와 AMD, Intel, 다른 맥은 시험하지 않았습니다
+- 맥에서는 슬라이더가 위의 PC보다 느리게 따라옵니다. 그 MacBook Pro의 맞춤 보기에서 노출을 끌 때 한 프레임에 약 70ms가 걸립니다
+- 윈도우 설치 파일과 맥 앱, 프로그램에 코드 서명이 없습니다
 - 변환 도구는 시험용으로 만든 카탈로그로만 확인했고, 진짜 Lightroom 카탈로그로는 아직 확인하지 못했습니다. 자르기, 회전, 방향은
   옮기지 않습니다
-- 네트워크 주소(`\\서버\폴더`)로 된 폴더는 아직 지원하지 않습니다. 드라이브 문자로 연결해 쓰십시오
+- Lightroom 변환 도구와 `otaru-mcp.exe`는 네트워크 주소(`\\서버\폴더`)로 된 폴더를 받지 않습니다. 그때는 드라이브 문자로 연결해 쓰십시오
 - HEIC는 열 수 있지만 HEIC로 내보내지는 못합니다
 
 ## 코드 서명 정책
@@ -358,8 +392,9 @@ pwsh tools/make-installer.ps1   # build/release/installer/OTARU-0.1.2-setup.exe
 - 다른 사람이 보낸 변경은 담당자가 검토한 뒤에 합칩니다
 
 **개인정보.** 이 프로그램은 사용자나 설치·운영하는 사람이 직접 요청하지 않는 한 어떤 정보도 네트워크의 다른 시스템으로 보내지
-않습니다. OTARU 자체는 네트워크에 연결하지 않습니다. `otaru-mcp.exe`를 AI 도우미에 등록하면 그 도우미가 요청한 내용을 받으며
-([보내는 것과 보내지 않는 것](docs/otaru-mcp.md)), 그 도우미를 만든 회사의 개인정보 정책이 적용됩니다.
+않습니다. OTARU 자체는 네트워크에 연결하지 않습니다. `otaru-mcp.exe`를 AI 도우미에 등록하면, 설정 › AI가 볼 수 있는 카탈로그에서
+허용한 카탈로그만 찾을 수 있습니다(처음에는 없음). 도우미가 요청한 내용은 사진의 작은 그림까지 그 회사의 서버로 가며(Claude는 Anthropic),
+그 회사의 개인정보 정책이 적용됩니다([보내는 것과 보내지 않는 것](docs/otaru-mcp.md)).
 
 ## 후원
 
@@ -384,10 +419,11 @@ LUT는 CC BY-SA 4.0과 spektrafilm 데이터 라이선스를 따릅니다. OTARU
 - Qt 6.11.3 (qtbase), LGPL-3.0, 공유 라이브러리로 사용합니다. 소스: https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/
 - LibRaw, development version a8f6488f (LGPL-2.1 또는 CDDL-1.0)
 - nlohmann/json (MIT)
-- 길형진의 Pretendard 1.3.9 (SIL Open Font License 1.1): 화면 글꼴(Regular, Medium, SemiBold, Light. 넷 다 릴리스의 TrueType 파일, Light는 메뉴 막대에, P9-R25), `third_party/pretendard/`에 고치지 않고 두고 `otaru.exe` 안에 넣음(라이선스는 `fonts\pretendard\`). 이것을 쓰지 못하면 영문은 The Inter Project Authors의 Inter 4.1, 한글은 Adobe·Google의 Noto Sans KR(Noto Sans CJK)로 그림(둘 다 SIL Open Font License 1.1, `third_party/inter/`, `third_party/noto-sans-kr/`에 고치지 않고 둠)
+- 길형진의 Pretendard 1.3.9 (SIL Open Font License 1.1): 화면 글꼴(Regular, Medium, SemiBold, Light. 넷 다 릴리스의 TrueType 파일, Light는 메뉴 막대에, P9-R25), `third_party/pretendard/`에 고치지 않고 두고 `otaru.exe` 안에 넣음(라이선스는 `fonts\pretendard\`). 일본어와 한자는 같은 릴리스의 Pretendard JP 1.3.9로 그림(`third_party/pretendard-jp/`에 고치지 않고 둠). Pretendard를 쓰지 못하면 영문은 The Inter Project Authors의 Inter 4.1(SIL Open Font License 1.1, `third_party/inter/`에 고치지 않고 둠), 한글은 Pretendard JP로 그림
 - Evil Martians의 Martian Mono 1.000 (SIL Open Font License 1.1): I 정보 표시 글꼴, 그리고 Regular와 Light로 영어 오른쪽 패널과 Library | Develop의 글꼴(P9-R25), `third_party/martian-mono/`에 고치지 않고 두고 `otaru.exe` 안에 넣음(라이선스는 `fonts\martian-mono\`)
 - 내보낸 파일에 고치지 않고 넣는 ICC 프로필(P10-R24): Adobe RGB (1998)은 Elle Stone의 `ClayRGB-elle-V2-g22.icc`(CC BY-SA 3.0, https://github.com/ellelstone/elles_icc_profiles), Display P3와 ProPhoto RGB는 saucecontrol의 `DisplayP3-v2-micro.icc`와 `ProPhoto-v2-micro.icc`(CC0 1.0, https://github.com/saucecontrol/Compact-ICC-Profiles). Rec.709 (Gamma 2.4)와 sRGB 프로필은 OTARU가 만듭니다. 라이선스는 `third_party/icc-licenses/`와 exe 옆 `licenses\icc\`
-- GCC 런타임 라이브러리(GPL-3.0, GCC Runtime Library Exception 포함)와 winpthreads (MIT)
+- 윈도우: GCC 런타임 라이브러리(GPL-3.0, GCC Runtime Library Exception 포함)와 winpthreads (MIT)
+- 맥: Mesa의 일부인 KosmicKrisp(MIT), Vulkan 로더(Apache-2.0), LLVM의 libomp(Apache-2.0, LLVM Exceptions 포함)
 
 ---
 

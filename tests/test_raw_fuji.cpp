@@ -8,7 +8,9 @@
 
 #include <libraw/libraw.h>
 #include <nlohmann/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cmath>

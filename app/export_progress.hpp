@@ -31,7 +31,8 @@ bool export_window_stays(const BatchResult& r);
 class ExportProgress : public QDialog {
 public:
     explicit ExportProgress(QWidget* parent);
-    void offer_background();                 // [Run in Background]: on only while photos are being made; pressed once, then gone
+    // [Run in Background]: on once photos are being made, also while the run stops (a write to a dead network can hold that up); pressed once, then gone
+    void offer_background();
     void show_preparing(size_t done, size_t total);
     void show_progress(const BatchProgress&);
     void show_stopping();                    // kept through the run's last progress

@@ -4,9 +4,14 @@
 // Argument: the CC0 RAW folder (decode_same_any_threads; without it that part says so).
 #include <omp.h>
 
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
+#else
+#include <mach/mach.h>
+#include <pthread/qos.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -355,6 +360,8 @@ void workers_by_cores() {   // task 5: that many decode and write at one time, a
     }
 }
 
+#ifdef _WIN32
+bool lowest_priority() { return GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_LOWEST; }
 int threads_now() {   // of this process
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     THREADENTRY32 e{};
@@ -364,6 +371,22 @@ int threads_now() {   // of this process
     CloseHandle(snap);
     return n;
 }
+#else
+bool lowest_priority() {   // what lowest_thread_priority sets; a QThread started low takes no QoS class and is below the default (31) instead
+    int policy = 0;
+    sched_param p{};
+    pthread_getschedparam(pthread_self(), &policy, &p);
+    return qos_class_self() == QOS_CLASS_UTILITY || p.sched_priority < 31;
+}
+int threads_now() {   // of this process
+    thread_act_array_t list;
+    mach_msg_type_number_t n = 0;
+    if (task_threads(mach_task_self(), &list, &n) != KERN_SUCCESS) return 0;
+    for (mach_msg_type_number_t i = 0; i < n; ++i) mach_port_deallocate(mach_task_self(), list[i]);
+    vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(list), n * sizeof *list);
+    return int(n);
+}
+#endif
 void xtrans_threads() {   // I1: more threads for an X-Trans decode alone, all of the lowest priority, no one else's setting changed, none left behind
     CHECK(batch_decode_threads(false, 24) == 1 && batch_decode_threads(true, 24) == 6 && batch_decode_threads(true, 64) == 8);
     CHECK(batch_decode_threads(true, 2) == 1 && batch_decode_threads(true, 0) == 1);
@@ -383,7 +406,7 @@ void xtrans_threads() {   // I1: more threads for an X-Trans decode alone, all o
             std::atomic<int> low{0};
             for (int region = 0; region < 3; ++region)   // LibRaw has several in a decode
 #pragma omp parallel
-                low += GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_LOWEST;
+                low += lowest_priority();
             wrong += low != 3 * n || omp_get_max_threads() != n;
             return decode(p);
         };
@@ -544,9 +567,13 @@ void metered_not_saved() {
 }
 
 void writer_rechecks_run() {
+#ifdef _WIN32
     CHECK(plain_folder(L"\\\\server\\share\\a\\.\\b\\..\\c") == fs::path(L"\\\\server\\share\\a\\c"));   // the text alone: nothing asks the network
     CHECK(plain_folder(L"//server/share/a/.").native() == L"\\\\server\\share\\a\\");
     CHECK(plain_folder(L"C:\\a\\.\\b\\..\\c") == fs::path(L"C:\\a\\c"));
+#else
+    CHECK(plain_folder("/a/./b/../c") == fs::path("/a/c"));
+#endif
     {   // a file made after the names were decided, and the next name is the run's own
         const fs::path d = fresh("recheck");
         Rig r;

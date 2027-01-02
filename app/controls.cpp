@@ -399,7 +399,7 @@ const std::vector<Section>& panel_sections() {
              {"stamp_active", Str::On, Toggle, 0, 1, 1, 0},
              {"stamp_camera", Str::StampCamera, Choice, 0, 3, 1, 0},
              {"stamp_format", Str::StampFormat, Choice, 0, 2, 1, 0},
-             {"stamp_corner", Str::StampCorner, Choice, 0, 4, 1, 0},
+             {"stamp_corner", Str::StampCorner, Choice, 0, 1, 1, 0},
              {"stamp_size", Str::StampSize, Slider, 0.5, 3, 0.05, 1},
              {"stamp_ev", Str::StampBrightness, Slider, -2, 8, 0.25, 2.5, Scale::Linear, Str::UnitEv},
          }},

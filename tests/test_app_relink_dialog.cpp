@@ -36,7 +36,9 @@
 #include "app/theme.hpp"
 #include "app/thumb_strip.hpp"
 #include "app/thumbs.hpp"
+#include "engine/paths.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 namespace fs = std::filesystem;
@@ -141,7 +143,8 @@ QPushButton* button(const RelinkDialog& d, const char* name) { return d.findChil
 QString text_of(const QLabel* l) { return l->text(); }
 QString text(Str s) { return qtr(s); }
 
-const fs::path kOld = L"Z:\\gone\\trip";
+const fs::path kOld = here(L"Z:\\gone\\trip");
+std::wstring text_of_path(const wchar_t* p) { return std::wstring(otaru::wide(fs::path(here(p)))); }   // as ThumbStrip::set_missing takes it
 
 // ---- the badge ----
 
@@ -154,7 +157,7 @@ struct StripFixture {
     }
 };
 
-PhotoRef ref(const wchar_t* path, uint32_t copy = 0) { return PhotoRef{fs::path(path), 1000, 2000, copy}; }
+PhotoRef ref(const wchar_t* path, uint32_t copy = 0) { return PhotoRef{fs::path(here(path)), 1000, 2000, copy}; }
 
 QColor pixel_at(const QImage& img, double x, double y) {
     const double r = img.devicePixelRatio();
@@ -182,7 +185,7 @@ bool has_white_glyph(const QImage& img, const Box& b) {
 void test_badge_drawn() {
     StripFixture f;
     f.strip.set_photos({ref(L"C:\\t\\a.ARW"), ref(L"C:\\t\\b.ARW"), ref(L"C:\\t\\c.ARW")});
-    f.strip.set_missing({fs::path(L"C:\\t\\b.ARW").native()});
+    f.strip.set_missing({text_of_path(L"C:\\t\\b.ARW")});
     const QImage img = f.strip.grab().toImage();
     const Box bb = missing_badge_box(f.strip.cell_rect(1));
     CHECK(has_danger(img, bb));
@@ -194,7 +197,7 @@ void test_badge_drawn() {
     CHECK(bb.x + bb.w <= cell.x + cell.w && bb.y >= cell.y && bb.w == theme::kBadge && bb.h == theme::kBadge);
     CHECK(bb.y + bb.h <= edited.y);
     // set_missing again: repainted, the old mark gone
-    f.strip.set_missing({fs::path(L"C:\\t\\c.ARW").native()});
+    f.strip.set_missing({text_of_path(L"C:\\t\\c.ARW")});
     const QImage img2 = f.strip.grab().toImage();
     CHECK(!has_danger(img2, missing_badge_box(f.strip.cell_rect(1))));
     CHECK(has_danger(img2, missing_badge_box(f.strip.cell_rect(2))));
@@ -206,14 +209,14 @@ void test_badge_drawn() {
 void test_badge_normal_path() {
     StripFixture f;
     f.strip.set_photos({ref(L"c:/t/a.ARW")});
-    f.strip.set_missing({fs::path(L"C:\\t\\a.ARW").native()});
+    f.strip.set_missing({text_of_path(L"C:\\t\\a.ARW")});
     CHECK(has_danger(f.strip.grab().toImage(), missing_badge_box(f.strip.cell_rect(0))));
 }
 
 void test_badge_copy() {
     StripFixture f;
     f.strip.set_photos({ref(L"C:\\t\\a.ARW"), ref(L"C:\\t\\a.ARW", 1), ref(L"C:\\t\\b.ARW")});
-    f.strip.set_missing({fs::path(L"C:\\t\\a.ARW").native()});
+    f.strip.set_missing({text_of_path(L"C:\\t\\a.ARW")});
     const QImage img = f.strip.grab().toImage();
     CHECK(has_danger(img, missing_badge_box(f.strip.cell_rect(0))));
     CHECK(has_danger(img, missing_badge_box(f.strip.cell_rect(1))));   // the copy of a missing master
@@ -229,7 +232,7 @@ void test_badge_with_edited() {
     marks.set(photo_key(photos[0]), true, "");
     f.strip.set_marks(&marks);
     f.strip.set_photos(photos);
-    f.strip.set_missing({fs::path(L"C:\\t\\a.ARW").native()});
+    f.strip.set_missing({text_of_path(L"C:\\t\\a.ARW")});
     const QImage img = f.strip.grab().toImage();
     const Box cell = f.strip.cell_rect(0), top = missing_badge_box(cell), bottom = badge_box(cell);
     CHECK(has_danger(img, top));
@@ -571,7 +574,7 @@ void design(const QString& folder, const fs::path& base) {
                 strip.resize(4 * (strip.cell() + 12) + 16, strip.cell() + theme::kCellFooter + 24);
                 strip.set_photos(photos);
                 strip.set_current(0);
-                strip.set_missing({fs::path(L"C:\\Trip\\DSC01003.ARW").native(), fs::path(L"C:\\Trip\\DSC01004.ARW").native()});
+                strip.set_missing({text_of_path(L"C:\\Trip\\DSC01003.ARW"), text_of_path(L"C:\\Trip\\DSC01004.ARW")});
                 save(strip, "grid_cells", lang, th);
             }
         }

@@ -13,6 +13,7 @@
 #include "app/photo_filter.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru::app;
 
@@ -491,7 +492,7 @@ void test_search_words() {
 }
 
 void test_text_match() {
-    const SearchFacts f = search_facts(L"C:\\p\\DSC0001.ARW", kyoto_meta());
+    const SearchFacts f = search_facts(here(L"C:\\p\\DSC0001.ARW"), kyoto_meta());
     CHECK(f.name == L"dsc0001.arw" && f.type == L"arw" && f.keywords.size() == 2 && f.keywords[0] == L"japan > kyoto");
     for (const wchar_t* t : {L"dsc0001", L"arw", L"KYOTO temple", L"japan"}) {
         PhotoFilter p;
@@ -657,7 +658,7 @@ IndexEntry taken_on(const char* date) {
 void test_rules_match() {
     using F = RuleField;
     using O = RuleOp;
-    const SearchFacts f = search_facts(L"C:\\p\\DSC.ARW", kyoto_meta());
+    const SearchFacts f = search_facts(here(L"C:\\p\\DSC.ARW"), kyoto_meta());
     PhotoState s = state_with(&f, PhotoMeta{4, Flag::Pick, Label::Red});
     s.edited = true;
     s.film = "kodak_portra_400";

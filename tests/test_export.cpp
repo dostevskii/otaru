@@ -15,9 +15,14 @@
 #include "export/icc.hpp"
 #include "export/image_writer.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
 #include <wincodec.h>
+#else
+#include "picture_mac.hpp"
+#include <CommonCrypto/CommonDigest.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +43,11 @@ using otaru::raw::ExifTags;
 
 static std::string sha256_hex(const std::vector<uint8_t>& data) {
     uint8_t digest[32] = {};
+#ifdef _WIN32
     CHECK(BCRYPT_SUCCESS(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, PUCHAR(data.data()), ULONG(data.size()), digest, 32)));
+#else
+    CC_SHA256(data.data(), CC_LONG(data.size()), digest);
+#endif
     static const char* hex = "0123456789ABCDEF";
     std::string s;
     for (uint8_t b : digest) s += hex[b >> 4], s += hex[b & 15];
@@ -92,6 +101,7 @@ static ExifTags synthetic_exif() {
 }
 
 // ---- WIC read-back
+#ifdef _WIN32
 template <class T>
 struct Rel {
     T* p = nullptr;
@@ -153,12 +163,47 @@ static long long int_tag(Opened& o, bool ifd0, unsigned id) {
     if (pv.v.vt == VT_UI4) return pv.v.ulVal;
     return -2;
 }
+#else   // the tags through wic::read_text (image_read_posix.cpp), the codes through ImageIO
+struct Pv {
+    std::string text;
+};
+struct Opened {
+    fs::path file;
+    picture::Codes codes;
+    int w = 0, h = 0;
+    bool jpeg = false;
+};
+static void open(Opened& o, const fs::path& p, bool jpeg) {
+    o.file = p, o.jpeg = jpeg, o.codes = picture::read(p), o.w = o.codes.w, o.h = o.codes.h;
+}
+static bool meta(Opened& o, bool ifd0, unsigned id, Pv& pv) {
+    const auto t = otaru::wic::read_text(o.file, std::wstring(o.jpeg ? L"/app1/ifd" : L"/ifd") + (ifd0 ? L"" : L"/exif") + L"/{ushort=" + std::to_wstring(id) + L"}");
+    if (t) pv.text = fs::path(*t).string();
+    return t.has_value();
+}
+static std::string str_tag(Opened& o, bool ifd0, unsigned id) {
+    Pv pv;
+    return meta(o, ifd0, id, pv) ? pv.text : "<missing>";
+}
+static std::vector<std::string> rat_tag(Opened& o, unsigned id) {   // "n/d,n/d"
+    std::vector<std::string> out(1);
+    for (char c : str_tag(o, false, id))
+        if (c == ',') out.emplace_back();
+        else out.back() += c;
+    return out;
+}
+static long long int_tag(Opened& o, bool ifd0, unsigned id) {
+    Pv pv;
+    return meta(o, ifd0, id, pv) ? std::stoll(pv.text) : -1;
+}
+#endif
 
 static void check_file(const fs::path& p, bool jpeg, int w, int h, const std::vector<uint8_t>& icc, const std::vector<float>& rgb) {
     Opened o;
     open(o, p, jpeg);
     CHECK_EQ(int(o.w), w);
     CHECK_EQ(int(o.h), h);
+#ifdef _WIN32
     CHECK(IsEqualGUID(o.fmt, jpeg ? GUID_WICPixelFormat24bppBGR : GUID_WICPixelFormat48bppRGB));
 
     UINT n = 0;
@@ -176,6 +221,10 @@ static void check_file(const fs::path& p, bool jpeg, int w, int h, const std::ve
         CHECK(SUCCEEDED(cc->GetProfileBytes(len, bytes.data(), &len)));
         CHECK(bytes == icc);
     }
+#else
+    CHECK_EQ(o.codes.bits, jpeg ? 8 : 16);
+    CHECK(otaru::wic::read_icc(p) == icc);
+#endif
 
     CHECK_EQ(str_tag(o, true, 0x010F), std::string("TESTMAKE"));
     CHECK_EQ(str_tag(o, true, 0x0110), std::string("TESTMODEL"));
@@ -207,7 +256,12 @@ static void check_file(const fs::path& p, bool jpeg, int w, int h, const std::ve
 
     if (!jpeg) {   // 48bpp RGB, exactly lround(clip(v) * 65535)
         std::vector<uint16_t> px(size_t(w) * h * 3);
+#ifdef _WIN32
         CHECK(SUCCEEDED(o.fr->CopyPixels(nullptr, UINT(w) * 6, UINT(px.size() * 2), reinterpret_cast<BYTE*>(px.data()))));
+#else
+        CHECK_EQ(o.codes.px.size(), px.size() * 2);
+        if (o.codes.px.size() == px.size() * 2) std::memcpy(px.data(), o.codes.px.data(), px.size() * 2);
+#endif
         size_t bad = 0;
         for (size_t i = 0; i < px.size(); ++i) {
             const double v = rgb[i] > 0.0f ? std::min(double(rgb[i]), 1.0) : 0.0;   // NaN -> 0
@@ -417,7 +471,9 @@ void run(const fs::path& dir) {
 }  // namespace masks
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+#endif
 
     const auto icc = otaru::icc_srgb_v2();
     CHECK_EQ(icc.size(), size_t(2524));
@@ -514,7 +570,12 @@ int main(int argc, char** argv) {
             Opened o;
             open(o, dir / (jpeg ? "nan.jpg" : "nan.tif"), jpeg);
             std::vector<uint8_t> px(size_t(nw) * nh * (jpeg ? 3 : 6), 0xFF);
+#ifdef _WIN32
             CHECK(SUCCEEDED(o.fr->CopyPixels(nullptr, UINT(nw) * (jpeg ? 3 : 6), UINT(px.size()), px.data())));
+#else
+            CHECK_EQ(o.codes.px.size(), px.size());
+            px = o.codes.px;
+#endif
             CHECK(std::all_of(px.begin(), px.end(), [](uint8_t b) { return b == 0; }));
         }
     }
@@ -540,6 +601,8 @@ int main(int argc, char** argv) {
 
     masks::run(dir);   // plan 24 task 6 (GPU)
 
+#ifdef _WIN32
     CoUninitialize();
+#endif
     return check_result();
 }

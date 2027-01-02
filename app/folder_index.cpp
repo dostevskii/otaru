@@ -151,7 +151,7 @@ FolderIndex::~FolderIndex() {
 }
 
 FolderIndex::Shard& FolderIndex::shard_of(const fs::path& folder) const {
-    auto& slot = shards_[folder.native()];
+    auto& slot = shards_[wide(folder)];
     if (slot) return *slot;
     slot = std::make_unique<Shard>();
     Shard& s = *slot;
@@ -174,7 +174,7 @@ FolderIndex::Shard& FolderIndex::shard_of(const fs::path& folder) const {
 std::optional<IndexEntry> FolderIndex::get(const PhotoRef& photo) const {
     const std::lock_guard lock(m_);
     const Shard& s = shard_of(photo.path.parent_path());
-    const auto it = s.by_name.find(photo.path.filename().native());
+    const auto it = s.by_name.find(wide(photo.path.filename()));
     if (it == s.by_name.end() || it->second.photo.size != photo.size || it->second.photo.mtime_ms != photo.mtime_ms) return std::nullopt;
     return it->second;
 }
@@ -187,7 +187,7 @@ void FolderIndex::want(const std::vector<PhotoRef>& photos, bool foreground) {
         std::vector<PhotoRef> todo;
         for (const PhotoRef& p : photos) {
             const Shard& s = shard_of(p.path.parent_path());
-            const auto it = s.by_name.find(p.path.filename().native());
+            const auto it = s.by_name.find(wide(p.path.filename()));
             if (it == s.by_name.end() || it->second.photo.size != p.size || it->second.photo.mtime_ms != p.mtime_ms) todo.push_back(p);
         }
         job_ = Job{job_.gen + 1, std::move(todo), 0, 0, false};
@@ -241,7 +241,7 @@ void FolderIndex::work() {
             const std::lock_guard lock(m_);
             if (entry) {
                 Shard& s = shard_of(ref.path.parent_path());
-                s.by_name[ref.path.filename().native()] = std::move(*entry);
+                s.by_name[wide(ref.path.filename())] = std::move(*entry);
                 s.dirty = true;
                 flush = ++since_write_ >= std::max(kWriteEvery, s.by_name.size() / 4);   // the whole shard is written: a big folder's less often
             }

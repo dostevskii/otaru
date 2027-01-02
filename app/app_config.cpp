@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -14,6 +15,7 @@
 #include "app/catalog.hpp"   // kRecentCatalogs
 #include "app/export_presets.hpp"   // export_settings_json, export_settings_from_json
 #include "app/save_file.hpp"
+#include "app/view.hpp"   // kZoomLevels
 #include "engine/paths.hpp"
 
 namespace otaru::app {
@@ -88,7 +90,7 @@ AppConfig load_app_config(const fs::path& file) {
     if (const int i = choice(j, "theme", kThemes); i >= 0) c.theme = theme::ThemeName(i);
     if (const int i = choice(j, "surround_dark_gray", kSurrounds); i >= 0) c.surround_dark_gray = theme::Surround(i);
     if (const int i = choice(j, "surround_light_gray", kSurrounds); i >= 0) c.surround_light_gray = theme::Surround(i);
-    if (const auto it = j.find("click_zoom"); it != j.end() && it->is_number_integer() && *it == 300) c.click_zoom = 3;
+    if (const auto it = j.find("click_zoom"); it != j.end() && it->is_number_integer()) c.click_zoom = zoom_level(it->get<int>()).value_or(1);
     if (const int i = choice(j, "info_overlay", kOverlays); i >= 0) c.info_overlay = InfoOverlay(i);
     // P9-R25 (the Figma spec's question 11, ruled): kOldRightWidth, the default before, is read as unset, so the card
     // opens at the new kRightPanelWidth. ponytail: by value, no version key; a card dragged to exactly 360 since also
@@ -103,6 +105,13 @@ AppConfig load_app_config(const fs::path& file) {
     if (const auto it = j.find("carry_settings"); it != j.end() && it->is_boolean()) c.carry_settings = it->get<bool>();
     if (const auto it = j.find("auto_exposure"); it != j.end() && it->is_boolean()) c.auto_exposure = it->get<bool>();
     if (const auto it = j.find("ai_control"); it != j.end() && it->is_boolean()) c.ai_control = it->get<bool>();
+    if (const auto it = j.find("network_places"); it != j.end() && it->is_array())
+        for (const nlohmann::json& e : *it)
+            if (e.is_string() && e != "") c.network_places.push_back(widen(e.get<std::string>()));
+    if (const auto it = j.find("ai_all_catalogs"); it != j.end() && it->is_boolean()) c.ai_all_catalogs = it->get<bool>();
+    if (const auto it = j.find("ai_catalogs"); it != j.end() && it->is_array())
+        for (const nlohmann::json& e : *it)
+            if (e.is_string() && e != "") c.ai_catalogs.push_back(widen(e.get<std::string>()));
     if (const int i = choice(j, "guide", kGuides); i >= 0) c.guide = Guide(i);
     if (const auto it = j.find("guide_turn");
         it != j.end() && it->is_number_integer() && *it >= 0 && *it <= 7)
@@ -222,6 +231,23 @@ AppConfig load_app_config(const fs::path& file) {
 
 std::string last_photo_key(const fs::path& catalog) { return narrow(catalog.wstring()); }
 
+std::vector<fs::path> opened_catalogs(const AppConfig& c) {
+    std::vector<fs::path> dirs{c.last_catalog}, out;
+    dirs.insert(dirs.end(), c.recent_catalogs.begin(), c.recent_catalogs.end());
+    for (const auto& [dir, photo] : c.last_photos) dirs.push_back(widen(dir));   // last_photo_key's text
+    dirs.insert(dirs.end(), c.ai_catalogs.begin(), c.ai_catalogs.end());
+    std::set<std::wstring> seen;
+    for (const fs::path& d : dirs)
+        if (!d.empty() && d.is_absolute() && !network_path(d))
+            if (fs::path dir = normal_path(d); seen.insert(fold_case(dir.wstring())).second) out.push_back(std::move(dir));
+    return out;
+}
+
+bool ai_may_see(const AppConfig& c, const fs::path& catalog) {
+    const auto key = [](const fs::path& p) { return fold_case(normal_path(p).wstring()); };
+    return c.ai_all_catalogs || std::any_of(c.ai_catalogs.begin(), c.ai_catalogs.end(), [&](const fs::path& p) { return !network_path(p) && key(p) == key(catalog); });
+}
+
 void save_app_config(const fs::path& file, const AppConfig& c) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
@@ -237,13 +263,18 @@ void save_app_config(const fs::path& file, const AppConfig& c) {
     j["theme"] = kThemes[size_t(c.theme)];
     j["surround_dark_gray"] = kSurrounds[size_t(c.surround_dark_gray)];
     j["surround_light_gray"] = kSurrounds[size_t(c.surround_light_gray)];
-    j["click_zoom"] = c.click_zoom == 3 ? 300 : 100;
+    j["click_zoom"] = zoom_percent(c.click_zoom);
     j["info_overlay"] = kOverlays[size_t(c.info_overlay)];
     j["right_width"] = c.right_width;
     j["scope_plot"] = c.scope_plot;
     j["carry_settings"] = c.carry_settings;
     j["auto_exposure"] = c.auto_exposure;
     j["ai_control"] = c.ai_control;
+    j["network_places"] = nlohmann::json::array();
+    for (const std::wstring& p : c.network_places) j["network_places"].push_back(narrow(p));
+    j["ai_all_catalogs"] = c.ai_all_catalogs;
+    j["ai_catalogs"] = nlohmann::json::array();
+    for (const fs::path& p : c.ai_catalogs) j["ai_catalogs"].push_back(narrow(p.wstring()));
     j["guide"] = kGuides[size_t(c.guide)];
     j["guide_turn"] = c.guide_turn;
     j["grid_cells"] = c.grid_cells;

@@ -1,7 +1,6 @@
 #include "app/export_presets.hpp"
 
 #include <algorithm>
-#include <cwctype>
 #include <iterator>
 #include <stdexcept>
 
@@ -12,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"
 
@@ -52,14 +52,6 @@ void ranged(const Json& j, const char* key, double lo, double hi, bool whole, T&
     if (v >= lo && v <= hi) into = T(v);
 }
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
-std::wstring trimmed(const std::wstring& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::iswspace(wint_t(s[a]))) ++a;
-    while (b > a && std::iswspace(wint_t(s[b - 1]))) --b;
-    return s.substr(a, b - a);
-}
-QString folded(const std::wstring& s) { return QString::fromStdWString(s).toCaseFolded(); }
 bool name_ok(const std::wstring& n) { return !n.empty() && n.size() <= ExportPresetStore::kMaxName; }
 
 bool builtin_id(const std::string& id) { return id.starts_with("builtin-"); }

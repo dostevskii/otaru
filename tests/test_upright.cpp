@@ -426,7 +426,7 @@ int main() {
     {   // guided_bits: Guided's U is the bits of before the widened fit
         const uint64_t h = guided_hash();
         std::printf("guided_bits: 0x%016llx\n", (unsigned long long)h);
-        CHECK(h == kGuidedBits);
+        CHECK(!kRecordedHere || h == kGuidedBits);
     }
 
     {   // acts_solved (P21b-R2)

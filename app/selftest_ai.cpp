@@ -76,7 +76,7 @@ struct Told {   // a tool's answer
 class Mcp {
 public:
     Mcp(const fs::path& catalog, const fs::path& config) {
-        p_.start(QCoreApplication::applicationDirPath() + QStringLiteral("/otaru-mcp.exe"),
+        p_.start(QCoreApplication::applicationDirPath() + QLatin1Char('/') + QString::fromStdWString(kMcpProgram),
                  {QStringLiteral("--catalog"), QString::fromStdWString(catalog.wstring()), QStringLiteral("--config"), QString::fromStdWString(config.wstring())});
     }
     ~Mcp() {
@@ -93,7 +93,7 @@ public:
     Told hear() {
         Told t;
         auto last = Clock::now();
-        while (!text_.contains('\n') && Clock::now() - start_ < std::chrono::seconds(20)) {
+        while (!text_.contains('\n') && p_.state() != QProcess::NotRunning && Clock::now() - start_ < std::chrono::seconds(20)) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
             text_ += p_.readAllStandardOutput();
             t.gap = std::max(t.gap, ms_of(Clock::now() - last));
@@ -190,7 +190,7 @@ int selftest_ai(const Options& o) {
         clean_data_dir(other, root);
         std::error_code ec;
         for (const fs::path& f : {app_json, presets_file, scratch}) fs::remove(f, ec);
-        if (outdir.native().starts_with(root.native())) fs::remove_all(outdir, ec);
+        if (wide(outdir).starts_with(wide(root))) fs::remove_all(outdir, ec);
     };
     tidy();
     const auto cc0_before = listing(cc0);
@@ -215,15 +215,20 @@ int selftest_ai(const Options& o) {
 
     std::atomic<int> stall{0};   // ms the graphics card's thread stops after its next full render
     std::vector<FrameTimes> seen;
+    int asked = 0;       // the warning before the switch goes on, and its answer
+    bool allow = false;
     std::unique_ptr<MainWindow> w;
     std::unique_ptr<RealMouseGuard> guard;
     const auto start = [&](bool create) -> std::string {   // empty: up; else why not
         auto n = std::make_unique<MainWindow>(/*activate=*/false);
         n->set_auto_exposure(true);
         n->set_ai_control(load_app_config(app_json).ai_control);   // as main.cpp: before config_path; no file at first
+        const AppConfig saved = load_app_config(app_json);
+        n->set_ai_catalogs(saved.ai_all_catalogs, saved.ai_catalogs);
         n->config_path = app_json;
         n->presets_path = presets_file;
         n->reload_presets();
+        n->confirm_ai_control = [&asked, &allow] { return ++asked, allow; };
         if (create) {
             std::vector<PhotoRef> refs;
             for (const fs::path& f : files) refs.push_back(photo_ref(f));
@@ -321,10 +326,44 @@ int selftest_ai(const Options& o) {
     {   // off
         Why why;
         why("listens", !w->ai_control() && !w->ai_listening() && !w->action(Act::AiControl)->isChecked());
-        const Told t = server->ask("get_current_photo");
+        const Told no = server->ask("get_current_photo");   // Settings › Catalogs AI Can See: none at first
+        why("not seen", no.there && no.error && no.text.find("Catalogs AI Can See") != std::string::npos);
+        w->set_ai_catalogs(false, {a, other});
+        {   // another OTARU window takes it away: no other save of this one brings it back
+            AppConfig other_window = load_app_config(app_json);
+            other_window.ai_catalogs.clear();
+            save_app_config(app_json, other_window);
+            w->set_ai_control(true);
+            w->set_ai_control(false);
+            w->set_carry_settings(!w->carry_settings());
+            w->set_carry_settings(!w->carry_settings());
+            why("stays away", load_app_config(app_json).ai_catalogs.empty());
+            w->set_ai_catalogs(false, {a, other});
+            w->set_ai_control(true);   // the same of the control
+            other_window = load_app_config(app_json);
+            why("control saved", other_window.ai_control);
+            other_window.ai_control = false;
+            save_app_config(app_json, other_window);
+            const Told off = server->ask("get_current_photo");   // no save in between: the question itself finds it off
+            why("control stays off", off.error && !load_app_config(app_json).ai_control && !w->ai_control() && !w->ai_listening() && !w->action(Act::AiControl)->isChecked());
+            w->config_path = app_json / L"x.json";   // cannot be written: below a file
+            w->set_ai_catalogs(false, {});
+            w->config_path = app_json;
+            w->set_carry_settings(!w->carry_settings());
+            w->set_carry_settings(!w->carry_settings());
+            w->set_ai_control(true);
+            w->set_ai_control(false);
+            why("a failed save comes later", load_app_config(app_json).ai_catalogs.empty());
+            w->set_ai_catalogs(false, {a, other});
+        }
+        why("saved seen", load_app_config(app_json).ai_catalogs.size() == 2 && !load_app_config(app_json).ai_all_catalogs);
+        const Told t = server->ask("get_current_photo");   // the same server: at once
         why("says", t.there && t.error && t.text == kOff);
         w->action(Act::AiControl)->trigger();
-        why("on", w->ai_control() && w->ai_listening() && w->action(Act::AiControl)->isChecked());
+        why("not allowed", asked == 1 && !w->ai_control() && !w->ai_listening() && !w->action(Act::AiControl)->isChecked() && !load_app_config(app_json).ai_control);
+        allow = true;
+        w->action(Act::AiControl)->trigger();
+        why("on", asked == 2 && w->ai_control() && w->ai_listening() && w->action(Act::AiControl)->isChecked());
         why("saved", load_app_config(app_json).ai_control);
         why("tip", w->action(Act::AiControl)->toolTip() == qs(tr(Str::AiControlTip)));
         if (!o.pictures.empty())
@@ -598,7 +637,7 @@ int selftest_ai(const Options& o) {
         open(1);
         {   // a record that cannot be read is never written over: the photo cannot be recorded
             const fs::path rec = w->catalog()->edits_dir() / (id_c + ".json");
-            why("c_has_a_record_place", rec.native().starts_with(root.native()));
+            why("c_has_a_record_place", wide(rec).starts_with(wide(root)));
             std::ofstream(rec, std::ios::binary | std::ios::trunc) << "{ this is no record";
             why("reopened", w->open_catalog(other, false) && w->open_catalog(a, false) && open(2));
             why("unrecordable", refused("cannot save", id_c, three));
@@ -708,6 +747,7 @@ int selftest_ai(const Options& o) {
         const std::string up = start(false);
         why("up", up.empty());
         why("listens", w->ai_control() && w->ai_listening());
+        why("seen", load_app_config(app_json).ai_catalogs.size() == 2);
         why("photo", open(0) && w->settings() == kept && w->history().current() == kept_entry && w->history().steps() == steps);
         why("name", newest() == tr(Str::StepAiChange) && w->history().step(w->history().position() - 1).control == "ai_change");
         w->undo();

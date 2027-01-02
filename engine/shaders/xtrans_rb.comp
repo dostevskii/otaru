@@ -1,0 +1,20 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // red of the blue pixels and blue of the red ones
+    where();
+    if (y < 3 || x < 3 || row >= mrow - 3 || col >= mcol - 3) return;
+    int f = 2 - fcol(row, col);
+    if (f == 1) return;
+    int c = (row - p.sgrow) % 3 != 0 ? N : 1, h = 3 * (c ^ N ^ 1);
+    for (int d = 0; d < 4; d++) {
+        int o = at(p.base + d);
+        ivec3 s = un(rgb[o]), a = un(rgb[o + c]), b = un(rgb[o - c]);
+        if (!(d > 1 || ((d ^ c) & 1) != 0)) {
+            ivec3 q = un(rgb[o + h]), r = un(rgb[o - h]);
+            if (!(abs(s.g - a.g) + abs(s.g - b.g) < 2 * (abs(s.g - q.g) + abs(s.g - r.g)))) { a = q; b = r; }
+        }
+        s[f] = clip16((a[f] + b[f] + 2 * s.g - a.g - b.g) / 2);
+        rgb[o] = pk(s);
+    }
+}

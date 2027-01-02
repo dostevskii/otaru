@@ -19,8 +19,12 @@
 #include "export/icc.hpp"
 #include "export/image_writer.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
+#else
+#include "picture_mac.hpp"
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -69,6 +73,7 @@ std::vector<float> scene(const otaru::Baked& b) {
     return aces;
 }
 
+#ifdef _WIN32
 template <class T>
 struct Rel {
     T* p = nullptr;
@@ -114,6 +119,17 @@ bool read_back(const fs::path& file, std::vector<uint8_t>& icc, std::vector<floa
     for (size_t i = 0; i < px.size(); ++i) raw[i] = float(px[i] / 65535.0);
     return true;
 }
+#else
+bool read_back(const fs::path& file, std::vector<uint8_t>& icc, std::vector<float>& raw) {   // the same from ImageIO
+    const picture::Codes c = picture::read(file);
+    icc = otaru::wic::read_icc(file);
+    if (c.w != W || c.h != H || icc.empty()) return false;
+    raw.resize(size_t(W) * H * 3);
+    for (size_t i = 0; i < raw.size(); ++i)   // 8 bits: B G R
+        raw[i] = float(c.bits == 8 ? c.px[i / 3 * 3 + 2 - i % 3] / 255.0 : (c.px[2 * i] | c.px[2 * i + 1] << 8) / 65535.0);
+    return true;
+}
+#endif
 
 }  // namespace
 
@@ -125,7 +141,9 @@ int main(int argc, char** argv) {
     const fs::path dir = argv[1];
     fs::remove_all(dir);
     fs::create_directories(dir);
+#ifdef _WIN32
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+#endif
     const fs::path icc_dir = otaru::data_dir() / "icc";
     const auto baked = otaru::load_baked(otaru::data_root());
     const std::vector<float> aces = scene(baked);
@@ -194,6 +212,8 @@ int main(int argc, char** argv) {
                 .write(reinterpret_cast<const char*>(icc.data()), std::streamsize(icc.size()));
         }
     }
+#ifdef _WIN32
     CoUninitialize();
+#endif
     return check_result();
 }

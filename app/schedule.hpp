@@ -78,6 +78,17 @@ struct MaskMarks {
 inline constexpr std::array<float, 3> kMaskOverlayRgb{255 / 255.f, 59 / 255.f, 48 / 255.f};
 inline constexpr float kMaskOverlayOpacity = 0.5f;
 
+// Image Wipe (owner 2027-01-01): a second photo B under the open one, A. pos 0..2: up to 1 the line stands at that share of the two pictures'
+// area, A before it (left, above) and B after it; past 1 it comes in again at the start with the two sides changed, so a drag goes round
+// without a jump. Mix: A's share goes 0..1..0.
+enum class WipeKind { Horizontal, Vertical, Diagonal, Mix };
+struct Wipe {
+    WipeKind kind = WipeKind::Horizontal;
+    double pos = 0.5;
+    bool film = false;   // B is the open photo without its film (the GPU thread makes it), not set_wipe_picture's
+    friend bool operator==(const Wipe&, const Wipe&) = default;
+};
+
 // P11-R13..R16: what is drawn over the photo (not photo settings, no undo step, never exported; the Navigator draws none).
 // Colours are device RGB: MainWindow has put them through the UI colour path (style::colour), as the I overlay's.
 struct ViewMarks {
@@ -92,12 +103,14 @@ struct ViewMarks {
     std::optional<CropMarks> crop;     // crop mode: the box, its handles and the guide in it; no aspect overlay, no split
     std::optional<GuideMarks> guides;  // the Guided tool: the guides and their handles, in the turned frame's px; no aspect overlay, no split
     std::optional<MaskMarks> mask_marks;   // plan 24: the mask tool's overlay and handles; no guide lines
+    std::optional<Wipe> wipe;          // Image Wipe over RenderThread::set_wipe_picture's picture; no split
     friend bool operator==(const ViewMarks&, const ViewMarks&) = default;
 };
 
 struct ViewState {
-    bool one_to_one = false;
-    int zoom = 1;   // P8-R28: 1 (100 %) or 3 (300 %), meaningful while one_to_one
+    bool one_to_one = false;   // zoomed: at `zoom`; else fitted
+    double zoom = 1;           // device px per image px (P8-R28; spec item 154: kZoomLevels, or what fills the canvas), meaningful while one_to_one
+    bool fill = false;         // spec item 154: zoom follows the canvas so that the picture covers it (fill_view), meaningful while one_to_one
     double centre_x = 0, centre_y = 0;
     bool bypass = false;
     bool negative = false;   // P16b-R12: the screen shows the developed film (scan_film on); not saved, no step
@@ -155,7 +168,7 @@ struct Job {
     // Snap (plan 22, R95-1, R95-2): carries generation and settings only (the settled Full render's, FrameTimes::settings of the frame
     // that showed it); the GPU thread draws that render on the Fit rectangle without the monitor LUT (RenderThread, SnapImage).
     // Load, Drag, Release, Export (plan 15 task 6, P15-R7): the text the photo gives the render, from marks_inputs (app/info.hpp)
-    // for this job's settings: the date stamp's digits. The others carry none ("": a Card, a Thumb and the Lut draw no stamp).
+    // for this job's settings: the date stamp's digits. The others carry none ("": a Card and a Thumb take it from their photo, the Lut has none).
     std::string stamp_text;
     // Load, Drag, Release (plan 24, P24-R13): the mask whose m the screen's render keeps (Pipeline::set_mask_view on the pipeline shown);
     // -1: none. Other jobs: ignored.

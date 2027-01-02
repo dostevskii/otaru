@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "app/library.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 
@@ -25,7 +26,6 @@ constexpr int kVersion = 1;
 constexpr const char* kFieldKeys[kMetaFieldCount] = {"title",       "caption", "creator", "copyright",
                                                      "sublocation", "city",    "state",   "country"};
 
-QString folded(std::wstring_view s) { return QString::fromWCharArray(s.data(), qsizetype(s.size())).toCaseFolded(); }
 
 // Control characters to spaces, the ends trimmed.
 std::wstring clean(std::wstring_view in) {
@@ -175,7 +175,7 @@ std::vector<KeywordRow> keyword_tree(const MetadataStore& store, const std::vect
     std::map<std::vector<QString>, Node> nodes;
     std::set<std::wstring> seen;
     for (const fs::path& file : catalog_files) {
-        if (!seen.insert(normal_path(file).native()).second) continue;   // a file once, whatever its spelling
+        if (!seen.insert(wide(normal_path(file))).second) continue;   // a file once, whatever its spelling
         for (const std::wstring& kw : store.get(file).keywords) {
             std::wstring prefix;
             std::vector<QString> key;
@@ -307,7 +307,7 @@ MetadataStore::MetadataStore(fs::path file) : file_(std::move(file)) {
             for (const auto& [key, value] : photos->items()) {
                 const std::optional<PhotoMetadata> m = from_object(value);
                 if (!m) return false;
-                if (!m->empty()) photos_.emplace(normal_path(fs::path(widen(key))).native(), *m);   // two spellings of one path: the first stays
+                if (!m->empty()) photos_.emplace(wide(normal_path(fs::path(widen(key)))), *m);   // two spellings of one path: the first stays
             }
         } catch (const std::exception&) {
             return false;   // a key normal_path cannot take
@@ -323,7 +323,7 @@ MetadataStore::MetadataStore(fs::path file) : file_(std::move(file)) {
 
 const PhotoMetadata& MetadataStore::get(const fs::path& photo) const {
     static const PhotoMetadata none;
-    const auto it = photos_.find(normal_path(photo).native());
+    const auto it = photos_.find(wide(normal_path(photo)));
     return it == photos_.end() ? none : it->second;
 }
 
@@ -345,7 +345,7 @@ void MetadataStore::set(const std::vector<std::pair<fs::path, PhotoMetadata>>& c
     try {
         for (const auto& [photo, value] : changes) {
             PhotoMetadata m = normalize(value);
-            const std::wstring key = normal_path(photo).native();
+            const std::wstring key = wide(normal_path(photo));
             if (m.empty()) photos_.erase(key);
             else photos_[key] = std::move(m);
         }
@@ -359,9 +359,9 @@ void MetadataStore::set(const std::vector<std::pair<fs::path, PhotoMetadata>>& c
 void MetadataStore::rekey(const std::vector<std::pair<fs::path, fs::path>>& paths) {
     std::map<std::wstring, PhotoMetadata> next = photos_;
     for (const auto& [from, to] : paths) {
-        const auto f = next.find(normal_path(from).native());
+        const auto f = next.find(wide(normal_path(from)));
         if (f == next.end()) continue;   // nothing, or moved before
-        const std::wstring key = normal_path(to).native();
+        const std::wstring key = wide(normal_path(to));
         if (const auto t = next.find(key); t != next.end() && !(t->second == f->second))
             throw std::logic_error("cannot move a photo's metadata: " + narrow(key) + " holds other values");
         PhotoMetadata m = std::move(f->second);

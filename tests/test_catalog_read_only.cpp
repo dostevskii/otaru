@@ -19,6 +19,7 @@
 #include "app/edits.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -29,14 +30,14 @@ namespace {
 
 constexpr int kSaves = 2000;
 constexpr size_t kPhotos = 200;
-const PhotoRef kEdited{L"C:\\otaru-read-only-test\\E.ARW", 5, 7};
+const PhotoRef kEdited{here(L"C:\\otaru-read-only-test\\E.ARW"), 5, 7};
 
 double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 std::vector<PhotoRef> photos(int n) {   // the n-th save's: n is every photo's size
     std::vector<PhotoRef> v;
-    for (size_t i = 0; i < kPhotos; ++i) v.push_back(PhotoRef{L"C:\\otaru-read-only-test\\DSC" + std::to_wstring(1000 + i) + L".ARW", uint64_t(n), 7});
+    for (size_t i = 0; i < kPhotos; ++i) v.push_back(PhotoRef{here(L"C:\\otaru-read-only-test\\DSC" + std::to_wstring(1000 + i) + L".ARW"), uint64_t(n), 7});
     return v;
 }
 PhotoRecord record(int n) {   // the n-th save's: n is every step's exposure

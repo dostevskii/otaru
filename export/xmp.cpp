@@ -2,8 +2,6 @@
 
 #include "engine/paths.hpp"
 
-#include <windows.h>
-
 #include <charconv>
 #include <cmath>
 

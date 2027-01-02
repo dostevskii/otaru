@@ -1,6 +1,23 @@
 # otaru_test(<name> <source>... [ARGS <args>...])
 # Creates executable target `test_<name>` and registers CTest test `<name>`.
 # Later tasks link libraries with: target_link_libraries(test_<name> PRIVATE ...)
+if(APPLE)   # the names of Windows' libraries that some tests link stand for nothing here
+    foreach(l ole32 windowscodecs uuid bcrypt psapi)
+        add_library(${l} INTERFACE)
+    endforeach()
+    # the tests of reading and writing pictures read the files back with ImageIO there
+    target_link_libraries(windowscodecs INTERFACE "-framework ImageIO" "-framework CoreGraphics" "-framework CoreFoundation")
+endif()
+function(otaru_test_openmp target)   # a test with OpenMP of its own; Apple's clang has it behind -Xpreprocessor, as app/CMakeLists.txt
+    if(APPLE)
+        target_link_libraries(${target} PRIVATE ${OTARU_OMP})
+        target_compile_options(${target} PRIVATE -Xpreprocessor -fopenmp)
+        target_include_directories(${target} SYSTEM PRIVATE ${OTARU_OMP_DIR}/include)
+    else()
+        target_link_libraries(${target} PRIVATE gomp)
+        target_compile_options(${target} PRIVATE -fopenmp)
+    endif()
+endfunction()
 function(otaru_test name)
     cmake_parse_arguments(T "" "" "ARGS" ${ARGN})
     add_executable(test_${name} ${T_UNPARSED_ARGUMENTS})
@@ -329,11 +346,16 @@ else()
     message(STATUS "RAW fixtures (_DSC3615, _DSC5615, _DSC3772, _DSC7166) not found in ${OTARU_TEST_RAW_DIR}: test 'raw_m6' is NOT registered")
 endif()
 
-if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/manifest.json
-   AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC3615.ARW AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC5615.ARW
-   AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC3772.ARW AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC7166.ARW)
+set(fx3_arg "")
+if(APPLE)   # no FX3 photos there: the CC0 RAWs only
+    set(fx3_arg -)
+elseif(EXISTS ${OTARU_TEST_RAW_DIR}/_DSC3615.ARW AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC5615.ARW
+       AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC3772.ARW AND EXISTS ${OTARU_TEST_RAW_DIR}/_DSC7166.ARW)
+    set(fx3_arg ${OTARU_TEST_RAW_DIR})
+endif()
+if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/manifest.json AND NOT fx3_arg STREQUAL "")
     # raw_decode_hashes (plan 17 task 1, P17-R14): the decode of the 12 CC0 RAWs and 4 FX3 photos is bit-identical across LibRaw changes
-    otaru_test(raw_decode_hashes test_raw_hashes.cpp ARGS ${OTARU_TEST_SAMPLES_DIR} ${OTARU_TEST_RAW_DIR})
+    otaru_test(raw_decode_hashes test_raw_hashes.cpp ARGS ${OTARU_TEST_SAMPLES_DIR} ${fx3_arg})
     target_link_libraries(test_raw_decode_hashes PRIVATE otaru_raw)
     target_include_directories(test_raw_decode_hashes PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # nlohmann: the manifest
     set_tests_properties(raw_decode_hashes PROPERTIES LABELS slow RUN_SERIAL TRUE)
@@ -357,8 +379,13 @@ if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/manifest.json
     add_test(NAME raw_half_peak_nikon COMMAND test_raw_decode_hashes --half-peak ${OTARU_TEST_SAMPLES_DIR}/Nikon_Z_6_2_14bit_14bit_compressed_Lossless_32.NEF
              --max-mib 136.4)
     set_tests_properties(raw_half_hashes raw_half_peak_hasselblad raw_half_peak_nikon PROPERTIES LABELS slow RUN_SERIAL TRUE)
-    if(EXISTS C:/tmp/otaru-new-cameras/Sony_A7V_hq.ARW)
-        add_test(NAME raw_new_cameras COMMAND test_raw_decode_hashes --new-cameras C:/tmp/otaru-new-cameras)
+    if(APPLE)   # macOS keeps freed large blocks otherwise, which the peaks would count
+        set_tests_properties(raw_decode_peak_hasselblad raw_decode_peak_sony raw_half_peak_hasselblad raw_half_peak_nikon
+                             PROPERTIES ENVIRONMENT MallocLargeCache=0)
+    endif()
+    set(OTARU_TEST_NEW_CAMERAS_DIR "${OTARU_TEST_SAMPLES_DIR}/../otaru-new-cameras" CACHE PATH "RAWs of cameras newer than the manifest (read-only)")
+    if(EXISTS ${OTARU_TEST_NEW_CAMERAS_DIR}/Sony_A7V_hq.ARW)
+        add_test(NAME raw_new_cameras COMMAND test_raw_decode_hashes --new-cameras ${OTARU_TEST_NEW_CAMERAS_DIR})
         set_tests_properties(raw_new_cameras PROPERTIES LABELS slow RUN_SERIAL TRUE)
     endif()
     # picture_decode_peak_* (plan 17d tasks 1, 4): the peak commit of one decode_as_shot of a 24 MP JPEG and a 50 MP TIFF. The limits are
@@ -385,6 +412,7 @@ endif()
 if(fuji_raws AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Fujifilm_X-T5_14bit_14bit_compressed_32.RAF)
     otaru_test(raw_xtrans_threads test_raw_xtrans_threads.cpp ARGS ${OTARU_TEST_SAMPLES_DIR} ${OTARU_TEST_FUJI_DIR})
     target_link_libraries(test_raw_xtrans_threads PRIVATE otaru_raw)
+    otaru_test_openmp(test_raw_xtrans_threads)
     set_tests_properties(raw_xtrans_threads PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 900)
 else()
     message(STATUS "Fujifilm X-T5 or the Fujifilm samples not found: test 'raw_xtrans_threads' is NOT registered")
@@ -929,13 +957,15 @@ if(fuji_raws)
 endif()
 # thumb_route (plan 14b task 1, P14b-R3, R4; LABELS slow): the film thumbnail's two routes on one RenderThread (its canvas a
 # window never shown), on the CC0 samples only; gates 1 to 5 in the source.
-add_executable(test_thumb_route test_thumb_route.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+add_executable(test_thumb_route test_thumb_route.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${OTARU_PLATFORM})
 target_include_directories(test_thumb_route PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 otaru_warnings(test_thumb_route)
 target_link_libraries(test_thumb_route PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_thumb_route)
 add_dependencies(test_thumb_route otaru_data)
+add_test(NAME thumb_marks COMMAND test_thumb_route --marks)
+set_tests_properties(thumb_marks PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 300)
 if(cc0_raws AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Sony_ILCE-7M4_14bit_32.ARW)
     add_test(NAME thumb_route COMMAND test_thumb_route ${cc0_raws})
     set_tests_properties(thumb_route PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 1800)
@@ -945,11 +975,11 @@ endif()
 
 # render_geometry (plan 15c task 3, P15c-R2, R10; LABELS gui, a CC0 photo): the geometry on the render thread's host input: the pixel size,
 # the border, the exports, crop mode, the thumbnails; one RenderThread on a window that is never shown. Scratch folder under the build tree.
-add_executable(test_render_geometry test_render_geometry.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+add_executable(test_render_geometry test_render_geometry.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${OTARU_PLATFORM})
 target_include_directories(test_render_geometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 otaru_warnings(test_render_geometry)
 target_link_libraries(test_render_geometry PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_render_geometry)
 add_dependencies(test_render_geometry otaru_data)
 if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Olympus_E-M1MarkIII_16bit_43.ORF)
@@ -962,12 +992,17 @@ endif()
 
 # batch_render (plan 31 task 2, R7..R9; LABELS gui, five CC0 photos): JobKind::Batch against Exports of the same photos, the screen left alone,
 # the borrowed pipeline, the memory; as render_geometry, one RenderThread on a window that is never shown.
-add_executable(test_batch_render test_batch_render.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+add_executable(test_batch_render test_batch_render.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${OTARU_PLATFORM})
 target_include_directories(test_batch_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 otaru_warnings(test_batch_render)
 target_link_libraries(test_batch_render PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_batch_render)
+if(APPLE)   # their never-shown window is otaru-mcp's: a Metal layer of no window
+    foreach(t test_thumb_route test_render_geometry test_batch_render)
+        target_sources(${t} PRIVATE ${CMAKE_SOURCE_DIR}/mcp/system_mac.mm)
+    endforeach()
+endif()
 add_dependencies(test_batch_render otaru_data)
 if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Sony_ILCE-7M4_14bit_32.ARW AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Canon_EOS_6D_Mark_II_RAW_32.CR2
    AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Fujifilm_X-T5_14bit_14bit_compressed_32.RAF AND EXISTS ${OTARU_TEST_SAMPLES_DIR}/Olympus_E-M1MarkIII_16bit_43.ORF
@@ -979,12 +1014,13 @@ else()
 endif()
 
 # console_render (plan 33 task 1; LABELS gui, a CC0 photo): BatchRun and RenderThread in a console program whose stdin, stdout and stderr are pipes:
-# nothing on stdout, the pixels of batch_render's path.
-add_executable(test_console_render test_console_render.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+# nothing on stdout, the pixels of batch_render's path. Its hidden window is a Windows one; on a Mac mcp_render does the same with the real server.
+if(WIN32)
+add_executable(test_console_render test_console_render.cpp ${CMAKE_SOURCE_DIR}/app/render_thread.cpp ${OTARU_PLATFORM})
 target_include_directories(test_console_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 otaru_warnings(test_console_render)
 target_link_libraries(test_console_render PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_console_render)
 add_dependencies(test_console_render otaru_data)
 if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Apple_iPhone_12_Pro_8bit_43.DNG)
@@ -993,6 +1029,7 @@ if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Apple_iPhone_12_Pro_8bit_43.DNG)
     set_tests_properties(console_render PROPERTIES LABELS gui RUN_SERIAL TRUE TIMEOUT 600)
 else()
     message(STATUS "CC0 sample Apple_iPhone_12_Pro_8bit_43.DNG not found in ${OTARU_TEST_SAMPLES_DIR}: test 'console_render' is NOT registered")
+endif()
 endif()
 
 # lut_vs_render (plan 15 task 8, P15-R2, P15-R11; LABELS slow, a CC0 photo): the 33 and 65 point LUT of the default film and paper applied
@@ -1357,8 +1394,10 @@ otaru_warnings(test_presenter)
 target_link_libraries(test_presenter PRIVATE otaru_display)
 otaru_add_shaders(test_presenter ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scale_add.comp)
 add_test(NAME context_present COMMAND test_presenter context)
-add_test(NAME gui_presenter COMMAND test_presenter gui)
-set_tests_properties(gui_presenter PROPERTIES LABELS gui RUN_SERIAL TRUE TIMEOUT 60)
+if(WIN32)   # its window is Win32's own
+    add_test(NAME gui_presenter COMMAND test_presenter gui)
+    set_tests_properties(gui_presenter PROPERTIES LABELS gui RUN_SERIAL TRUE TIMEOUT 60)
+endif()
 
 # App shell (plan 6 task 7): the pure parts (command line, 100 % panning) link otaru_app_core, not the GUI.
 otaru_test(app_options test_app_options.cpp)
@@ -1452,17 +1491,17 @@ target_link_libraries(test_app_export_batch PRIVATE otaru_app_core)
 otaru_qt_executable(test_app_export_batch)
 # export_write (plan 31 task 2, R6, R7, R13): the one way pixels become a file - the writer's bytes, resize, watermark, same names, cancel; no GPU.
 # Linked as test_app_import_copy (C1).
-otaru_test(export_write test_export_write.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(export_write test_export_write.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_export_write PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_export_write)
 add_dependencies(test_export_write otaru_data)
 # app_batch_run (plan 31 task 3, R10, R11, R13, R14): an export of many photos while it runs, with a fake decode and a fake GPU; no window, no GPU. The
 # CC0 folder: the decode on one thread and on many (left out when the files are not there). A thread that hangs is a failure after TIMEOUT.
-otaru_test(app_batch_run test_app_batch_run.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp ARGS ${OTARU_TEST_SAMPLES_DIR})
+otaru_test(app_batch_run test_app_batch_run.cpp ${OTARU_PLATFORM} ARGS ${OTARU_TEST_SAMPLES_DIR})
 target_link_libraries(test_app_batch_run PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      gomp dwmapi windowscodecs ole32 shell32 uuid)
-target_compile_options(test_app_batch_run PRIVATE -fopenmp)   # its own regions, to see the decoders' workers
+                      ${OTARU_PLATFORM_LIBS})
+otaru_test_openmp(test_app_batch_run)   # its own regions, to see the decoders' workers
 otaru_qt_executable(test_app_batch_run)
 add_dependencies(test_app_batch_run otaru_data)
 set_tests_properties(app_batch_run PROPERTIES TIMEOUT 300)
@@ -1551,72 +1590,72 @@ target_link_libraries(test_app_library PRIVATE otaru_app_core)
 otaru_qt_executable(test_app_library)
 # Import's copy engine (plan 27 task 1, R2, R6, R7, I3): crc32c, head_tail_hash, copy_verified on synthetic files in a
 # QTemporaryDir only; removable_drives (the list only, never a drive's contents). platform_win.cpp linked as test_thumb_route.
-otaru_test(app_import_copy test_app_import_copy.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(app_import_copy test_app_import_copy.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_import_copy PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_app_import_copy)
 # Every file the app saves, saved while another program reads it (plan 33 task 0): in a QTemporaryDir only. Linked as test_app_import_copy
 # (relink.cpp). --perf (by hand): a flush of 2,000 records.
-otaru_test(app_save_file test_app_save_file.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(app_save_file test_app_save_file.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_save_file PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_app_save_file)
 # Relink's model (plan 28 task 1, R2, R4..R7, R20): missing photos, the capped scan, the same-photo comparison, pairing, folder pairing, on synthetic
 # files in a QTemporaryDir only. The B4 / I6 measurement (--pair-perf) is its own slow test. Linked as test_app_import_copy (C1).
-otaru_test(app_relink test_app_relink.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(app_relink test_app_relink.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_relink PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_app_relink)
 add_test(NAME app_relink_pair_perf COMMAND test_app_relink --pair-perf)
 set_tests_properties(app_relink_pair_perf PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 600)
 # Relink's key change (plan 28 task 2, R10..R13): records, journal, metadata, collections, Previous Import and the list rekeyed with the intent
 # file, every crash stage finished on open, the caches renamed. Synthetic catalogs and files in a QTemporaryDir only. Linked as test_app_import_copy (C1).
-otaru_test(app_relink_apply test_app_relink_apply.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(app_relink_apply test_app_relink_apply.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_relink_apply PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_include_directories(test_app_relink_apply PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # nlohmann: edits_json.hpp, settings_json.hpp
 otaru_qt_executable(test_app_relink_apply)
 # R18 B3 / I3 on a synthetic 3,708-photo catalog in a QTemporaryDir (slow; the gate is Task 6's release run).
-otaru_test(relink_bench relink_bench.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(relink_bench relink_bench.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_relink_bench PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_relink_bench)
 set_tests_properties(relink_bench PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 2700)
 # Import's speed against CopyFileExW (plan 27 task 5, R16, rule 18): writes only under C:\tmp\otaru-import-bench\ (its own dst*\ folders are all it deletes).
-otaru_test(import_bench import_bench.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(import_bench import_bench.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_import_bench PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_import_bench)
 set_tests_properties(import_bench PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 2700)
 # The small Import window (plan 27 task 3, R3, R13): made and driven, never shown, the Explorer pickers faked (never a native dialog), synthetic cards in a
 # QTemporaryDir only; `test_app_import_dialog --design <folder>` also writes the design pictures. platform_win.cpp linked as test_app_import_copy.
 otaru_test(app_import_dialog test_app_import_dialog.cpp ${CMAKE_SOURCE_DIR}/app/import_dialog.cpp ${CMAKE_SOURCE_DIR}/app/widgets.cpp
-           ${CMAKE_SOURCE_DIR}/app/style.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+           ${CMAKE_SOURCE_DIR}/app/style.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_import_dialog PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export Qt6::Widgets
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_compile_definitions(test_app_import_dialog PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_qt_executable(test_app_import_dialog)
 # The export dialog (plan 30 task 4, R3..R9, R12): made and driven, never shown, the folder window, the preset name box and the remove question faked (never
 # a native dialog), files in a QTemporaryDir only; `test_app_export_dialog --design <folder>` also writes the design pictures.
 otaru_test(app_export_dialog test_app_export_dialog.cpp ${CMAKE_SOURCE_DIR}/app/export_dialog.cpp ${CMAKE_SOURCE_DIR}/app/lut_dialog.cpp ${CMAKE_SOURCE_DIR}/app/widgets.cpp
-           ${CMAKE_SOURCE_DIR}/app/style.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+           ${CMAKE_SOURCE_DIR}/app/style.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_export_dialog PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export Qt6::Widgets
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_compile_definitions(test_app_export_dialog PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_qt_executable(test_app_export_dialog)
 # The export's progress window and summary (plan 31 task 4, R13, R15): never shown; `test_app_export_progress --design <folder>` writes the design pictures.
 otaru_test(app_export_progress test_app_export_progress.cpp ${CMAKE_SOURCE_DIR}/app/export_progress.cpp ${CMAKE_SOURCE_DIR}/app/widgets.cpp
-           ${CMAKE_SOURCE_DIR}/app/style.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+           ${CMAKE_SOURCE_DIR}/app/style.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_export_progress PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export Qt6::Widgets
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_compile_definitions(test_app_export_progress PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_qt_executable(test_app_export_progress)
 # The "!" badge and the Find Missing Photos window (plan 28 task 4, R3, R9): made and driven, never shown, the folder window faked, stand-in photos in a
 # QTemporaryDir only; `test_app_relink_dialog --design <folder>` also writes the design pictures.
 otaru_test(app_relink_dialog test_app_relink_dialog.cpp ${CMAKE_SOURCE_DIR}/app/relink_dialog.cpp ${CMAKE_SOURCE_DIR}/app/thumb_strip.cpp
-           ${CMAKE_SOURCE_DIR}/app/widgets.cpp ${CMAKE_SOURCE_DIR}/app/style.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+           ${CMAKE_SOURCE_DIR}/app/widgets.cpp ${CMAKE_SOURCE_DIR}/app/style.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_app_relink_dialog PRIVATE otaru_app_core otaru_display otaru_engine otaru_raw otaru_export Qt6::Widgets
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_compile_definitions(test_app_relink_dialog PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_qt_executable(test_app_relink_dialog)
 # The thumbnail cache (plan 9 task 3, P9-R8): its disk folders under the build tree, made and deleted by the test (exact
@@ -1674,7 +1713,7 @@ otaru_qt_executable(test_mcp_process)
 add_dependencies(test_mcp_process otaru-mcp)
 # plan 33 task 4: the pipe between otaru.exe and otaru-mcp.exe (its name, who is at the other end, bad peers), with this program as the peer; then
 # otaru-mcp's end of it, its two tools against a pretended otaru.exe.
-otaru_test(pipe_peer test_pipe_peer.cpp ${CMAKE_SOURCE_DIR}/app/pipe_peer.cpp ${CMAKE_SOURCE_DIR}/app/ai_channel.cpp)
+otaru_test(pipe_peer test_pipe_peer.cpp ${CMAKE_SOURCE_DIR}/app/pipe_peer.cpp ${CMAKE_SOURCE_DIR}/app/pipe_peer_${OTARU_OS}.cpp ${CMAKE_SOURCE_DIR}/app/ai_channel.cpp)
 target_link_libraries(test_pipe_peer PRIVATE otaru_app_core Qt6::Network)
 target_include_directories(test_pipe_peer PRIVATE ${CMAKE_SOURCE_DIR}/third_party)
 otaru_qt_executable(test_pipe_peer)
@@ -1721,37 +1760,37 @@ target_include_directories(test_app_metadata_store PRIVATE ${CMAKE_SOURCE_DIR}/t
 otaru_qt_executable(test_app_metadata_store)
 # convert_write (plan 32 task 1): the catalog converter's model, path matching, writing and report; synthetic sources and files in a QTemporaryDir only.
 # Linked as test_app_import_copy (C1).
-otaru_test(convert_write test_convert_write.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(convert_write test_convert_write.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_convert_write PRIVATE otaru_convert_core otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_include_directories(test_convert_write PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # nlohmann: engine/settings_json.hpp
 otaru_qt_executable(test_convert_write)
 # convert_lrcat (plan 32 task 3): the .lrcat reader on catalogs the test makes itself with Qt SQL, in a QTemporaryDir only. Linked as convert_write.
-otaru_test(convert_lrcat test_convert_lrcat.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(convert_lrcat test_convert_lrcat.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_convert_lrcat PRIVATE otaru_convert_core otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_convert_lrcat)
 # convert_xmp (plan 32 task 4): XMP sidecars and a folder of them, written by the test in a QTemporaryDir only. Linked as convert_write.
-otaru_test(convert_xmp test_convert_xmp.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(convert_xmp test_convert_xmp.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_convert_xmp PRIVATE otaru_convert_core otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 target_include_directories(test_convert_xmp PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # nlohmann: engine/settings_json.hpp
 otaru_qt_executable(test_convert_xmp)
 # convert_smart (plan 32 task 4): Lightroom smart collection texts into OTARU's rules. Linked as convert_write.
-otaru_test(convert_smart test_convert_smart.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+otaru_test(convert_smart test_convert_smart.cpp ${OTARU_PLATFORM})
 target_link_libraries(test_convert_smart PRIVATE otaru_convert_core otaru_app_core otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+                      ${OTARU_PLATFORM_LIBS})
 otaru_qt_executable(test_convert_smart)
 # convert_window (plan 32 task 5): the converter's window, made and driven, never shown, the pickers faked; `test_convert_window --design <folder>` also
 # writes the design pictures. convert_bench (LABELS slow): a synthetic 50,000-photo catalog through the window, measured (R17).
 set(otaru_convert_window_sources ${CMAKE_SOURCE_DIR}/convert/convert_window.cpp ${CMAKE_SOURCE_DIR}/app/style.cpp
-    ${CMAKE_SOURCE_DIR}/app/widgets.cpp ${CMAKE_SOURCE_DIR}/app/platform_win.cpp)
+    ${CMAKE_SOURCE_DIR}/app/widgets.cpp ${OTARU_PLATFORM})
 otaru_test(convert_window test_convert_window.cpp ${otaru_convert_window_sources})
 target_compile_definitions(test_convert_window PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_test(convert_bench convert_bench.cpp ${otaru_convert_window_sources})
 foreach(t test_convert_window test_convert_bench)
     target_link_libraries(${t} PRIVATE otaru_convert_core otaru_app_core otaru_display otaru_engine otaru_raw otaru_export Qt6::Widgets
-                          dwmapi windowscodecs ole32 shell32 uuid psapi)
+                          ${OTARU_PLATFORM_LIBS} psapi)
     otaru_qt_executable(${t})
 endforeach()
 set_tests_properties(convert_bench PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 2700)
@@ -1777,10 +1816,6 @@ otaru_qt_executable(test_app_library_worker)
 otaru_test(app_selection test_app_selection.cpp)
 target_link_libraries(test_app_selection PRIVATE otaru_app_core)
 otaru_qt_executable(test_app_selection)
-# app_compare_pair (plan 15b task 3, P15b-R2): which two photos Compare shows, pure.
-otaru_test(app_compare_pair test_app_compare_pair.cpp)
-target_link_libraries(test_app_compare_pair PRIVATE otaru_app_core)
-otaru_qt_executable(test_app_compare_pair)
 otaru_test(app_edited_marks test_app_edited_marks.cpp ARGS ${CMAKE_CURRENT_BINARY_DIR}/app_edited_marks)
 target_link_libraries(test_app_edited_marks PRIVATE otaru_app_core)
 target_include_directories(test_app_edited_marks PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # nlohmann: engine/settings_json.hpp
@@ -1811,6 +1846,11 @@ otaru_test(app_copy_dialog test_app_copy_dialog.cpp ${CMAKE_SOURCE_DIR}/app/copy
 target_link_libraries(test_app_copy_dialog PRIVATE otaru_app_core otaru_display otaru_engine Qt6::Widgets)
 target_compile_definitions(test_app_copy_dialog PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
 otaru_qt_executable(test_app_copy_dialog)
+# app_ai_catalogs_dialog (owner 2027-01-01): Settings › Catalogs AI Can See…, made and driven, never shown. `--picture <folder>` writes its pictures.
+otaru_test(app_ai_catalogs_dialog test_app_ai_catalogs_dialog.cpp ${CMAKE_SOURCE_DIR}/app/ai_catalogs_dialog.cpp ${CMAKE_SOURCE_DIR}/app/style.cpp)
+target_link_libraries(test_app_ai_catalogs_dialog PRIVATE otaru_app_core otaru_display otaru_engine Qt6::Widgets)
+target_compile_definitions(test_app_ai_catalogs_dialog PRIVATE OTARU_FONT_DIR="${CMAKE_SOURCE_DIR}/third_party/pretendard")
+otaru_qt_executable(test_app_ai_catalogs_dialog)
 # app_lut_dialog (plan 15 task 3, P15-R3, P15-R12): the LUT export window, made and driven, never shown; scratch folder under the build tree.
 otaru_test(app_lut_dialog test_app_lut_dialog.cpp ${CMAKE_SOURCE_DIR}/app/lut_dialog.cpp ARGS ${CMAKE_CURRENT_BINARY_DIR}/app_lut_dialog)
 target_link_libraries(test_app_lut_dialog PRIVATE otaru_app_core Qt6::Widgets)
@@ -2048,6 +2088,7 @@ if(EXISTS ${OTARU_TEST_SAMPLES_DIR}/Sony_ILCE-7M4_14bit_32.ARW)
     add_test(NAME gui_drag_cc0_sharpen COMMAND otaru --selftest-drag sharpen_amount ${scene_cc0} --settings ${scene_dir}/sharpen.json)
     add_test(NAME gui_drag_cc0_sharpen_exposure COMMAND otaru --selftest-drag exposure_ev ${scene_cc0} --settings ${scene_dir}/sharpen.json)
     add_test(NAME gui_drag_cc0_sharpen_wb COMMAND otaru --selftest-drag wb_temperature_k ${scene_cc0} --settings ${scene_dir}/sharpen.json)
+    # sharpen_all, sharpen_all_wb and defringe_all are held to 33 ms again (owner 2026-12-31; 30.5 to 30.9 ms after spec item 153): never raise it, make it faster
     add_test(NAME gui_drag_cc0_sharpen_all COMMAND otaru --selftest-drag sharpen_amount ${scene_cc0} --settings ${scene_dir}/sharpen_all.json)
     add_test(NAME gui_drag_cc0_sharpen_all_wb COMMAND otaru --selftest-drag wb_temperature_k ${scene_cc0} --settings ${scene_dir}/sharpen_all.json)
     add_test(NAME gui_drag_cc0_sharpen_none COMMAND otaru --selftest-drag exposure_ev ${scene_cc0} --settings ${scene_dir}/sharpen_none.json)
@@ -2883,3 +2924,26 @@ otaru_test(otaru_films test_otaru_films.cpp)
 target_link_libraries(test_otaru_films PRIVATE otaru_engine)
 add_dependencies(test_otaru_films otaru_data)
 set_tests_properties(otaru_films PROPERTIES LABELS slow RUN_SERIAL TRUE TIMEOUT 600)
+
+# A Mac's drags (M3 Pro, 2027-01-01): ms of a frame's median, about 1.2 times what was measured; the limits above are the RTX 3080 Ti's
+if(APPLE)
+    # The rows of gui_drag_cc0_, then the others: 100 % (33 MP), masks (with 8 of them only the first frame is slow), the Nikon
+    foreach(row bw:90 crop:75 defringe:155 defringe_all:185 dehaze:155 edit_clarity:45 edit_clarity_exposure:95 exposure:85 guide:200 lens_crop:120
+                lens_distortion:185 lens_manual_distortion:185 lens_manual_vignetting:185 nr:180 overlays:100 overlays_open:85 overlays_open_info:85
+                scene_cal:150 scene_curve:150 scene_exposure:85 scene_nr:205 scene_wb:175 sharpen:160 sharpen_all:185 sharpen_all_wb:185
+                sharpen_exposure:85 sharpen_wb:160 transform_crop:115 transform_vertical:195 wb:150
+                gui_drag_100_exposure:530 gui_drag_100_halation:980 gui_drag_100_mist:1830
+                gui_drag_mask_brush8:150 gui_drag_mask_brush8_two:150 gui_drag_mask_linear8:150 gui_drag_mask_linear8_two:150
+                gui_drag_mask_slider8:150 gui_drag_mask_slider8_two:150 gui_drag_mask_moire:180 gui_drag_mask_moire_two:540
+                gui_drag_n_lens_manual_distortion:185 gui_drag_n_transform_vertical:185)
+        string(REPLACE ":" ";" row ${row})
+        list(GET row 0 name)
+        list(GET row 1 ms)
+        if(NOT name MATCHES "^gui_")
+            set(name gui_drag_cc0_${name})
+        endif()
+        if(TEST ${name})
+            set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT OTARU_FRAME_LIMIT=${ms})
+        endif()
+    endforeach()
+endif()

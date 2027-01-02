@@ -38,6 +38,7 @@
 #include "app/strings.hpp"
 #include "app/style.hpp"
 #include "app/theme.hpp"
+#include "engine/paths.hpp"
 #include "tests/check.hpp"
 
 using namespace otaru::app;
@@ -697,7 +698,8 @@ void test_boxes(const fs::path& root) {
         if (box->buttonRole(b) == QMessageBox::RejectRole) skip = b;
     }
     CHECK(use && replace && skip && box->buttons().size() == 3 && box->defaultButton() == skip && box->escapeButton() == skip);
-    CHECK(box->windowTitle() == qs(tr(Str::CollisionTitle)) && box->text() == qtr(Str::CollisionText).arg(QStringLiteral("a.jpg")));
+    // a Mac's message boxes have no title
+    CHECK((otaru::kMac || box->windowTitle() == qs(tr(Str::CollisionTitle))) && box->text() == qtr(Str::CollisionText).arg(QStringLiteral("a.jpg")));
     CHECK(use->text() == qs(tr(Str::CollisionUseNew)) && replace->text() == qs(tr(Str::ReplaceButton)) && skip->text() == qs(tr(Str::CollSkip)));
     CHECK(!box->isVisible());
     // ask_export: no clash -> as chosen, Ask on a clash asks, Skip comes back as Skip
@@ -794,8 +796,12 @@ void test_apply_all_box(const fs::path& root) {
     const std::unique_ptr<QMessageBox> box = collision_box(root / L"a.jpg", nullptr, 5);
     CHECK(box->checkBox() && box->checkBox()->objectName() == QStringLiteral("apply_all") && !box->checkBox()->isChecked());
     CHECK(box->checkBox()->text() == QStringLiteral("Apply to all remaining (5)"));
-    CHECK(!collision_box(root / L"a.jpg", nullptr)->checkBox());
-    CHECK(!collision_box(root / L"a.jpg", nullptr, 0)->checkBox());
+    const auto stops = [](const QMessageBox& b) {
+        return std::ranges::count_if(b.buttons(), [&](QAbstractButton* x) { return b.buttonRole(x) == QMessageBox::ActionRole && x->text() == QStringLiteral("Cancel Export"); });
+    };
+    const auto one = collision_box(root / L"a.jpg", nullptr), last = collision_box(root / L"a.jpg", nullptr, 0);
+    CHECK(!one->checkBox() && !last->checkBox());
+    CHECK(stops(*box) == 1 && stops(*last) == 1 && stops(*one) == 0);   // the last clash of a run too; not for a single photo
 }
 
 // ---- both languages: every text is the table's, none empty
@@ -815,7 +821,7 @@ void test_korean(const fs::path& root) {
     CHECK(heads.join('|') == qs(L"내보낼 위치|파일 이름|파일 설정|크기|메타데이터"));
     CHECK(get<QComboBox>(*d, "meta_include")->itemText(1) == qs(L"저작권만") && get<QCheckBox>(*d, "leave_gps")->text() == qs(L"위치(GPS) 빼기"));
     const std::unique_ptr<QMessageBox> box = collision_box(root / L"a.jpg", nullptr);
-    CHECK(box->windowTitle() == qs(L"파일이 있습니다") && box->text() == qs(L"a.jpg: 같은 이름의 파일이 이미 있습니다."));
+    CHECK((otaru::kMac || box->windowTitle() == qs(L"파일이 있습니다")) && box->text() == qs(L"a.jpg: 같은 이름의 파일이 이미 있습니다."));
     QStringList said;
     for (const QAbstractButton* b : box->buttons()) said << b->text();
     CHECK(said.contains(qs(L"새 이름 쓰기")) && said.contains(qs(L"덮어쓰기")) && said.contains(qs(L"건너뛰기")));

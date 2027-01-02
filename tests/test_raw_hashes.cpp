@@ -1,6 +1,6 @@
 // raw_decode_hashes (plan 17 task 1, P17-R14): decode_as_shot of the 12 CC0 RAWs and the 4 FX3 photos (read-only) hashed with
 // FNV-1a 64, against the table recorded BEFORE LibRaw got zlib and libjpeg-turbo. Nothing that opens today may change a bit.
-// argv: <CC0 samples dir with manifest.json> <FX3 dir> [--record]
+// argv: <CC0 samples dir with manifest.json> <FX3 dir, or - for none> [--record]
 // or:   --peak <raw> [--max-bytes-per-px B --slack-mib S] (plan 17c task 1): one decode_as_shot of <raw> in this fresh process; prints
 // "decode_peak width=W height=H peak_mib=P bytes_per_px=Q", P = (PeakPagefileUsage after - PagefileUsage before) / MiB, Q = P * MiB / (W * H);
 // with --max-bytes-per-px, exit 1 unless P <= B * W * H / MiB + S.
@@ -20,8 +20,24 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else   // a Mac's count of the memory a program holds, its "footprint", under Windows' names
+#include <mach/mach.h>
+struct PROCESS_MEMORY_COUNTERS {
+    size_t cb;
+    uint64_t PagefileUsage, PeakPagefileUsage;
+};
+static task_t GetCurrentProcess() { return mach_task_self(); }
+static bool GetProcessMemoryInfo(task_t task, PROCESS_MEMORY_COUNTERS* c, size_t) {
+    task_vm_info_data_t i{};
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(task, TASK_VM_INFO, task_info_t(&i), &n) != KERN_SUCCESS) return false;
+    c->PagefileUsage = i.phys_footprint, c->PeakPagefileUsage = uint64_t(i.ledger_phys_footprint_peak);
+    return true;
+}
+#endif
 
 namespace fs = std::filesystem;
 using namespace otaru::raw;
@@ -186,7 +202,7 @@ int half_hashes_main(int argc, char** argv) {
                 if (f == r.name && side == r.long_side) {
                     found = true;
                     ++seen;
-                    CHECK(p.width == r.w && p.height == r.h && h == r.hash);
+                    CHECK(p.width == r.w && p.height == r.h && (h == r.hash || (side != 0 && !kRecordedHere)));   // a reduction is WIC's own
                 }
             CHECK(found);
         }
@@ -262,7 +278,7 @@ int main(int argc, char** argv) {
         files.emplace_back(f, fs::path(argv[1]) / fs::path(std::u8string(f.begin(), f.end())));
     }
     for (const char* stem : {"_DSC3615", "_DSC5615", "_DSC3772", "_DSC7166"})
-        files.emplace_back(stem, fs::path(argv[2]) / (std::string(stem) + ".ARW"));
+        if (std::strcmp(argv[2], "-") != 0) files.emplace_back(stem, fs::path(argv[2]) / (std::string(stem) + ".ARW"));
 
     size_t seen = 0;
     for (const auto& [name, path] : files) {

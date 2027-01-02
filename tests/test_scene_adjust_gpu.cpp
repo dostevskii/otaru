@@ -1046,7 +1046,7 @@ int main() {
                 std::printf("haze_cache: first render submits %llu T %d; dehaze 60: submits %llu T %d same %d; WB 4000: T %d NR %d\n",
                             (unsigned long long)s1, int(h1), (unsigned long long)s2, int(h2), int(same), int(h3), int(n3));
                 CHECK(s1 >= 2 && h1 && n1);
-                CHECK(s2 == 1 && !h2 && !n2 && same);
+                CHECK((kMac || s2 == 1) && !h2 && !n2 && same);   // a profiled Mac submits every command
                 CHECK(h3 && !n3);
             }
 

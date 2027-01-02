@@ -90,9 +90,6 @@ struct Options {
     std::string scroll_to, curve_mode = "point";
     // --film-card <stock> (plan 15d task 3): --selftest-open's --out picture with --wait-cards scrolls the film card strip to that card
     std::string film_card;
-    // --scene-engaged: --selftest-browse starts as if the owner had pressed in the Scene Curve plot (each photo then gets its
-    // preview from the loader's AE thread for the distribution; plan 11 task 5 review I1, the G1 comparison)
-    bool scene_engaged = false;
 };
 
 // argv[0] is the program name (as from CommandLineToArgvW). Throws std::invalid_argument for an unknown flag or a

@@ -69,7 +69,7 @@ enum class WbPreset { AsShot, Daylight, Tungsten };   // the white-balance butto
 inline constexpr std::string_view kLeakKinds[] = {"auto", "roll_end", "bands", "wash", "holes", "edge", "streaks", "window", "front"};
 inline constexpr std::string_view kStampFormats[] = {"yy_mm_dd", "dd_mm_yy", "yyyy_mm_dd"};
 inline constexpr std::string_view kStampCameras[] = {"contax_t2", "bigmini_f", "af600_qd", "natura_classica"};
-inline constexpr std::string_view kStampCorners[] = {"camera", "br", "bl", "tr", "tl"};
+inline constexpr std::string_view kStampCorners[] = {"camera", "flip"};
 inline constexpr std::string_view kBorderStyles[] = {"none", "black", "white", "film35", "film", "film120", "slide"};
 // The "New Leak" button (control id "leak_new"): the photo's leak seed becomes another one, derived from the old (fnv1a64 of its
 // bytes), so a redo and a second machine agree; nothing else changes.

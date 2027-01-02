@@ -240,4 +240,14 @@ int selftest_compare(const Options& o);       // selftest_compare.cpp (plan 15b 
 int selftest_preset_preview(const Options& o);   // selftest_preview.cpp (plan 34 task 2)
 int selftest_ai(const Options& o);            // selftest_ai.cpp (plan 33 task 4)
 
+// While it lives nothing can be put in the place of a file in `folder`: on a Mac, where a file held open can be replaced. On Windows the open file does it.
+struct NoReplace {
+    std::filesystem::path folder;
+    explicit NoReplace(std::filesystem::path f) : folder(std::move(f)) { set(std::filesystem::perm_options::remove); }
+    ~NoReplace() { set(std::filesystem::perm_options::add); }
+    void set(std::filesystem::perm_options how) {
+        if (kMac) std::filesystem::permissions(folder, std::filesystem::perms::owner_write, how);
+    }
+};
+
 }  // namespace otaru::app

@@ -19,11 +19,12 @@ namespace otaru::app {
 struct Press {
     size_t index;   // the point the pointer now holds
     Vec2 offset;    // the point's place less the pointer's (unit square): the drag carries the point, never jumps it
-    bool added;     // the press made the point (on the curve, so nothing changed yet but the point's existence)
+    bool added;     // the press made the point
+    bool bent;      // the press was off the curve: the point stands where it was, and the curve bends to it (owner 2027-01-01)
 };
 // A press at p (unit square, y up) on a plot of `size` (logical px): the point within `radius` px; else, between the two
-// ends (past an end the curve is flat), a new point ON the point curve within `radius` px of it; else nullopt (empty
-// plot). Never a 65th point; a press within 0.01 of a neighbour in x takes that neighbour (a new point there would break
+// ends (past an end the curve is flat), a new point at p itself, or ON the point curve when p is on the line (within 6 px); else nullopt.
+// Never a 65th point; a press within 0.01 of a neighbour in x takes that neighbour (a new point there would break
 // the gap).
 std::optional<Press> press(ChannelCurve& c, Vec2 p, Vec2 size, double radius = 22);
 // The pointer holding point i is at u (unit square, not clamped): an interior point more than 0.2 outside the square is

@@ -1,8 +1,11 @@
 #include <QMenu>
 #include <QCoreApplication>
 #include <QImage>
+#include <QDropEvent>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
+#include <QUrl>
 
 #include <algorithm>
 #include <chrono>
@@ -63,12 +66,17 @@ bool has_picture(const QImage& img) {
 // the real window with Qt events. Three CC0 photos are imported into the test catalog <d>; <stem>-app.json is the window's scratch app.json. Checks:
 // - icons: a press on each icon changes the mode (Grid, Loupe, Compare, Grid), the current mode's icon is drawn in kAccent and the others are not, the
 //   icons are hidden in Develop and back in Library, and they leave the info line's sentence its room (Loupe, a photo open);
-// - pair: two picked photos, Compare: both cells get a picture (a photo's pixels, at least kMinLongSide); the key C and the View > Compare action reach it;
-// - arrows: Right moves the right cell to the next photo (its picture changes), Left back, at the end nothing;
+// - empty_reference: the photo is on the right, the left shows the words and no picture;
+// - strip_drag: a press and a drag on a strip cell reaches the drag and leaves the current photo; without the drag the release picks it;
+// - pair: a strip photo dropped on the left side: both get a picture (a photo's pixels, at least kMinLongSide); the key C and the View > Compare action
+//   reach it; the right side takes no strip photo;
+// - arrows: Right moves the right side to the next photo (its picture changes), Left back, at the end nothing; the reference stays, as through the Loupe;
+// - file_reference: a PNG from outside dropped on the left: in the catalog, the reference, the current photo the same;
+// - wipe_*: Image Wipe on the same two: A alone left of the line, a drag past the window's edge and back, the four kinds (pictures beside the exe), off again;
+// - film_wipe_*: "Without Film" on one photo brings the icons: its film left of the line, without film right; an edit changes both; `\` let go keeps it;
 // - edits: a film chosen on the photo in the loupe is in its Compare picture afterwards (the old request's picture is replaced);
 // - mode_is_not_history: Ctrl+Z in Compare does not change the mode or the photo's History;
-// - click: a press on a cell makes its photo the current one, a double click shows it in the loupe;
-// - one_photo: a one-photo source shows the hint in the right cell and no right picture;
+// - click: a press changes nothing, a double click on the right shows its photo in the loupe;
 // - config: the user's app.json, edits\, cache\thumbs\, Documents\OTARU and default catalog untouched; the CC0 folder the same.
 // --pictures <dir>: instead of testing, the three window pictures (grid, loupe, compare) of this --lang and --theme.
 // Exit 0 when every check passes, else 1.
@@ -212,7 +220,8 @@ int selftest_compare(const Options& o) {
             if (!saved) print_line(std::string("selftest-compare: picture ") + what + " not saved", o.report);
             ok = ok && saved;
         };
-        picked({0, 1});
+        picked({1});
+        w->set_reference(w->source().photos[0]);
         w->set_mode(Mode::Grid);
         save("grid", nullptr);
         w->set_mode(Mode::Loupe);
@@ -331,13 +340,71 @@ int selftest_compare(const Options& o) {
         w->set_mode(Mode::Grid);
     }
 
-    // ---- pair: two picked photos
+    // ---- the reference (owner 2027-01-01): left, dropped there; right the current photo
     picked({0, 1});
+    picked({1});
     press(Qt::Key_C);   // the key
     check("key_c", w->mode() == Mode::Compare);
+    CompareView* const cv = w->compare_view();
+    const auto drop_on = [&](int side, const QMimeData& m) {   // the three events Qt sends; true: taken
+        const Box b = cv->picture_box(side);
+        const QPoint at(b.x + b.w / 2, b.y + b.h / 2);
+        QDragEnterEvent in(at, Qt::CopyAction, &m, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(cv, &in);
+        settle(50);
+        if (side == 0) window_image(*w, dpr).save(QCoreApplication::applicationDirPath() + QStringLiteral("/selftest-compare-drag-over.png"));
+        if (!in.isAccepted()) {
+            QDragLeaveEvent out;
+            QCoreApplication::sendEvent(cv, &out);
+            return false;
+        }
+        QDropEvent e(QPointF(at), Qt::CopyAction, &m, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(cv, &e);
+        settle(100);
+        return e.isAccepted();
+    };
+    {
+        const bool right = pictures_of(false, true);
+        const ComparePair p = w->compare_shown();
+        const QImage img = cv->grab().toImage();
+        const Box b = cv->picture_box(0);
+        const double s = double(img.width()) / cv->width();
+        const QRgb bg = img.pixel(int((b.x + 12) * s), int((b.y + 12) * s));
+        int ink = 0;
+        for (int y = int((b.y + 12) * s); y < int((b.y + b.h - 12) * s); ++y)
+            for (int x = int((b.x + 12) * s); x < int((b.x + b.w - 12) * s); ++x) ink += img.pixel(x, y) != bg;
+        window_image(*w, dpr).save(QCoreApplication::applicationDirPath() + QStringLiteral("/selftest-compare-empty.png"));
+        check("empty_reference", right && p.first == npos && p.second == 1 && !cv->side(0).present && cv->side(0).picture.isNull() && ink > 100,
+              std::format("right={} shown={},{} ink={}", right, int64_t(p.first), p.second, ink));
+    }
+    {
+        ThumbStrip* strip = w->filmstrip();
+        const Box c = strip->cell_rect(0);
+        const QPoint at(c.x + c.w / 2, c.y + c.h / 2);
+        const auto real = w->left_down;
+        int drags = 0;
+        w->left_down = [] { return true; };
+        w->drag_seam = [&] { ++drags; };
+        mouse_on(strip, at, QEvent::MouseButtonPress);
+        mouse_on(strip, at + QPoint(0, -60), QEvent::MouseMove);
+        mouse_on(strip, at + QPoint(0, -60), QEvent::MouseButtonRelease);
+        settle(60);
+        const bool stays = w->current() == 1;
+        w->drag_seam = nullptr;
+        w->left_down = real;
+        picked({0});
+        const bool click = w->current() == 0;
+        picked({1});
+        check("strip_drag", drags == 1 && stays && click && w->current() == 1, std::format("drags={} stays={} click={}", drags, stays, click));
+    }
+    {
+        const std::unique_ptr<QMimeData> m = w->drag_mime(0);
+        const bool right_refused = !drop_on(1, *m);
+        check("drop", right_refused && drop_on(0, *m) && w->current() == 1, std::format("right_refused={}", right_refused));
+    }
     const bool two = pictures_of(true, true);
     const ComparePair shown = w->compare_shown();
-    check("pair", two && shown.first == 0 && shown.second == 1 && w->compare_view()->side(0).current && !w->compare_view()->side(1).current,
+    check("pair", two && shown.first == 0 && shown.second == 1 && !cv->side(0).current && cv->side(1).current,
           std::format("pictures={} shown={},{}", two, shown.first, shown.second));
     {
         const QImage l = w->compare_view()->side(0).picture, r = w->compare_view()->side(1).picture;
@@ -365,27 +432,180 @@ int selftest_compare(const Options& o) {
         const bool back = w->compare_shown().second == 1 && w->compare_shown().first == 0;
         check("arrows", moved && changed && end && back, std::format("moved={} changed={} end={} back={}", moved, changed, end, back));
         pictures_of(true, true);
-        // the arrows' choice lasts only while the selection stays: picking a third photo gives compare_pair's again
-        press(Qt::Key_Right);
-        const bool kept = w->compare_shown().second == 2;
-        click_cell_of(w->filmstrip(), 2, Qt::ControlModifier);
+        w->set_mode(Mode::Loupe);   // the reference outlives the view and a selection
+        picked({2});
+        w->set_mode(Mode::Compare);
         settle(100);
-        check("arrows_reset", kept && w->compare_shown().first == 0 && w->compare_shown().second == 1,
-              std::format("kept={} shown={},{}", kept, w->compare_shown().first, w->compare_shown().second));
+        check("reference_stays", w->compare_shown().first == 0 && w->compare_shown().second == 2 && pictures_of(true, true));
+        picked({1});
         // leaving Compare while a decode runs must not leave the cell blank for good
         press(Qt::Key_Right);
         w->set_mode(Mode::Loupe);
         settle(6000);
         w->set_mode(Mode::Compare);
         check("return_after_leave", pictures_of(false, true));
-        picked({0, 1});   // the state the next block expects
+        picked({0, 1});   // the state the next block expects: photo 0 open, photo 1 picked
+        pictures_of(true, true);
+    }
+
+    // ---- Image Wipe (owner 2027-01-01): photo 0 is A (open), photo 1 is B
+    {
+        const auto canvas_now = [&] {
+            wait_zoom_text_gone(*w);
+            std::optional<NavImage> c;
+            w->capture_canvas([&c](const NavImage& image) { c = image; });
+            pump_until([&] { return c.has_value(); }, Clock::now() + std::chrono::seconds(10));
+            return c.value_or(NavImage{});
+        };
+        const auto half_same = [](const NavImage& a, const NavImage& b, bool right) {   // the left or the right half but the middle's 8 columns
+            if (a.width != b.width || a.height != b.height || a.width < 64) return false;
+            for (int y = 0; y < a.height; ++y)
+                for (int x = right ? a.width / 2 + 8 : 0; x < (right ? a.width : a.width / 2 - 8); ++x)
+                    if (a.bgra[size_t(y) * a.width + x] != b.bgra[size_t(y) * a.width + x]) return false;
+            return true;
+        };
+        w->set_mode(Mode::Loupe);
+        loaded();
+        settle(1500);
+        const NavImage alone = canvas_now();
+        w->set_mode(Mode::Compare);   // the key brings the viewer
+        press(Qt::CTRL | Qt::Key_W);
+        const bool on = w->mode() == Mode::Loupe && w->action(Act::ImageWipe)->isChecked() && !w->wipe_icons()->isHidden() &&
+                        pump_until([&] { return w->wipe_showing(); }, Clock::now() + std::chrono::seconds(90));
+        settle(800);
+        const NavImage half = canvas_now();
+        check("wipe_on", on && half_same(alone, half, false) && !half_same(alone, half, true),
+              std::format("on={} left={} right={}", on, half_same(alone, half, false), half_same(alone, half, true)));
+        // a drag that leaves the window goes on: one way the line wraps and the sides change, the same way back is the same picture
+        QWidget* cv = w->canvas();
+        const QPoint mid = cv->rect().center();
+        const double from = w->wipe()->pos;
+        bool changed = false;
+        mouse_on(cv, mid, QEvent::MouseButtonPress);
+        for (int i = 1; i <= 30; ++i) {
+            mouse_on(cv, mid + QPoint(i * cv->width() / 20, 0), QEvent::MouseMove);
+            changed = changed || w->wipe()->pos > 1;
+        }
+        const double away = w->wipe()->pos;
+        for (int i = 29; i >= 0; --i) mouse_on(cv, mid + QPoint(i * cv->width() / 20, 0), QEvent::MouseMove);
+        mouse_on(cv, mid, QEvent::MouseButtonRelease);
+        settle(300);
+        check("wipe_drag", changed && std::abs(away - from) > 0.01 && std::abs(w->wipe()->pos - from) < 0.01 && !w->view().one_to_one,
+              std::format("from={:.3f} away={:.3f} back={:.3f}", from, away, w->wipe()->pos));
+        for (const WipeKind k : {WipeKind::Vertical, WipeKind::Diagonal, WipeKind::Mix}) {
+            click_on(w->wipe_icons(), w->wipe_icons()->button(int(k)).center());
+            settle(200);
+            const NavImage shot = canvas_now();
+            window_image(*w, dpr, &shot).save(QCoreApplication::applicationDirPath() + QStringLiteral("/selftest-compare-wipe-%1.png").arg(int(k)));
+        }
+        {   // an edit of A shows at once, B stays; an eyedropper sees the open photo alone
+            click_on(w->wipe_icons(), w->wipe_icons()->button(int(WipeKind::Horizontal)).center());
+            RenderSettings s = w->settings();
+            s.exposure_ev += 1;
+            w->adjustments().set_settings(s);
+            w->settings_changed(s, Change{"exposure_ev"});
+            settle(2500);
+            const NavImage edited = canvas_now();
+            w->action(Act::Undo)->trigger();
+            settle(2500);
+            const NavImage back = canvas_now();
+            check("wipe_live", !half_same(half, edited, false) && half_same(half, edited, true) && half_same(half, back, false) && half_same(half, back, true));
+            w->action(Act::WbSelector)->trigger();
+            settle(300);
+            const bool paused = w->wipe() && !w->wipe_showing() && !w->view_marks_shown_wipe();
+            w->action(Act::WbSelector)->trigger();
+            settle(300);
+            check("wipe_eyedropper", paused && w->wipe_showing() && w->view_marks_shown_wipe());
+            click_on(w->wipe_icons(), w->wipe_icons()->button(int(WipeKind::Mix)).center());
+        }
+        check("wipe_icons", w->wipe() && w->wipe()->kind == WipeKind::Mix);
+        press(Qt::CTRL | Qt::Key_W);
+        settle(500);
+        const NavImage after = canvas_now();
+        check("wipe_off", !w->wipe() && half_same(alone, after, false) && half_same(alone, after, true));
+        press(Qt::CTRL | Qt::Key_W);
+        click_cell_of(w->filmstrip(), 2, Qt::ControlModifier);   // three photos: it ends, and cannot be turned on
+        settle(100);
+        check("wipe_two_only", !w->wipe() && !w->action(Act::ImageWipe)->isEnabled() && w->wipe_icons()->isHidden());
+
+        // one photo, "Without Film": its film against no film
+        picked({0});
+        settle(1500);
+        const auto set = [&](RenderSettings s, const char* control) {
+            w->adjustments().set_settings(s);
+            w->settings_changed(s, Change{control});
+            settle(3000);
+        };
+        RenderSettings s = w->settings();
+        s.film = "kodak_portra_400";
+        set(s, "film");
+        const auto near_half = [](const NavImage& a, const NavImage& b, bool right) {   // within 2 steps a channel
+            if (a.width != b.width || a.height != b.height || a.width < 64) return false;
+            for (int y = 0; y < a.height; ++y)
+                for (int x = right ? a.width / 2 + 8 : 0; x < (right ? a.width : a.width / 2 - 8); ++x)
+                    for (int c = 0; c < 24; c += 8)
+                        if (std::abs(int(a.bgra[size_t(y) * a.width + x] >> c & 255) - int(b.bgra[size_t(y) * a.width + x] >> c & 255)) > 2) return false;
+            return true;
+        };
+        const NavImage film = canvas_now();
+        const bool hidden = w->wipe_icons()->isHidden() && !w->action(Act::ImageWipe)->isEnabled();
+        w->action(Act::WithoutFilm)->trigger();
+        settle(800);
+        const NavImage none = canvas_now();
+        const bool offered = !w->wipe_icons()->isHidden() && w->action(Act::ImageWipe)->isEnabled() && !w->wipe();
+        const auto pressed = Clock::now();
+        click_on(w->wipe_icons(), w->wipe_icons()->button(int(WipeKind::Horizontal)).center());
+        const auto wiped = [&]() -> std::optional<FrameTimes> {   // the first frame with the line after the press
+            for (const FrameTimes& f : w->renderer()->frames())
+                if (f.wipe && f.presented > pressed) return f;
+            return std::nullopt;
+        };
+        const bool shows = pump_until([&] { return wiped().has_value(); }, Clock::now() + std::chrono::seconds(10));
+        const double took = shows ? std::chrono::duration<double, std::milli>(wiped()->presented - pressed).count() : -1;
+        settle(800);
+        const NavImage both = canvas_now();
+        window_image(*w, dpr, &both).save(QCoreApplication::applicationDirPath() + QStringLiteral("/selftest-compare-wipe-film.png"));
+        line += std::format(" film_wipe_ms={:.0f}", took);
+        check("film_wipe_on", took < 500 && hidden && offered && shows && !near_half(film, none, false) && !near_half(film, none, true) &&
+                                  half_same(film, both, false) && near_half(none, both, true),
+              std::format("hidden={} offered={} shows={} left={} right={}", hidden, offered, shows, half_same(film, both, false), near_half(none, both, true)));
+        {
+            QKeyEvent up(QEvent::KeyRelease, Qt::Key_Backslash, Qt::NoModifier, QStringLiteral("\\"));
+            QCoreApplication::sendEvent(w->canvas(), &up);
+            check("film_wipe_stays", w->wipe_showing());
+        }
+        s = w->settings();
+        s.exposure_ev += 1;
+        set(s, "exposure_ev");
+        const NavImage edited = canvas_now();
+        w->action(Act::Undo)->trigger();
+        settle(3000);
+        const NavImage back = canvas_now();
+        check("film_wipe_live", !near_half(both, edited, false) && !near_half(both, edited, true) && near_half(both, back, false) && near_half(both, back, true));
+        press(Qt::CTRL | Qt::Key_W);   // the wipe alone: the photo without film again
+        settle(800);
+        const NavImage none_again = canvas_now();
+        const bool left_on = !w->wipe() && w->view().bypass && !w->wipe_icons()->isHidden() && near_half(none, none_again, false) && near_half(none, none_again, true);
+        press(Qt::CTRL | Qt::Key_W);
+        pump_until([&] { return w->wipe_showing(); }, Clock::now() + std::chrono::seconds(60));
+        w->action(Act::WithoutFilm)->trigger();
+        settle(1500);
+        const NavImage film_again = canvas_now();
+        check("film_wipe_off", left_on && !w->wipe() && !w->view().bypass && w->wipe_icons()->isHidden() && half_same(film, film_again, false) &&
+                                   half_same(film, film_again, true), std::format("left_on={}", left_on));
+        w->action(Act::Undo)->trigger();   // the film
+        settle(1500);
+        w->set_mode(Mode::Compare);
+        picked({0, 1});
         pictures_of(true, true);
     }
 
     // ---- edits: a film on photo 1 reaches its Compare picture
     {
-        const auto side_of = [&](size_t photo) { return w->compare_shown().first == photo ? 0 : 1; };
-        const QImage base = w->compare_view()->side(side_of(1)).picture;
+        w->set_reference(w->source().photos[1]);   // the reference shows an edit of its photo too
+        settle(100);
+        pictures_of(true, true);
+        const QImage base = cv->side(0).picture;
         w->set_mode(Mode::Loupe);
         click_cell_of(w->filmstrip(), 1);
         loaded();
@@ -397,7 +617,7 @@ int selftest_compare(const Options& o) {
         w->set_mode(Mode::Compare);
         const bool changed = pump_until(
             [&] {
-                const QImage& now = w->compare_view()->side(side_of(1)).picture;
+                const QImage& now = cv->side(0).picture;
                 return has_picture(now) && now != base;
             },
             Clock::now() + std::chrono::seconds(120));
@@ -411,53 +631,50 @@ int selftest_compare(const Options& o) {
         check("mode_is_not_history", w->mode() == before && before == Mode::Compare);
     }
 
-    // ---- click: a cell press makes its photo the current one, a double click opens the loupe
+    // ---- file_reference: a picture from outside
+    {
+        picked({2});
+        settle(100);
+        const fs::path png = parent / (stem + L"-reference.png");
+        QImage made(900, 600, QImage::Format_RGB32);
+        for (int y = 0; y < 600; ++y)
+            for (int x = 0; x < 900; ++x) made.setPixel(x, y, qRgb(x * 255 / 899, y * 255 / 599, 90));
+        const bool saved = made.save(QString::fromStdWString(png.wstring()));
+        const fs::path now = w->source().photos[w->current()].path;
+        QMimeData m;
+        m.setUrls({QUrl::fromLocalFile(QString::fromStdWString(png.wstring()))});
+        const bool taken = saved && drop_on(0, m);
+        loaded();
+        const auto& photos = w->source().photos;
+        const ComparePair p = w->compare_shown();
+        const bool in = photos.size() == 4 && p.first < 4 && photos[p.first].path.filename() == png.filename();
+        const bool same = w->current() < photos.size() && photos[w->current()].path == now && w->mode() == Mode::Compare;
+        const bool pictures = pump_until([&] { return !cv->side(0).picture.isNull() && has_picture(cv->side(1).picture); }, Clock::now() + std::chrono::seconds(60));
+        settle(200);
+        window_image(*w, dpr).save(QCoreApplication::applicationDirPath() + QStringLiteral("/selftest-compare-file.png"));
+        check("file_reference", taken && in && same && pictures,
+              std::format("saved={} taken={} photos={} in={} same={} pictures={}", saved, taken, photos.size(), in, same, pictures));
+        std::error_code ec;
+        fs::remove(png, ec);
+    }
+
+    // ---- click: a press changes nothing, a double click on the right opens the loupe
     {
         const ComparePair p = w->compare_shown();
-        CompareView* cv = w->compare_view();
-        const int right_side = 1;
-        const Box cb = cv->picture_box(right_side);
-        const QPoint at(cb.x + cb.w / 2, cb.y + cb.h / 2);
-        const size_t target = p.second;
-        click_on(cv, at);
-        settle(60);   // the refresh the press schedules runs before the double click arrives
-        const bool current = w->current() == target;
-        const ComparePair after = w->compare_shown();
-        const bool pair_kept = after.first == p.first && after.second == p.second;   // F1: only the white frame moves
-        QMouseEvent dbl(QEvent::MouseButtonDblClick, QPointF(at), cv->mapToGlobal(QPointF(at)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(cv, &dbl);
-        settle(60);
-        check("click", current && pair_kept && w->mode() == Mode::Loupe && w->current() == target,
-              std::format("current={} pair_kept={} mode={} now_current={}", current, pair_kept, int(w->mode()), w->current()));
+        const auto dbl = [&](int side) {
+            const Box cb = cv->picture_box(side);
+            const QPoint at(cb.x + cb.w / 2, cb.y + cb.h / 2);
+            click_on(cv, at);
+            QMouseEvent e(QEvent::MouseButtonDblClick, QPointF(at), cv->mapToGlobal(QPointF(at)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(cv, &e);
+            settle(60);
+        };
+        dbl(0);
+        const bool left = w->mode() == Mode::Compare && w->current() == p.second && w->compare_shown().first == p.first;
+        dbl(1);
+        check("click", left && w->mode() == Mode::Loupe && w->current() == p.second, std::format("left={} mode={} current={}", left, int(w->mode()), w->current()));
     }
     close();
-
-    // ---- one photo: the hint in the right cell, a picture in the left
-    {
-        if (const std::string up = start({}, false); !up.empty()) {
-            print_line(line + " one_photo: " + up, o.report);
-            tidy();
-            return 1;
-        }
-        w->open_photo(pa);
-        loaded();
-        w->set_mode(Mode::Compare);
-        const bool left = pictures_of(true, false);
-        const ComparePair p = w->compare_shown();
-        const CompareView* cv = w->compare_view();
-        // the right cell's picture area carries the hint's ink and nothing else
-        settle(100);
-        const QImage img = w->compare_view()->grab().toImage();
-        const Box rb = cv->picture_box(1);
-        const double s = double(img.width()) / cv->width();
-        int ink = 0;
-        const QRgb bg = img.pixel(int((rb.x + 2) * s), int((rb.y + 2) * s));
-        for (int y = int(rb.y * s); y < int((rb.y + rb.h) * s); ++y)
-            for (int x = int(rb.x * s); x < int((rb.x + rb.w) * s); ++x) ink += img.pixel(x, y) != bg;
-        check("one_photo", left && p.first == 0 && p.second == npos && !cv->side(1).present && cv->side(1).picture.isNull() && ink > 20,
-              std::format("left={} second_none={} ink={}", left, p.second == npos, ink));
-        close();
-    }
 
     // ---- config
     {

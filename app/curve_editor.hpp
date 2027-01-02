@@ -51,8 +51,9 @@ public:
     // nudge of a region slider: merges).
     std::function<void(const CurveSet&, std::string_view control, bool dragging, bool nudge)> on_change;
 
-    // The window's hooks for the scene plot's backdrop (MainWindow): the editor became visible; the owner pressed in it.
-    std::function<void()> on_visible, on_engage, on_hide;
+    // The scene plot was painted without its backdrop (MainWindow makes it): opened, scrolled into view, another photo.
+    std::function<void()> on_bare;
+    bool on_screen() const { return !visibleRegion().isEmpty(); }   // shown, and not scrolled out of the panel
 
     CurveChannel channel() const { return channel_; }
     void set_channel(CurveChannel c);
@@ -91,7 +92,6 @@ protected:
     bool event(QEvent* e) override;   // WindowDeactivate: end_drag()
     void changeEvent(QEvent* e) override;
     void hideEvent(QHideEvent* e) override;
-    void showEvent(QShowEvent* e) override;
 
 private:
     struct Hold {

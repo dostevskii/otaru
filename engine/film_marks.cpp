@@ -24,21 +24,6 @@ void check_name(const std::string& v, std::initializer_list<const char*> names, 
     if (std::none_of(names.begin(), names.end(), [&](const char* n) { return v == n; })) bad(group, key, "not one of the names");
 }
 
-// o has exactly `keys`; else std::runtime_error("<at>: no \"k\"" or "<at>: unknown key \"k\"").
-void exact_keys(const Json& o, std::initializer_list<const char*> keys, const std::string& at) {
-    if (!o.is_object()) throw std::runtime_error(at + ": not an object");
-    for (const char* k : keys)
-        if (!o.contains(k)) throw std::runtime_error(at + ": no \"" + k + "\"");
-    for (const auto& [k, v] : o.items())
-        if (std::none_of(keys.begin(), keys.end(), [&](const char* x) { return k == x; }))
-            throw std::runtime_error(at + ": unknown key \"" + k + "\"");
-}
-
-double number_at(const Json& o, const char* key, const std::string& at) {
-    const Json& v = o.at(key);
-    if (!v.is_number()) throw std::runtime_error(at + "." + key + ": not a number");
-    return v.get<double>();
-}
 std::string text_at(const Json& o, const char* key, const std::string& at) {
     const Json& v = o.at(key);
     if (!v.is_string()) throw std::runtime_error(at + "." + key + ": not text");
@@ -57,7 +42,7 @@ void check_film_marks(const FilmMarks& m) {
     check_in(m.border.width, 0.01, 0.15, "border", "width");
     check_name(m.stamp.format, {"yy_mm_dd", "dd_mm_yy", "yyyy_mm_dd"}, "stamp", "format");
     check_name(m.stamp.camera, {"contax_t2", "bigmini_f", "af600_qd", "natura_classica"}, "stamp", "camera");
-    check_name(m.stamp.corner, {"camera", "br", "bl", "tr", "tl"}, "stamp", "corner");
+    check_name(m.stamp.corner, {"camera", "flip"}, "stamp", "corner");
     check_in(m.stamp.size, 0.5, 3, "stamp", "size");
     check_in(m.stamp.ev, -2, 8, "stamp", "ev");
     check_name(m.leak.kind, {"auto", "roll_end", "bands", "wash", "holes", "edge", "streaks", "window", "front"}, "leak", "kind");
@@ -91,10 +76,12 @@ FilmMarks film_marks_from(const Json& j, const std::string& where) {
         const std::string a = at + ".stamp";
         if (o.is_object() && !o.contains("camera")) {   // written before the cameras: the default one, with its place and brightness for the old defaults
             o["camera"] = m.stamp.camera;
-            if (o.contains("corner") && o["corner"] == "br") o["corner"] = m.stamp.corner;
             if (o.contains("ev") && o["ev"] == 3.5) o["ev"] = m.stamp.ev;   // the old default brightness
         }
         exact_keys(o, {"active", "format", "camera", "corner", "size", "ev"}, a);
+        if (o["corner"] == "tl") o["corner"] = "flip";   // the four corners of before 0.4.0
+        for (const char* was : {"br", "bl", "tr"})
+            if (o["corner"] == was) o["corner"] = "camera";
         m.stamp.active = flag_at(o, "active", a);
         m.stamp.format = text_at(o, "format", a);
         m.stamp.camera = text_at(o, "camera", a);
@@ -105,7 +92,7 @@ FilmMarks film_marks_from(const Json& j, const std::string& where) {
     {
         Json o = j.at("leak");
         const std::string a = at + ".leak";
-        if (o.is_object() && !o.contains("kind") && o.erase("edge")) o["kind"] = m.leak.kind;   // written before the leaks of spec item 133
+        if (o.is_object() && o.erase("edge") && !o.contains("kind")) o["kind"] = m.leak.kind;   // written before the leaks of spec item 133; an old step's "edge" comes onto a start that has "kind"
         exact_keys(o, {"active", "kind", "amount", "size", "seed"}, a);
         m.leak.active = flag_at(o, "active", a);
         m.leak.kind = text_at(o, "kind", a);

@@ -28,7 +28,7 @@ struct Baked {
     std::map<std::string, OutputSpaceTables> outputs;   // colour name -> tables
 };
 
-std::filesystem::path data_root();                                 // exe_dir() / "data"
+std::filesystem::path data_root();                                 // resource_dir() / "data"
 // Reads data_root/"baked" (outputs from baked/outputs.json) and data_root/"spektrafilm".
 Baked load_baked(const std::filesystem::path& data_root);
 

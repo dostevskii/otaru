@@ -18,6 +18,7 @@
 #include <set>
 #include <system_error>
 
+#include "app/export_ui.hpp"   // full_path
 #include "app/qtr.hpp"
 
 namespace otaru::app {
@@ -95,8 +96,8 @@ LutChoice LutDialog::choice() const {
     LutChoice c;
     const std::filesystem::path typed = file_->text().toStdWString();
     if (typed.has_filename()) {
-        std::filesystem::path p = folder_ / typed;   // an absolute typed path stays as it is
-        if (p.is_absolute()) {
+        std::filesystem::path p = full_path(typed) ? typed : folder_ / typed;
+        if (full_path(p.parent_path())) {
             std::wstring ext = p.extension().wstring();
             for (wchar_t& ch : ext) ch = wchar_t(std::towlower(ch));
             if (ext != L".cube") p += ".cube";

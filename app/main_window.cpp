@@ -1,3 +1,4 @@
+#include "app/ai_catalogs_dialog.hpp"
 #include "app/main_window.hpp"
 
 #include <QAction>
@@ -55,6 +56,7 @@
 #include <cstdint>
 #include <exception>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <set>
 #include <stdexcept>
@@ -81,6 +83,7 @@
 #include "app/lut_dialog.hpp"
 #include "app/film_key.hpp"
 #include "app/info.hpp"
+#include "app/marks.hpp"
 #include "app/metadata_panel.hpp"
 #include "app/navigator.hpp"
 #include "app/photo_filter.hpp"
@@ -176,6 +179,8 @@ void guarded(MainWindow& w, const F& f) {
 std::wstring state_text(bool busy) { return std::wstring(app::tr(busy ? Str::InfoDeveloping : Str::InfoDeveloped)); }
 
 constexpr int kHistoryMin = 120, kPresetRowsShown = 5, kCollectionRowsShown = 6;   // plan 14c: the History keeps this much height; the Presets section grows to this many rows
+constexpr int kViewButtonPad = 5;   // beside the text of a Navigator header button: the title and "1600%" have room in both languages
+constexpr int kWipeGap = 10;   // between the view icons and Image Wipe's
 constexpr int kZoomShown = 1000;   // ms: the zoom text over the canvas (P11-R17)
 
 // A card's column of widgets: side px inside its left and right edges, ends px inside its top and bottom (logical px).
@@ -346,25 +351,33 @@ MainWindow::MainWindow(bool activate) {
     middle->addWidget(info_);
     view_icons_ = new ViewIcons(info_);
     view_icons_->move(kInfoPad, 1 + (kInfoHeight - 1 - ViewIcons::kButtonH) / 2);
-    view_icons_->on_pick = [this](ViewIcons::Kind k) {
+    view_icons_->on_pick = [this](int k) {
         guarded(*this, [&] { set_mode(k == ViewIcons::Grid ? Mode::Grid : k == ViewIcons::Loupe ? Mode::Loupe : Mode::Compare, develop_); });
     };
+    wipe_icons_ = new WipeIcons(info_);
+    wipe_icons_->move(view_icons_->geometry().right() + 1 + kWipeGap, view_icons_->y());
+    wipe_icons_->hide();
+    wipe_icons_->on_pick = [this](int k) {
+        guarded(*this, [&] { set_wipe(wipe_ && wipe_->kind == WipeKind(k) ? std::nullopt : std::optional(WipeKind(k))); });   // the lit one: off
+    };
+    wipe_timer_.setSingleShot(true);
+    connect(&wipe_timer_, &QTimer::timeout, this, [this] { guarded(*this, [this] { sync_wipe(); }); });
     compare_timer_.setSingleShot(true);
     connect(&compare_timer_, &QTimer::timeout, this, [this] { guarded(*this, [this] { refresh_compare(); }); });
-    // a press picks the photo as the current one (the selection stays: the picked pair is what is compared), a double click shows it in the loupe
     compare_->on_resize = [this] { schedule_compare(150); };
-    compare_->on_press = [this](int side) {
-        guarded(*this, [&] {
-            const size_t i = side == 0 ? compare_pair_.first : compare_pair_.second;
-            if (i < source_.photos.size() && i != current_) show_index(i);
-        });
+    compare_->on_open = [this](int side) {   // the right side's: the current photo in the loupe
+        if (side == 1) guarded(*this, [&] { set_mode(Mode::Loupe, develop_); });
     };
-    compare_->on_open = [this](int side) {
+    compare_->accepts_drop = [](int side, const QMimeData* m) { return (side == 0 && m->hasFormat(kPhotosMime)) || !dropped_paths(m).empty(); };
+    compare_->on_drop = [this](int side, const QMimeData* m) {
         guarded(*this, [&] {
-            const size_t i = side == 0 ? compare_pair_.first : compare_pair_.second;
-            if (i >= source_.photos.size()) return;
-            if (i != current_) show_index(i);
-            set_mode(Mode::Loupe, develop_);
+            const std::vector<std::filesystem::path> files = dropped_paths(m);
+            if (!files.empty()) return side == 0 ? drop_reference(files) : open_drop(files);   // the right side as the rest of the window
+            const QStringList lines = QString::fromUtf8(m->data(kPhotosMime)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            if (lines.empty()) return;
+            const std::filesystem::path want = (lines.contains(drag_pressed_) ? drag_pressed_ : lines.front()).toStdWString();
+            for (const PhotoRef& r : source_.photos)
+                if (wide(member_path(r)) == wide(want)) return set_reference(r);
         });
     };
     right_ = new Card(backdrop);
@@ -427,24 +440,30 @@ MainWindow::MainWindow(bool activate) {
     canvas_->on_redraw = [this] { guarded(*this, [this] { post_view(); }); };
     canvas_->on_drop = [this](const std::vector<std::filesystem::path>& p) { guarded(*this, [&] { open_drop(p); }); };
     // P8-R9 (Lightroom): fitted, a click on the image is click_zoom() (P8-R28: the last level chosen) with the pressed
-    // image point under the mouse (P8-R20); zoomed, a click is fit again and a drag pans; a drag on the fitted view
+    // image point under the mouse (P8-R20), and so in Fill; zoomed, a click is Fit (or Fill) again and a drag pans; a drag on the fitted view
     // does nothing. None of it is an undo step.
     canvas_->on_click = [this](QPointF p) {
         guarded(*this, [&] {
             if (img_w_ <= 0 || shown_ != generation_ || frame_mode()) return;   // not on the old picture with the new size
-            if (view_.one_to_one) return fit();
+            if (view_.one_to_one && !view_.fill) return base_fill_ ? fill() : fit();
             const QSize s = canvas_->device_size();
             const auto at = image_at(view_, p.x(), p.y(), sw(), sh(), s.width(), s.height(), fit_inset());
             if (!at) return;   // the letterbox or the inset's band
-            view_.zoom = click_zoom_;
+            base_fill_ = view_.one_to_one;   // Fill: the next click comes back to it
+            view_.zoom = click_zoom_, view_.fill = false;
             view_ = anchor_on(view_, at->x, at->y, p.x(), p.y(), sw(), sh(), s.width(), s.height());
             post_view();
         });
     };
     canvas_->on_pan = [this](double dx, double dy) {
         guarded(*this, [&] {
-            if (!view_.one_to_one) return;
             const QSize s = canvas_->device_size();
+            if (wipe_showing() && img_w_ > 0) {
+                wipe_->pos = wipe_drag(*wipe_, dx, dy, wipe_area(view_, sw(), sh(), wipe_film_ ? sw() : wipe_picture_->w, wipe_film_ ? sh() : wipe_picture_->h,
+                                                                       s.width(), s.height(), fit_inset()));
+                return post_view();
+            }
+            if (!view_.one_to_one || img_w_ <= 0) return;
             view_ = pan_view(view_, dx, dy, sw(), sh(), s.width(), s.height());
             post_view();
         });
@@ -453,6 +472,7 @@ MainWindow::MainWindow(bool activate) {
         guarded(*this, [this] {
             refresh_cursor();
             if (mask_on_ && cursor_posted_ != brush_cursor_on()) post_view();   // plan 24 task 11: the brush cursor came or went (the mouse left)
+            if (wipe_ && wipe_posted_ != wipe_showing()) post_view();           // an eyedropper came or went: it reads the open photo alone
         });
     };
     // the canvas's frame-mode gestures (plan 15c task 5): crop mode's box, or plan 21 task 5's Guided tool (the two are never on together)
@@ -631,6 +651,15 @@ MainWindow::MainWindow(bool activate) {
             box.exec();
             return box.clickedButton() == del;
         };
+        confirm_ai_control = [this] {   // Esc is Cancel
+            QMessageBox box(QMessageBox::Warning, qtr(Str::ActAiControl), qtr(Str::AiControlWarning), QMessageBox::NoButton, this);
+            QAbstractButton* const yes = box.addButton(qtr(Str::AiControlAllow), QMessageBox::AcceptRole);
+            QPushButton* const no = box.addButton(qtr(Str::Cancel), QMessageBox::RejectRole);
+            box.setDefaultButton(no);
+            box.setEscapeButton(no);
+            box.exec();
+            return box.clickedButton() == yes;
+        };
         ask_new_collection = [this](bool can_include) -> std::optional<NewCollectionAnswer> {
             QDialog d(this);
             d.setWindowTitle(qtr(Str::StepNewCollection));
@@ -740,12 +769,7 @@ MainWindow::MainWindow(bool activate) {
     connect(&film_gate_timer_, &QTimer::timeout, this, [this] { guarded(*this, [this] { sync_film_gate(); }); });
     panel_->on_cards_view = [this] { guarded(*this, [this] { schedule_cards(); }); };
     if (CurveEditor* scene = panel_->curve_editor("scene_curve")) {   // P11-R6: the distribution behind its plot
-        scene->on_visible = [this] { guarded(*this, [this] { update_scene_backdrop(); }); };
-        scene->on_hide = [this] { scene_engaged_ = false; };   // folded or hidden: the preview is no longer wanted
-        scene->on_engage = [this] {
-            scene_engaged_ = true;
-            guarded(*this, [this] { update_scene_backdrop(); });
-        };
+        scene->on_bare = [this] { guarded(*this, [this] { update_scene_backdrop(); }); };
     }
     // Fix round 1 (S1, one rule): a scope, waveform mode or scale chosen is saved at once, as a theme, language or
     // surround; a fold press writes the same choices again (the fold itself is not kept).
@@ -783,7 +807,7 @@ MainWindow::MainWindow(bool activate) {
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
         if (s == Qt::ApplicationActive) monitor_changed();   // a profile changed in another app (no WM_SETTINGCHANGE)
         else guarded(*this, [this] {
-            before_film(false);   // P7-R4: the `\` let-go goes to another app
+            if (!film_wipe()) before_film(false);   // P7-R4: the `\` let-go goes to another app
             end_preset_preview();
         });
     });
@@ -798,13 +822,25 @@ MainWindow::MainWindow(bool activate) {
     else set_status(panel_->profile_error());
 }
 
+// What deletes the chosen thing. A Mac's keyboard has its delete key where Backspace is, and a small one has no other.
+static QList<QKeySequence> delete_keys() {
+    QList<QKeySequence> k{QKeySequence(Qt::Key_Delete)};
+    if (kMac) k.append(QKeySequence(Qt::Key_Backspace));
+    return k;
+}
+
 // P7-R9 menus; P7-R4: every key is a shortcut of its action (Qt::WindowShortcut: also while the canvas has the focus).
 void MainWindow::make_menus() {
-    for (QAction*& a : actions_) a = new QAction(this);
+    for (QAction*& a : actions_) {
+        a = new QAction(this);
+        a->setMenuRole(QAction::NoRole);   // on a Mac Qt would move some to the application's own menu by the look of their English text
+    }
+    action(Act::Exit)->setMenuRole(QAction::QuitRole);
+    action(Act::About)->setMenuRole(QAction::AboutRole);
     const auto keys = [this](Act a, const QList<QKeySequence>& k) { action(a)->setShortcuts(k); };
     keys(Act::OpenPhoto, {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O)});
     keys(Act::Export, {QKeySequence(Qt::CTRL | Qt::Key_E)});
-    keys(Act::Exit, {QKeySequence(Qt::ALT | Qt::Key_F4)});
+    keys(Act::Exit, {kMac ? QKeySequence(Qt::CTRL | Qt::Key_Q) : QKeySequence(Qt::ALT | Qt::Key_F4)});   // Qt::CTRL is Command on a Mac
     keys(Act::Undo, {QKeySequence(Qt::CTRL | Qt::Key_Z)});
     keys(Act::Redo, {QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
     keys(Act::Loupe, {QKeySequence(Qt::Key_E)});
@@ -828,6 +864,7 @@ void MainWindow::make_menus() {
     keys(Act::OverlayTurn, {QKeySequence(Qt::SHIFT | Qt::Key_O)});
     keys(Act::Clipping, {QKeySequence(Qt::Key_J)});
     keys(Act::BeforeAfter, {QKeySequence(Qt::Key_Y)});
+    keys(Act::ImageWipe, {QKeySequence(Qt::CTRL | Qt::Key_W)});   // DaVinci Resolve's
     keys(Act::CropTool, {QKeySequence(Qt::Key_R)});   // plan 15c (P15c-R8): Lightroom's R, Ctrl+[ and Ctrl+], Ctrl+Alt+R
     keys(Act::RotateLeft, {QKeySequence(Qt::CTRL | Qt::Key_BracketLeft)});
     keys(Act::RotateRight, {QKeySequence(Qt::CTRL | Qt::Key_BracketRight)});
@@ -858,7 +895,7 @@ void MainWindow::make_menus() {
     addActions({action(Act::PrevPhoto), action(Act::NextPhoto), action(Act::RowUp), action(Act::RowDown)});
     // Held down: one export, one overlay step, one zoom (final fix 2, M2: no cycling, no app.json rewrite per repeat)
     for (Act a : {Act::Export, Act::InfoOverlay, Act::Fit, Act::ActualSize, Act::Zoom300, Act::OverlayNext,
-                  Act::OverlayTurn, Act::Clipping, Act::BeforeAfter, Act::CopySettingsDialog, Act::CopySettings,
+                  Act::OverlayTurn, Act::Clipping, Act::BeforeAfter, Act::ImageWipe, Act::CopySettingsDialog, Act::CopySettings,
                   Act::PasteSettings, Act::PasteToSelected, Act::SelectAll, Act::SelectNone,
                   Act::SaveCatalog, Act::CropTool, Act::RotateLeft, Act::RotateRight, Act::FlipHorizontal, Act::FlipVertical, Act::ResetCrop,
                   Act::CreateVirtualCopy, Act::RemoveVirtualCopy, Act::WbSelector, Act::Negative, Act::Masking, Act::RemoveFromCatalog, Act::Keywords, Act::Find, Act::RemoveRejected})   // P14-R10: a held key pastes once
@@ -867,8 +904,9 @@ void MainWindow::make_menus() {
     for (Act a : {Act::Undo, Act::Redo, Act::WithoutFilm, Act::Negative}) action(a)->setEnabled(false);   // see Act; `\` follows show_stocks (film None: off)
     for (Act a : {Act::Grid, Act::Loupe, Act::Compare, Act::Develop, Act::Library, Act::WithoutFilm, Act::LeftPanel, Act::RightPanel,
                   Act::LangEn, Act::LangKo, Act::ThemeDarkGray, Act::ThemeLightGray, Act::CarrySettings, Act::Filmstrip,
-                  Act::GamutOklch, Act::GamutCam16, Act::AutoExposure, Act::Clipping, Act::BeforeAfter, Act::CropTool, Act::WbSelector, Act::Negative, Act::Masking, Act::AiControl})
+                  Act::GamutOklch, Act::GamutCam16, Act::AutoExposure, Act::Clipping, Act::BeforeAfter, Act::ImageWipe, Act::CropTool, Act::WbSelector, Act::Negative, Act::Masking, Act::AiControl, Act::ConfirmRemove})
         action(a)->setCheckable(true);
+    action(Act::ConfirmRemove)->setChecked(confirm_remove_);
     action(Act::Filmstrip)->setChecked(true);
     action(Act::CarrySettings)->setChecked(carry_settings_);
     action(Act::AutoExposure)->setChecked(auto_exposure_);
@@ -958,9 +996,6 @@ void MainWindow::make_menus() {
     QMenu* view = bar->addMenu(QString());
     view->addActions({action(Act::Grid), action(Act::Loupe), action(Act::Compare), action(Act::Develop)});
     view->addSeparator();
-    view->addActions({action(Act::Fit), action(Act::ActualSize), action(Act::Zoom300), action(Act::WithoutFilm),
-                      action(Act::Negative), action(Act::InfoOverlay)});
-    view->addSeparator();
     // P11-R18: the viewer overlays. Each submenu: table-made actions, checkable, one exclusive group, the chosen one checked
     // (show_marks_menu); a choice goes through marks_changed (saved in app.json at once, no undo step).
     std::vector<std::pair<QMenu*, Str>> overlay_menus;
@@ -976,6 +1011,22 @@ void MainWindow::make_menus() {
             connect(a, &QAction::triggered, this, [this, pick, i] { guarded(*this, [&] { pick(i); }); });
         }
     };
+    fill_action_ = new QAction(this);
+    connect(fill_action_, &QAction::triggered, this, [this] { guarded(*this, [this] { fill(); }); });
+    view->addActions({action(Act::Fit), fill_action_, action(Act::ActualSize)});
+    choice_menu(Str::MenuZoom, zoom_actions_.data(), zoom_actions_.size(), [this](size_t i) {   // spec item 154
+        if (i == 0) fit();
+        else if (i == 1) fill();
+        else zoom_to(kZoomLevels[i - 2].zoom);
+        show_view_buttons();   // the check where the view is, also when nothing was done (no photo, crop mode)
+    });
+    static_assert(std::tuple_size_v<decltype(zoom_actions_)> == std::size(kZoomLevels) + 2);
+    zoom_menu_ = overlay_menus.back().first;
+    zoom_menu_->insertSeparator(zoom_actions_[2]);
+    for (size_t i = 0; i < std::size(kZoomLevels); ++i) zoom_actions_[i + 2]->setText(QStringLiteral("%1%").arg(kZoomLevels[i].percent));
+    view->addActions({action(Act::WithoutFilm),
+                      action(Act::Negative), action(Act::InfoOverlay)});
+    view->addSeparator();
     choice_menu(Str::MenuComposition, guide_actions_.data(), guide_actions_.size(),
                 [this](size_t i) { marks_changed([i](ViewMarks& m) { m.guide = Guide(i); }); });
     choice_menu(Str::MenuAspect, aspect_actions_.data(), aspect_actions_.size(),
@@ -996,7 +1047,10 @@ void MainWindow::make_menus() {
     for (size_t i = 0; i < std::size(kAspectOpacities); ++i) mask_opacity_actions_[i]->setText(percent(kAspectOpacities[i]));
     view->addActions({action(Act::OverlayNext), action(Act::OverlayTurn)});
     view->addSeparator();
-    view->addActions({action(Act::Clipping), action(Act::BeforeAfter)});
+    view->addActions({action(Act::Clipping), action(Act::BeforeAfter), action(Act::ImageWipe)});
+    choice_menu(Str::MenuWipe, wipe_actions_.data(), wipe_actions_.size(), [this](size_t i) { set_wipe(WipeKind(i)); });
+    wipe_menu_ = overlay_menus.back().first;
+    wipe_actions_[size_t(wipe_kind_)]->setChecked(true);
     view->addSeparator();
     view->addActions({action(Act::LeftPanel), action(Act::RightPanel), action(Act::Filmstrip), action(Act::SidePanels),
                       action(Act::AllPanels)});   // 12.3's order
@@ -1008,6 +1062,8 @@ void MainWindow::make_menus() {
     settings->addAction(action(Act::CarrySettings));   // P8-R35, under Theme
     settings->addAction(action(Act::AutoExposure));    // P11-R7, under Carry Settings
     settings->addAction(action(Act::AiControl));       // plan 33 task 4, under Auto Exposure
+    settings->addAction(action(Act::AiCatalogs));
+    settings->addAction(action(Act::ConfirmRemove));
     settings->setToolTipsVisible(true);                // its explanation; the other entries have none
     QMenu* gamut = settings->addMenu(QString());        // P10-R2, under them
     gamut->addActions({action(Act::GamutOklch), action(Act::GamutCam16)});
@@ -1077,9 +1133,9 @@ void MainWindow::make_menus() {
                {recent_menu_, Str::MenuRecent},
                {recent_catalogs_menu_, Str::MenuRecentCatalogs},
                {gamut, Str::MenuOutputGamut}}};
-    constexpr size_t kOverlayMenus = 5;   // View's five submenus (Task 10), the last of menus_
+    constexpr size_t kOverlayMenus = 7;   // View's seven submenus (Zoom, Task 10's five, Wipe Style), the last of menus_
     static_assert(std::tuple_size_v<decltype(menus_)> >= kOverlayMenus);
-    if (overlay_menus.size() != kOverlayMenus) throw std::logic_error("overlay menus: five expected");
+    if (overlay_menus.size() != kOverlayMenus) throw std::logic_error("overlay menus: seven expected");
     std::copy(overlay_menus.begin(), overlay_menus.end(), menus_.end() - kOverlayMenus);
 
     const auto on = [this](Act a, auto f) {
@@ -1098,7 +1154,7 @@ void MainWindow::make_menus() {
     on(Act::Develop, [this](bool) { set_mode(Mode::Develop); });
     on(Act::Fit, [this](bool) { fit(); });
     on(Act::ActualSize, [this](bool) { actual_size(); });
-    on(Act::Zoom300, [this](bool) { zoom_to(3); });
+    on(Act::Zoom300, [this](bool) { zoom_to(slot_zoom_); });
     on(Act::InfoOverlay, [this](bool) { set_info_overlay(next(info_overlay_)); });
     on(Act::WithoutFilm, [this](bool checked) { before_film(checked); });
     on(Act::Negative, [this](bool checked) { set_negative(checked); });
@@ -1114,7 +1170,27 @@ void MainWindow::make_menus() {
     on(Act::ThemeLightGray, [this](bool) { set_theme(ThemeName::LightGray); });
     on(Act::CarrySettings, [this](bool checked) { set_carry_settings(checked); });
     on(Act::AutoExposure, [this](bool checked) { choose_auto_exposure(checked); });
-    on(Act::AiControl, [this](bool checked) { set_ai_control(checked); });
+    on(Act::AiControl, [this](bool checked) {
+        if (checked && !confirm_ai_control()) return action(Act::AiControl)->setChecked(false);
+        set_ai_control(checked);
+        tell_ai_unsaved();
+    });
+    on(Act::AiCatalogs, [this](bool) {
+        read_ai_catalogs();
+        AppConfig c;   // what opened_catalogs looks at
+        c.last_catalog = catalog_ ? catalog_->dir() : std::filesystem::path();
+        c.recent_catalogs = recent_catalogs_;
+        c.last_photos = last_photos_;
+        c.ai_catalogs = ai_catalogs_;
+        AiCatalogsDialog d(opened_catalogs(c), ai_all_catalogs_, ai_catalogs_, this);
+        if (d.exec() != QDialog::Accepted) return;
+        set_ai_catalogs(d.all(), d.ticked());
+        tell_ai_unsaved();
+    });
+    on(Act::ConfirmRemove, [this](bool checked) {
+        confirm_remove_ = checked;
+        save_config();
+    });
     on(Act::OpenFolder, [this](bool) { choose_folder(); });
     on(Act::SaveCatalog, [this](bool) { save_catalog(); });   // P14-R6
     on(Act::SaveCatalogAs, [this](bool) {
@@ -1156,7 +1232,11 @@ void MainWindow::make_menus() {
         });
     });
     on(Act::Clipping, [this](bool checked) { marks_changed([checked](ViewMarks& m) { m.clipping = checked; }); });
-    on(Act::BeforeAfter, [this](bool checked) { marks_changed([checked](ViewMarks& m) { m.split = checked; }); });
+    on(Act::ImageWipe, [this](bool checked) { set_wipe(checked ? std::optional(wipe_kind_) : std::nullopt); });
+    on(Act::BeforeAfter, [this](bool checked) {
+        if (checked) set_wipe(std::nullopt);   // one of the two
+        marks_changed([checked](ViewMarks& m) { m.split = checked; });
+    });
     on(Act::CopySettingsDialog, [this](bool) { copy_settings(true); });
     on(Act::CopySettings, [this](bool) { copy_settings(false); });
     on(Act::PasteSettings, [this](bool) { paste_settings(); });
@@ -1190,7 +1270,7 @@ void MainWindow::make_menus() {
     mask_cancel_action_ = new QAction(this);
     mask_cancel_action_->setShortcut(QKeySequence(Qt::Key_Escape));
     mask_delete_action_ = new QAction(this);
-    mask_delete_action_->setShortcut(QKeySequence(Qt::Key_Delete));
+    mask_delete_action_->setShortcuts(delete_keys());
     mask_overlay_action_ = new QAction(this);
     mask_overlay_action_->setShortcut(QKeySequence(Qt::Key_O));
     for (QAction* a : {mask_brush_action_, mask_linear_action_, mask_radial_action_, mask_done_action_, mask_cancel_action_, mask_delete_action_, mask_overlay_action_}) {
@@ -1304,7 +1384,7 @@ void MainWindow::make_menus() {
     guide_cancel_action_ = new QAction(this);
     guide_cancel_action_->setShortcut(QKeySequence(Qt::Key_Escape));
     guide_delete_action_ = new QAction(this);
-    guide_delete_action_->setShortcut(QKeySequence(Qt::Key_Delete));
+    guide_delete_action_->setShortcuts(delete_keys());
     for (QAction* a : {guide_tool_action_, guide_done_action_, guide_cancel_action_, guide_delete_action_}) {
         a->setEnabled(a == guide_tool_action_);
         a->setAutoRepeat(false);
@@ -1359,6 +1439,7 @@ void MainWindow::make_menus() {
 void MainWindow::make_top_bar() {
     using style::Glyph;
     modes_ = new ModeSwitch(action(Act::Library), action(Act::Develop), top_);
+    readout_ = new RgbReadout(top_);
     // plan 14c task 4 (P14c-R9): the ⋯ right of Redo, a round button as Undo's that pops its menu up on a press; the menu holds the Edit and Photo menus' own
     // QActions (Copy Settings…, Paste Settings, Save as Preset…, Reset Settings), so their texts and enabled states follow. The action's text is its tool tip and name.
     more_action_ = new QAction(this);
@@ -1369,7 +1450,7 @@ void MainWindow::make_top_bar() {
     auto* more = new RoundButton(more_action_, Glyph::More, Glyph::More, top_);
     more->setMenu(more_menu_);
     more->setPopupMode(QToolButton::InstantPopup);
-    top_->set_parts({new RoundButton(action(Act::LeftPanel), Glyph::LeftPanel, Glyph::LeftPanelHidden, top_)}, modes_,
+    top_->set_parts({new RoundButton(action(Act::LeftPanel), Glyph::LeftPanel, Glyph::LeftPanelHidden, top_), modes_}, readout_,
                     {new RoundButton(action(Act::WithoutFilm), Glyph::WithoutFilm, Glyph::WithoutFilm, top_),   // `\` (P-N5)
                      new RoundButton(action(Act::Negative), Glyph::Negative, Glyph::Negative, top_),   // N (plan 16b)
                      new RoundButton(action(Act::CropTool), Glyph::Crop, Glyph::Crop, top_),   // plan 15c task 5: R
@@ -1382,7 +1463,7 @@ void MainWindow::make_top_bar() {
 }
 
 // P7-R8, P7-R14, P8-R7: the left panel's two sections under headers that fold them as the right panel's do: the
-// Navigator, with Fit, 100% and 300% (the View menu's actions, P8-R28) at its header's right end, its picture in a
+// Navigator, with Fit, 100%, 300% (P8-R28) and the zoom menu's arrow (spec item 154) at its header's right end, its picture in a
 // fixed 3:2 box; a rule; the History, its list scrolled in the height left over.
 void MainWindow::make_left_panel() {
     QVBoxLayout* column = card_column(left_, kCardInset, kCardClear);   // the header's buttons clear of the arcs
@@ -1398,6 +1479,10 @@ void MainWindow::make_left_panel() {
         b->setFont(style::font(kLabelFont));   // a control's name level (P8-R26), Regular (P8-R36)
         head->addWidget(b);
     }
+    zoom_arrow_ = new ArrowButton(left_);
+    zoom_arrow_->setMenu(zoom_menu_);
+    zoom_arrow_->setPopupMode(QToolButton::InstantPopup);
+    head->addWidget(zoom_arrow_);
     show_view_buttons();
     navigator_ = new Navigator(left_);
     nav_head_->folds(navigator_);
@@ -1508,7 +1593,7 @@ void MainWindow::make_left_panel() {
     };
     // plan 15b task 4 (P15b-R3): the grid's photos dropped on a collection row; only this window's own type is wanted
     left_down = [] { return left_button_down(); };
-    grid_->on_drag = [this](size_t pressed) { guarded(*this, [&] { start_drag(pressed); }); };
+    grid_->on_drag = [this](size_t pressed) { guarded(*this, [&] { start_drag(pressed, grid_); }); };
     // Owner H3: the grid's rectangle; the strip changes no selection, this does (the open photo stays, as with Shift+click)
     grid_->on_band = [this](std::vector<int> cells, Qt::KeyboardModifiers m) {
         guarded(*this, [&] {
@@ -1537,7 +1622,7 @@ void MainWindow::make_left_panel() {
     navigator_->on_point = [this](double fx, double fy) {   // P8-R28: zoomed, the zoom kept; fitted, click_zoom()
         guarded(*this, [&] {
             if (img_w_ <= 0 || frame_mode()) return;   // the photo's size comes with on_size; crop mode and the Guided tool keep the fitted view (P15c-R5)
-            if (!view_.one_to_one) view_.zoom = click_zoom_;
+            if (!view_.one_to_one) view_.zoom = click_zoom_, view_.fill = base_fill_ = false;
             const QSize s = canvas_->device_size();
             view_ = centre_on(view_, fx * sw(), fy * sh(), sw(), sh(), s.width(), s.height());
             post_view();
@@ -1560,7 +1645,7 @@ QMenu* MainWindow::cell_menu(size_t i, bool viewer) {
     cell_menu_->addAction(action(Act::ShowInExplorer));
     {   // plan 28 task 5 (R8): on for a missing photo only
         QAction* locate = cell_menu_->addAction(qtr(Str::ActLocate), this, [this, i] { guarded(*this, [&] { locate_photo(i); }); });
-        locate->setEnabled(catalog_ && missing_.contains(normal_path(source_.photos[i].path).native()));
+        locate->setEnabled(catalog_ && missing_.contains(wide(normal_path(source_.photos[i].path))));
     }
     cell_menu_->addSeparator();
     const QString path = QDir::toNativeSeparators(QString::fromStdWString(cell_menu_path_.wstring()));
@@ -1601,12 +1686,16 @@ void MainWindow::retranslate() {
                                     Str::ActLabelBlue,  Str::ActLabelPurple,  Str::ActLabelNone,   Str::ActAbout,
                                     Str::ThumbShowInExplorer, Str::ActResetSettings, Str::ActExportLut, Str::ActCompare,
                                     Str::SecCrop, Str::StepRotateLeft, Str::StepRotateRight, Str::StepFlipHorizontal, Str::StepFlipVertical, Str::ActResetCrop,
-                                    Str::ActCreateVirtualCopy, Str::ActRemoveVirtualCopy, Str::WbSelector, Str::ActNegative, Str::MaskingAct, Str::ActRemoveFromCatalog, Str::KeywordTags, Str::ActFind, Str::ActRemoveRejected, Str::ActFindMissing, Str::ActAiControl};
+                                    Str::ActCreateVirtualCopy, Str::ActRemoveVirtualCopy, Str::WbSelector, Str::ActNegative, Str::MaskingAct, Str::ActRemoveFromCatalog, Str::KeywordTags, Str::ActFind, Str::ActRemoveRejected, Str::ActFindMissing, Str::ActAiControl, Str::ActAiCatalogs, Str::ActImageWipe, Str::ActConfirmRemove};
     static_assert(std::size(kText) == size_t(Act::Count), "one text per Act");
     for (size_t i = 0; i < actions_.size(); ++i) actions_[i]->setText(qtr(kText[i]));
+    fill_action_->setText(qtr(Str::ActFill));
+    zoom_actions_[0]->setText(qtr(Str::ActFit));
+    zoom_actions_[1]->setText(qtr(Str::ActFill));
+    show_view_buttons();   // the third button's percent
     action(Act::CropTool)->setText(qtr(Str::SecCrop).replace(u'&', QStringLiteral("&&")));   // "&" is not a mnemonic (its tip reads Crop & Rotate)
     // Task 10: the submenus' entries that are words (the ratios and percents read the same in both languages)
-    static_assert(int(Str::GuideCentre) - int(Str::GuideThirds) + 2 == int(guide_actions_.size()), "Off + the guides");
+    static_assert(int(Str::GuideCentre) - int(Str::GuideThirds) + 2 == int(std::tuple_size_v<decltype(guide_actions_)>), "Off + the guides");
     guide_actions_[0]->setText(qtr(Str::OverlayOff));
     for (size_t i = 1; i < guide_actions_.size(); ++i)
         guide_actions_[i]->setText(qtr(Str(int(Str::GuideThirds) + int(i) - 1)));
@@ -1626,6 +1715,11 @@ void MainWindow::retranslate() {
     for (const auto& [kind, act, name] : {std::tuple{ViewIcons::Grid, Act::Grid, Str::ActGrid}, std::tuple{ViewIcons::Loupe, Act::Loupe, Str::ActLoupe},
                                           std::tuple{ViewIcons::Compare, Act::Compare, Str::ActCompare}})   // plan 15b task 3: the icons' tooltips: name and key
         view_icons_->set_tip(kind, qtr(name) + QStringLiteral(" (") + action(act)->shortcut().toString(QKeySequence::NativeText) + QLatin1Char(')'));
+    for (size_t i = 0; i < wipe_actions_.size(); ++i) {
+        wipe_actions_[i]->setText(qtr(Str(int(Str::WipeHorizontal) + int(i))));
+        wipe_icons_->set_tip(int(i), qtr(Str::ActImageWipe) + QStringLiteral(": ") + wipe_actions_[i]->text() + QStringLiteral(" (") +
+                                         action(Act::ImageWipe)->shortcut().toString(QKeySequence::NativeText) + QLatin1Char(')'));
+    }
     reset_action_->setIconText(qtr(Str::ResetPhoto));   // the Reset button's
     for (const auto& [menu, title] : menus_) menu->setTitle(qtr(title));
     standard_limit_name_->setText(qtr(Str::SettingsStandardLimit));   // plan 22c
@@ -1685,15 +1779,10 @@ void MainWindow::retranslate() {
     update_title();
 }
 
-// Task 5 re-review: the last view button's (300%, P8-R28) ink ends kHeaderPad inside the column, at the picture's
-// right edge, as the chevron starts kHeaderPad in. The style centres the text with padding at each side; that padding
-// and the last glyph's right bearing come off the header's right margin.
+// Task 5 re-review: the zoom menu's arrow (spec item 154) ends kHeaderPad inside the column, at the picture's right edge, as the
+// chevron starts kHeaderPad in: the room beside the arrow in its button comes off the header's right margin.
 void MainWindow::align_view_buttons() {
-    const QToolButton* last = view_buttons_.back();
-    const QString t = last->text();
-    const QFontMetricsF m(last->font());
-    const double pad =
-        (last->sizeHint().width() - m.horizontalAdvance(t)) / 2 + (t.isEmpty() ? 0 : m.rightBearing(t.back()));
+    const double pad = (zoom_arrow_->sizeHint().width() - ArrowButton::kInk) / 2.0;
     nav_head_row_->setContentsMargins(0, 0, kHeaderPad - int(std::lround(pad)), 0);
 }
 
@@ -1775,8 +1864,14 @@ void MainWindow::set_surround(ThemeName t, Surround s) {
 Surround MainWindow::surround() const { return surround(style::current_theme()); }
 
 void MainWindow::save_config() {
+    read_ai_catalogs();
+    write_config();
+}
+
+void MainWindow::write_config() {
     if (config_path.empty()) return;
     saved_grid_cell_ = grid_cell_;   // plan 14c task 6: written below
+    keep_network_places();
     try {
         // P9-R26: before the window first shows (the start catalog), the geometry app.json had
         const std::string geometry = isVisible() ? saveGeometry().toBase64().toStdString() : config_geometry;
@@ -1791,7 +1886,8 @@ void MainWindow::save_config() {
                                   marks_.aspect_opacity, marks_.guide_rgb, marks_.guide_opacity, copy_mask_, grid_cell_, grid_->masonry(), lut_last_.spec.size, lut_last_.spec.input_space,
                                   lut_last_.spec.output_space, export_settings_, crop_aspect_, crop_lock_, crop_cw_, crop_ch_,
                                   export_watermark_, last_photos_, confirm_remove_, presets_height_, standard_limit_gib_, mask_overlay_pref_,
-                                  brush_sets(), import_, ai_control_});
+                                  brush_sets(), import_, ai_control_saved_, network_places_, ai_all_catalogs_, ai_catalogs_});
+        ai_control_unsaved_ = ai_catalogs_unsaved_ = false;
     } catch (const std::exception& e) {
         set_status(std::wstring(app::tr(Str::ErrorConfigSave)) + widen(e.what()));
     }
@@ -1818,13 +1914,13 @@ void MainWindow::set_mode(Mode m, bool develop) {
     canvas_->setVisible(m == Mode::Loupe || m == Mode::Develop);
     grid_box_->setVisible(m == Mode::Grid);
     compare_box_->setVisible(m == Mode::Compare);   // plan 15b task 3: a view state, never a History step
-    info_->set_left_inset(view_icons_->width() + kInfoPad);   // a notice starts right of the icons
+    if (m != Mode::Compare) filmstrip_->on_drag = nullptr;
+    else filmstrip_->on_drag = [this](size_t pressed) { guarded(*this, [&] { start_drag(pressed, filmstrip_); }); };
+    show_wipe();   // and the room a notice leaves for the icons
     view_icons_->set_current(m == Mode::Grid      ? std::optional(ViewIcons::Grid)
                              : m == Mode::Compare ? std::optional(ViewIcons::Compare)
                                                   : std::optional(ViewIcons::Loupe));
     if (m == Mode::Compare && before != Mode::Compare) {
-        compare_right_ = npos;
-        compare_ctx_.clear();   // the pair is made afresh on entering
         for (auto& sl : compare_slots_)
             if (sl.state == CompareSlot::State::Failed) sl = {};   // F5: a failed decode is tried again
     }
@@ -2044,17 +2140,17 @@ void MainWindow::open_files(const std::vector<std::filesystem::path>& files) {
 static void keep_listed(std::vector<PhotoRef>& photos, const std::vector<PhotoRef>& kept) {
     if (kept.empty()) return;
     std::unordered_map<std::wstring, const PhotoRef*> stays;
-    for (const PhotoRef& old : kept) stays.emplace(old.path.native(), &old);
+    for (const PhotoRef& old : kept) stays.emplace(wide(old.path), &old);
     for (PhotoRef& p : photos)
-        if (const auto it = stays.find(p.path.native()); it != stays.end() && p.copy == 0) p = *it->second;
+        if (const auto it = stays.find(wide(p.path)); it != stays.end() && p.copy == 0) p = *it->second;
 }
 
 void MainWindow::add_to_list(Catalog& list, Added& a, const std::vector<PhotoRef>& stays) {
     std::vector<PhotoRef> go;
     if (!stays.empty()) {   // left out: a master in the list gives its values to its copies (Catalog::add_photos), and a copy that stays has to keep its own
         std::unordered_set<std::wstring> kept;
-        for (const PhotoRef& p : stays) kept.insert(p.path.native());
-        std::ranges::copy_if(a.photos, std::back_inserter(go), [&](const PhotoRef& p) { return !kept.contains(p.path.native()); });
+        for (const PhotoRef& p : stays) kept.insert(wide(p.path));
+        std::ranges::copy_if(a.photos, std::back_inserter(go), [&](const PhotoRef& p) { return !kept.contains(wide(p.path)); });
     }
     try {
         a.fresh = list.add_photos(stays.empty() ? a.photos : go);
@@ -2087,12 +2183,12 @@ MainWindow::Added MainWindow::add_to_catalog(const std::vector<PhotoRef>& photos
 void MainWindow::source_follows(const std::vector<PhotoRef>& now, const std::vector<PhotoRef>& stays) {
     std::unordered_map<std::wstring, const PhotoRef*> to;
     for (const PhotoRef& p : now)
-        if (p.copy == 0) to.emplace(p.path.native(), &p);
-    for (const PhotoRef& p : stays) to.erase(p.path.native());
+        if (p.copy == 0) to.emplace(wide(p.path), &p);
+    for (const PhotoRef& p : stays) to.erase(wide(p.path));
     bool any = false;
     for (std::vector<PhotoRef>* list : {&source_.photos, &all_photos_, &source_base_})
         for (PhotoRef& p : *list)
-            if (const auto it = to.find(p.path.native()); it != to.end() && (p.size != it->second->size || p.mtime_ms != it->second->mtime_ms))
+            if (const auto it = to.find(wide(p.path)); it != to.end() && (p.size != it->second->size || p.mtime_ms != it->second->mtime_ms))
                 p.size = it->second->size, p.mtime_ms = it->second->mtime_ms, any = true;
     if (!any) return;
     const Selection picked = filmstrip_->selection();
@@ -2288,8 +2384,8 @@ PhotoState MainWindow::photo_state(const PhotoRef& p, bool with_index) {
         s.film = marks->film(key).value_or(app_default_settings().film);   // not read yet: the default (P14b-R12)
     }
     if ((filter_.active() && (!filter_.text.empty() || !filter_.keywords.empty())) || base_) {
-        auto it = search_facts_.find(p.path.native());
-        if (it == search_facts_.end()) it = search_facts_.emplace(p.path.native(), search_facts(p.path, metadata_.get(p.path))).first;
+        auto it = search_facts_.find(wide(p.path));
+        if (it == search_facts_.end()) it = search_facts_.emplace(wide(p.path), search_facts(p.path, metadata_.get(p.path))).first;
         s.search = &it->second;   // map nodes do not move
     }
     if (with_index || (base_ && base_->needs_index())) s.index = index_->get(p);
@@ -2297,7 +2393,7 @@ PhotoState MainWindow::photo_state(const PhotoRef& p, bool with_index) {
 }
 
 void MainWindow::drop_search_facts(const std::vector<PhotoRef>& files) {
-    for (const PhotoRef& p : files) search_facts_.erase(p.path.native());
+    for (const PhotoRef& p : files) search_facts_.erase(wide(p.path));
     request_rebuild();
 }
 
@@ -2598,6 +2694,7 @@ void MainWindow::show_strip_head() {
     show_copy_actions();   // plan 16: the picked cells are the targets
     show_grid_header();
     schedule_compare();   // plan 15b: a selection or a source change moves the pair
+    show_wipe();
     show_info();   // the picked count and the open photo move with it
     const size_t n = source_.photos.size();
     const QString sep = QStringLiteral(" \u00B7 ");
@@ -2663,7 +2760,7 @@ void MainWindow::show_metadata() {
     {
         std::set<std::wstring> seen;
         for (const PhotoRef& p : paste_targets())
-            if (seen.insert(normal_path(p.path).native()).second) targets.push_back(p);
+            if (seen.insert(wide(normal_path(p.path))).second) targets.push_back(p);
     }
     for (int pass = 0; pass < 2; ++pass) {
         MetadataShown now;
@@ -2708,6 +2805,7 @@ void MainWindow::set_filmstrip(bool on) {
 }
 
 void MainWindow::want_thumbs() {   // closing: close_catalog's memory cache makes nothing
+    if (switching_) return;
     std::vector<PhotoRef> v;
     if (!closing_ && mode_ == Mode::Grid) v = grid_->wanted();
     if (!closing_ && !strip_card_->isHidden())
@@ -2715,6 +2813,168 @@ void MainWindow::want_thumbs() {   // closing: close_catalog's memory cache make
     if (edited_marks_) edited_marks_->want(v);   // P14-R9: the records of the cells in view, read by its worker
     if (film_) film_->want(v);                   // P14b-R2: the edited ones among them get a film picture
     thumbs_->want(std::move(v));
+}
+
+// ---- Image Wipe (owner 2027-01-01) ----
+
+std::optional<size_t> MainWindow::wipe_other() const {
+    const std::vector<size_t> picked = filmstrip_->selection().indices();
+    if (picked.size() != 2 || (picked[0] != current_ && picked[1] != current_)) return std::nullopt;
+    const size_t i = picked[picked[0] == current_ ? 1 : 0];
+    return i < source_.photos.size() ? std::optional(i) : std::nullopt;
+}
+
+bool MainWindow::wipe_ready() const { return filmstrip_->selection().count() == 2 || (view_.bypass && !photo_.empty()); }
+
+bool MainWindow::wipe_showing() const { return wipe_ && (wipe_film_ || wipe_picture_) && !frame_mode() && !canvas_->picking(); }
+
+void MainWindow::show_wipe() {
+    if (!wipe_menu_) return;   // before make_menus
+    const bool ready = wipe_ready();
+    wipe_icons_->setVisible(ready);
+    info_->set_left_inset((ready ? wipe_icons_ : static_cast<QWidget*>(view_icons_))->geometry().right() + 1);   // a notice starts right of the icons
+    action(Act::ImageWipe)->setEnabled(ready);
+    wipe_menu_->setEnabled(ready);
+    if (wipe_ && (wipe_film_ ? !view_.bypass || photo_.empty() : filmstrip_->selection().count() != 2)) return set_wipe(std::nullopt);
+    action(Act::ImageWipe)->setChecked(wipe_.has_value());
+    wipe_icons_->set_current(wipe_ ? std::optional(int(wipe_->kind)) : std::nullopt);
+    if (wipe_) wipe_timer_.start(50);
+}
+
+void MainWindow::set_wipe(std::optional<WipeKind> k, bool post) {
+    const std::vector<size_t> picked = filmstrip_->selection().indices();
+    if (k && (!wipe_ready() || !render_)) k.reset();
+    const bool was = wipe_.has_value();
+    if (k) {
+        wipe_kind_ = *k;
+        wipe_actions_[size_t(*k)]->setChecked(true);
+        wipe_ = Wipe{*k};
+        wipe_film_ = wipe_->film = view_.bypass;
+        if (wipe_film_) {   // B is the GPU thread's own (RenderThread::film_wipe)
+            wipe_sig_.clear();
+            wipe_picture_.reset();
+            render_->set_wipe_picture(nullptr);
+        }
+        if (!wipe_film_ && current_ != picked[0] && current_ != picked[1]) show_index(picked[0]);   // the open photo was taken out of the selection
+        if (mode_ == Mode::Grid || mode_ == Mode::Compare) set_mode(Mode::Loupe, develop_);
+        if (marks_.split) marks_changed([](ViewMarks& m) { m.split = false; });   // one of the two
+    } else {
+        wipe_.reset();
+        wipe_sig_.clear();
+        wipe_picture_.reset();
+        if (status_id_ == Str::WipePreparing) set_status(L"");
+        if (render_) {
+            render_->set_wipe_picture(nullptr);
+            if (wipe_busy_ && !batch_) render_->drop_batches();   // an export's own jobs are never dropped here
+        }
+    }
+    show_wipe();
+    show_film();   // the info line names the film while it wipes over the film-less picture
+    if (post && (was || wipe_)) post_view();
+}
+
+void MainWindow::sync_wipe() {
+    if (!wipe_ || wipe_film_ || closing_ || !render_) return;
+    const std::optional<size_t> other = wipe_other();
+    if (!other) return;   // the open photo is on its way
+    const PhotoRef p = source_.photos[*other];
+    RenderSettings s;
+    try {
+        const std::optional<PhotoRecord> r = edits_ ? edits_->load(p) : std::nullopt;
+        s = r ? current_settings(*r) : new_photo_settings(p);
+    } catch (const std::exception& e) {
+        set_wipe(std::nullopt);
+        return set_status(std::wstring(app::tr(Str::WipeFailed)) + widen(e.what()));
+    }
+    const int ae = thumb_exposure(s, auto_exposure_);
+    const OutputGamut gamut = gamut_;
+    const std::string sig = photo_key(p) + '|' + film_settings_text(s) + "|ae" + std::to_string(ae) + '|' + std::to_string(int(gamut));
+    if (wipe_picture_ && wipe_of_ != photo_key(p)) {   // another photo is B now (Left / Right between the two)
+        wipe_picture_.reset();
+        render_->set_wipe_picture(nullptr);
+        post_view();
+    }
+    if (sig == wipe_sig_ || wipe_busy_) return;   // its finished() asks again
+    wipe_of_ = photo_key(p);
+    wipe_sig_ = sig;
+    if (!wipe_picture_) set_status(Str::WipePreparing);
+    struct Made {
+        std::shared_ptr<const WipePicture> picture;
+        std::wstring why;
+        bool dropped = false;
+    };
+    const auto made = std::make_shared<Made>();
+    if (wipe_worker_) wipe_worker_->wait();   // done already (busy is off)
+    wipe_worker_.reset(QThread::create([made, p, s, ae, gamut, render = render_.get()]() mutable {
+        const raw::ComApartment com;
+        try {
+            auto lp = std::make_shared<LoadedPhoto>();
+            lp->path = p.path;
+            lp->image = raw::decode_as_shot(p.path);
+            if (ae == 1)
+                s.ae_ev = meter_ae(ae_preview_of(lp->image, render->baked().aces_to_prophoto, s.lens), s.film, s.camera_filter, render->baked(), data_dir());
+            struct Answer {
+                ExportPixels px;
+                std::wstring why;
+            };
+            auto answer = std::make_shared<std::promise<Answer>>();
+            std::future<Answer> got = answer->get_future();
+            Job j;   // as an export of it at its own size; the screen's space is sRGB
+            j.kind = JobKind::Batch;
+            j.stamp_text = app::marks_inputs(exif_summary(lp->image.exif).taken, s).stamp_text;
+            j.settings = std::move(s);
+            j.gamut = gamut;
+            j.photo = std::move(lp);
+            j.batch_done = [answer](ExportPixels&& px, const std::wstring& why) { answer->set_value({std::move(px), why}); };
+            render->post(std::move(j));
+            answer.reset();   // the job's alone: dropped unrun, the wait below ends
+            const Answer a = got.get();
+            if (!a.why.empty() || !a.px.rgb) {
+                made->why = a.why;
+                return;
+            }
+            auto w = std::make_shared<WipePicture>();
+            w->w = a.px.w, w->h = a.px.h;
+            w->bgra.resize(size_t(a.px.w) * size_t(a.px.h));
+            const auto code = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+            for (size_t i = 0; i < w->bgra.size(); ++i) {
+                const float* c = a.px.rgb.get() + 3 * i;
+                w->bgra[i] = 0xFF000000u | code(c[0]) << 16 | code(c[1]) << 8 | code(c[2]);
+            }
+            made->picture = std::move(w);
+        } catch (const std::future_error&) {
+            made->dropped = true;
+        } catch (const std::exception& e) {
+            made->why = widen(e.what());
+        }
+    }));
+    wipe_busy_ = true;
+    connect(wipe_worker_.get(), &QThread::finished, this, [this, sig, made] {
+        guarded(*this, [&] {
+            wipe_busy_ = false;
+            wipe_made(sig, made->picture, made->why, made->dropped);
+        });
+    });
+    wipe_worker_->start(QThread::LowPriority);
+}
+
+void MainWindow::wipe_made(const std::string& sig, std::shared_ptr<const WipePicture> p, const std::wstring& why, bool dropped) {
+    if (closing_ || !render_) return;
+    if (!batch_) render_->drop_batches();   // the pipeline's memory; a run frees it at its own end
+    if (!wipe_ || wipe_film_) return;
+    if (sig != wipe_sig_ || dropped) {   // turned off and on again meanwhile, or dropped with a run's jobs
+        wipe_sig_.clear();
+        return sync_wipe();
+    }
+    if (!p) {
+        set_wipe(std::nullopt);
+        return set_status(std::wstring(app::tr(Str::WipeFailed)) + why);
+    }
+    if (status_id_ == Str::WipePreparing) set_status(L"");
+    wipe_picture_ = std::move(p);
+    render_->set_wipe_picture(wipe_picture_);
+    post_view();
+    sync_wipe();   // a change that came while it was made
 }
 
 // ---- plan 15b task 3: the Compare view ----
@@ -2752,44 +3012,31 @@ void MainWindow::refresh_compare() {
     compare_timer_.stop();
     if (mode_ != Mode::Compare || closing_) return;
     const size_t n = source_.photos.size();
-    const std::vector<size_t> picked = filmstrip_->selection().indices();
-    // The selection, the source and the two photos shown (as indices and keys). Only the current photo moving onto one of the two shown keeps them:
-    // a press on a cell moves the white frame, the pair stays (F1). Anything else gives compare_pair's, and Left / Right's choice is dropped.
-    const auto make_ctx = [&](const ComparePair& p) {
-        std::string ctx = std::to_string(n);
-        for (const size_t i : picked) ctx += ',' + std::to_string(i);
-        for (const size_t i : {p.first, p.second}) ctx += '/' + (i < n ? photo_key(source_.photos[i]) : std::string());
-        return ctx;
-    };
-    const bool in_pair = current_ < n && (current_ == compare_pair_.first || current_ == compare_pair_.second);
-    const bool keep = make_ctx(compare_pair_) == compare_ctx_ && compare_pair_.first < n && (current_ == compare_cur_ || in_pair);
-    compare_cur_ = current_;
     ComparePair pr;
-    if (keep)
-        pr = compare_pair_;
-    else {
-        compare_right_ = npos;
-        pr = compare_pair(n, picked, current_ < n ? current_ : npos);
-    }
-    if (pr.second != npos && compare_right_ < n && compare_right_ != pr.first)
-        pr.second = compare_right_;   // Left / Right chose it
-    else
-        compare_right_ = npos;
+    pr.second = current_ < n ? current_ : npos;
+    if (reference_)
+        for (size_t i = 0; i < n && pr.first == npos; ++i)
+            if (same_photo_id(source_.photos[i], *reference_)) {
+                pr.first = i;
+                *reference_ = source_.photos[i];   // a file changed since has another size and time here
+            }
     compare_pair_ = pr;
-    compare_ctx_ = make_ctx(pr);
+    // a virtual copy that was removed has no file of its own: the side is empty until an undo brings it back
+    const bool gone = reference_ && reference_->copy > 0 && pr.first == npos && catalog_ &&
+                      std::ranges::none_of(catalog_->photos(), [&](const PhotoRef& p) { return same_photo_id(p, *reference_); });
     const int dpr_side = compare_->wanted_long_side();
     const int long_side = std::min(CompareView::kMaxLongSide, (dpr_side + 255) / 256 * 256);   // 256 steps: a resized window does not ask again at each px
     const bool ae = auto_exposure_;
     bool waiting = false;
     for (int i = 0; i < 2; ++i) {
-        const size_t idx = i == 0 ? pr.first : pr.second;
+        const std::optional<PhotoRef> shown = i == 0 ? (gone ? std::nullopt : reference_) : pr.second < n ? std::optional(source_.photos[pr.second]) : std::nullopt;
         CompareSlot& sl = compare_slots_[size_t(i)];
-        if (idx >= n) {   // the empty side: the hint
+        if (!shown) {   // the empty side: the hint
             sl = CompareSlot{};
             compare_->set_side(i, {});
             continue;
         }
-        const PhotoRef& p = source_.photos[idx];
+        const PhotoRef& p = *shown;
         const std::string key = photo_key(p);
         std::optional<PhotoMeta> meta;
         if (edited_marks_) {
@@ -2798,7 +3045,7 @@ void MainWindow::refresh_compare() {
         }
         CompareView::Side side;
         side.present = true;
-        side.current = idx == current_;
+        side.current = i == 1;
         side.key = key;
         side.name = photo_label(p);
         side.meta = meta;
@@ -2933,15 +3180,27 @@ bool MainWindow::compare_thumb(const ThumbImage& t) {
     return matched;
 }
 
-// Left / Right: the right cell's photo is the source's next (previous), never the left cell's.
-void MainWindow::compare_step(int d) {
-    if (compare_timer_.isActive()) refresh_compare();   // a refresh is due (just entered Compare, or a change not yet seen): step from the pair it makes
-    if (compare_pair_.second == npos) return;
-    int64_t i = int64_t(compare_pair_.second) + d;
-    if (i == int64_t(compare_pair_.first)) i += d;
-    if (i < 0 || i >= int64_t(source_.photos.size())) return;   // at the ends nothing, as the strip's
-    compare_right_ = size_t(i);
-    refresh_compare();
+void MainWindow::set_reference(const PhotoRef& p) {
+    reference_ = p;
+    schedule_compare();
+}
+
+void MainWindow::drop_reference(const std::vector<std::filesystem::path>& files) {
+    if (reject_while_busy()) return;
+    const std::vector<PhotoRef> photos = list_files(files);
+    if (photos.empty()) return set_status(Str::StatusNoPhotos);
+    if (!catalog_) return set_reference(photos.front());   // nothing to import into
+    add_to_catalog_then(photos, [this](Added added) {
+        sync_originals();
+        set_reference(added.photos.front());
+        // the current photo stays; the catalog's list, when it is the one shown, gets the new photos
+        if (added.fresh && ((listed_ && collection_id_ == 0) || source_.photos.empty())) show_listed(photo_, photo_.empty() ? std::nullopt : std::optional<PhotoRef>(ref_));
+        if (!added.problem.empty()) return set_status(added.problem);
+        set_status(qtr(Str::StatusImported)
+                       .arg(qulonglong(added.fresh))
+                       .arg(qulonglong(added.photos.size() - std::min(added.fresh, added.photos.size())))
+                       .toStdWString());
+    });
 }
 
 // ---- plan 14b task 3: the film thumbnails ----
@@ -2976,6 +3235,7 @@ void MainWindow::flush_film_changed() {
     std::vector<PhotoRef> v;
     v.swap(film_dirty_);
     schedule_compare();   // plan 15b: these photos' records changed
+    if (wipe_) wipe_timer_.start(50);
     if (film_) {
         film_->changed(v);
         want_thumbs();
@@ -3010,11 +3270,11 @@ StandardWanted MainWindow::standard_wanted() const {
 }
 
 void MainWindow::settle_snap() {
-    if (!render_ || !standard_store_ || photo_.empty() || !full_shown_ || *full_shown_ != settings_ || view_.one_to_one || frame_mode())
+    if (!render_ || !standard_store_ || photo_.empty() || !full_shown_ || *full_shown_ != settings_ || view_.one_to_one || view_.minimised || frame_mode())
         return;
     if (!may_film_run()) return snap_settle_.start();   // a drag, an export or the library is busy: asked again
     // The store holds this picture already (the open showed it, or nothing changed since it was written): no Snap. The name is
-    // the store's (standard_store.hpp): <photo>_<tag>_<img w>x<img h>_<fit w>x<fit h>.jxl. Its sizes come from the sources the loader's
+    // the store's (standard_store.hpp): <photo>_<tag>_<img w>x<img h>_<fit w>x<fit h>.otp. Its sizes come from the sources the loader's
     // match uses at an open (read_info's size with the geometry, the canvas now, the inset), not the Snap's (the decode, the last shown
     // extent), and every one must be equal: a hit is a file the next open takes; where the two differ it is only a miss (written again).
     const uint64_t id = photo_id(ref_);
@@ -3022,7 +3282,7 @@ void MainWindow::settle_snap() {
     const display::CanvasRect r =
         display::image_rect(display::fit_view(sw(), sh(), c.width(), c.height(), fit_inset()), sw(), sh(), c.width(), c.height());
     const std::string name = film_key_hex(id) + "_" + film_key_hex(standard_tag(id, settings_, gamut_.load(), engine_stamp())) + "_" +
-                             std::to_string(sw()) + "x" + std::to_string(sh()) + "_" + std::to_string(r.w) + "x" + std::to_string(r.h) + ".jxl";
+                             std::to_string(sw()) + "x" + std::to_string(sh()) + "_" + std::to_string(r.w) + "x" + std::to_string(r.h) + ".otp";
     if (standard_store_->find(id).filename() == name) return;
     // plan 35: not before the border of this Fit view is drawn (its post_view asks again)
     if (settings_.marks.border.style != "none" && (!border_ring_ || border_ring_->key != border_asked_)) return;
@@ -3118,7 +3378,46 @@ void MainWindow::use_thumbs(std::unique_ptr<ThumbCache> t) {
     filmstrip_->set_cache(*thumbs_);
 }   // the old one ends here, its running thumbnails waited for
 
+void MainWindow::keep_network_places() {
+    if (!catalog_) return;
+    const auto keep = [&](const std::filesystem::path& p) {
+        std::wstring place = network_place(p);
+        if (place.empty()) return;
+        const std::wstring key = fold_case(place);
+        if (std::ranges::none_of(network_places_, [&](const std::wstring& s) { return fold_case(s) == key; })) network_places_.push_back(std::move(place));
+    };
+    for (const PhotoRef& p : catalog_->photos()) keep(p.path);
+    for (const std::filesystem::path& p : catalog_->recent_folders()) keep(p);
+}
+
+// A catalog somebody sent may name any server, and the first look at a photo there sends it the Windows sign-in: asked before anything reads its photos.
+bool MainWindow::network_places_agreed(const Catalog& c) {
+    keep_network_places();
+    std::vector<std::wstring> asked = c.network_places();
+    std::erase_if(asked, [&](const std::wstring& p) {
+        return std::ranges::any_of(network_places_, [&](const std::wstring& s) { return fold_case(s) == fold_case(p); });
+    });
+    for (size_t from = 0; from < asked.size(); from += 8) {   // eight a box, so that a yes is only for what was shown
+        QStringList lines;
+        for (size_t i = from; i < asked.size() && i < from + 8; ++i) {
+            const QString place = QString::fromStdWString(asked[i]);
+            lines << (place.size() > 120 ? place.left(119) + QChar(0x2026) : place);
+        }
+        QMessageBox box(QMessageBox::Warning, qtr(Str::AppName), qtr(Str::CatalogNetworkAsk).arg(lines.join(QLatin1Char('\n'))), QMessageBox::NoButton,
+                        isVisible() ? this : nullptr);
+        box.setTextFormat(Qt::PlainText);
+        QAbstractButton* const yes = box.addButton(qtr(Str::CatalogNetworkOpen), QMessageBox::AcceptRole);
+        QPushButton* const no = box.addButton(qtr(Str::Cancel), QMessageBox::RejectRole);
+        box.setDefaultButton(no);
+        if (show_box) show_box(box);
+        if (box.clickedButton() != yes) return false;
+    }
+    network_places_.insert(network_places_.end(), asked.begin(), asked.end());
+    return true;
+}
+
 bool MainWindow::open_catalog(const std::filesystem::path& dir, bool create) {
+    catalog_declined_ = false;
     if (reject_while_busy(false)) return false;   // plan 14b; an unfinished relink lets another catalog open (this one finishes when it opens again)
     std::filesystem::path d = dir;
     try {
@@ -3141,6 +3440,13 @@ bool MainWindow::open_catalog(const std::filesystem::path& dir, bool create) {
                              : Str(int(Str::CatalogMissing) + int(e.fault));
         catalog_problem_ = std::wstring(app::tr(text)) + d.wstring();
         catalog_fault_ = e.fault;
+        set_status(catalog_problem_);
+        return false;
+    }
+    if (!network_places_agreed(*c)) {
+        catalog_declined_ = true;
+        catalog_problem_ = std::wstring(app::tr(Str::CatalogNotOpened)) + d.wstring();
+        catalog_fault_.reset();
         set_status(catalog_problem_);
         return false;
     }
@@ -3214,6 +3520,12 @@ bool MainWindow::open_catalog(const std::filesystem::path& dir, bool create) {
     filmstrip_->set_missing({});
     grid_->set_missing({});
     show_history();   // Grid: Undo / Redo follow this catalog's library steps
+    // Until the new list is in the strip and the grid they show the old catalog's photos, whose thumbnails do not belong in this catalog's previews
+    const struct Switching {
+        bool& on;
+        explicit Switching(bool& b) : on(b) { on = true; }
+        ~Switching() { on = false; }
+    } switching{switching_};
     use_thumbs(std::move(thumbs));   // the old cache's last thumbnails go into the old catalog, still locked
     catalog_ = std::move(c);         // the old catalog let go, its lock with it
     ai_catalog_ = real_folder(catalog_->dir());
@@ -3245,6 +3557,7 @@ bool MainWindow::open_catalog(const std::filesystem::path& dir, bool create) {
     show_recent_catalogs();
     // P14-R5: a catalog with photos is its list; the open photo stays when it is in it. Owner 2026-12-14: an empty
     // catalog (a new one) shows nothing - an empty list and no photo, never the old catalog's photos
+    switching_ = false;
     if (!catalog_->photos().empty()) {
         std::optional<PhotoRef> open = photo_.empty() ? std::nullopt : std::optional<PhotoRef>(ref_);
         if (const auto it = last_photos_.find(last_photo_key(catalog_->dir())); it != last_photos_.end())   // P16b-R24: this catalog's own last photo
@@ -3451,9 +3764,9 @@ std::vector<PhotoRef> MainWindow::previous_import_photos() const {
     std::vector<PhotoRef> out;
     if (!catalog_ || last_import_.empty()) return out;
     std::unordered_set<std::wstring> in;
-    for (const std::filesystem::path& p : last_import_) in.insert(p.native());
+    for (const std::filesystem::path& p : last_import_) in.insert(wide(p));
     for (const PhotoRef& r : catalog_->photos())
-        if (in.contains(member_path(r).native())) out.push_back(r);
+        if (in.contains(wide(member_path(r)))) out.push_back(r);
     return out;
 }
 
@@ -3562,7 +3875,7 @@ void MainWindow::stop_index_ahead() {
 void MainWindow::index_ahead_ended() {
     if (!index_ahead_ || index_->busy()) return;
     if (index_->progress().second == index_batch_.size())   // the batch's own end: its photos are tried (a replaced batch's are not)
-        for (const PhotoRef& p : index_batch_) index_tried_.insert(p.path.native());
+        for (const PhotoRef& p : index_batch_) index_tried_.insert(wide(p.path));
     index_ahead_ = false;
     index_batch_.clear();
     index_ahead_watch_.stop();
@@ -3581,7 +3894,7 @@ void MainWindow::index_ahead_tick() {
     if (empty_key == index_ahead_empty_) return;   // the last scan found nothing and nothing changed since
     std::vector<PhotoRef> batch;
     for (const PhotoRef& p : catalog_->photos()) {
-        if (p.copy != 0 || index_tried_.contains(p.path.native()) || missing_.contains(p.path.native()) ||   /* catalog paths are normal_path already (Catalog::open normalises, catalog.cpp:186; add_photos' callers give normal paths) */ index_->get(p)) continue;
+        if (p.copy != 0 || index_tried_.contains(wide(p.path)) || missing_.contains(wide(p.path)) ||   /* catalog paths are normal_path already (Catalog::open normalises, catalog.cpp:186; add_photos' callers give normal paths) */ index_->get(p)) continue;
         batch.push_back(p);
         if (batch.size() == 200) break;
     }
@@ -3637,7 +3950,7 @@ void MainWindow::check_missing(std::vector<PhotoRef> photos, bool full) {
         std::unordered_set<std::wstring> found = missing_paths(photos, check->stop);
         std::vector<std::wstring> checked;   // the master paths this check looked at (a partial check changes only these)
         if (!full)
-            for (const PhotoRef& p : photos) checked.push_back(p.path.native());   // the catalog's spelling, as missing_paths keeps it
+            for (const PhotoRef& p : photos) checked.push_back(wide(p.path));   // the catalog's spelling, as missing_paths keeps it
         const std::lock_guard lk(check->mu);
         check->done = true;
         check->cv.notify_all();
@@ -3686,7 +3999,7 @@ std::vector<PhotoRef> MainWindow::missing_photos() const {
     std::vector<PhotoRef> out;
     if (!catalog_ || missing_.empty()) return out;
     for (const PhotoRef& p : catalog_->photos())
-        if (missing_.contains(p.path.native())) out.push_back(p);   // catalog paths are normal_path already (Catalog::open normalises; add_photos' callers give normal paths)
+        if (missing_.contains(wide(p.path))) out.push_back(p);   // catalog paths are normal_path already (Catalog::open normalises; add_photos' callers give normal paths)
     return out;
 }
 
@@ -3893,13 +4206,13 @@ void MainWindow::relink_refresh(const std::vector<RelinkPair>& pairs, const std:
             std::optional<size_t> anchor_at;
             const auto member_of = [&](const PhotoRef& p) {   // the picked photo's (path, copy) after the relink
                 const auto it = to_of.find(photo_key(p));
-                return member_path(it != to_of.end() ? it->second : p).native();
+                return wide(member_path(it != to_of.end() ? it->second : p));
             };
             std::unordered_set<std::wstring> picked_members;
             for (const PhotoRef& p : picked) picked_members.insert(member_of(p));
             const std::wstring anchor_member = anchor ? member_of(*anchor) : std::wstring();
             for (size_t i = 0; i < source_.photos.size(); ++i) {
-                const std::wstring m = member_path(source_.photos[i]).native();
+                const std::wstring m = wide(member_path(source_.photos[i]));
                 if (picked_members.contains(m)) indices.push_back(i);
                 if (anchor && m == anchor_member) anchor_at = i;
             }
@@ -3957,22 +4270,22 @@ std::function<RelinkCandidate(const PhotoRef&)> MainWindow::relink_marker() cons
     auto snap = std::make_shared<Snapshot>();
     if (catalog_)
         for (const PhotoRef& p : catalog_->photos()) {
-            if (p.copy == 0) snap->masters.emplace(p.path.native(), p);
-            else snap->with_copies.insert(p.path.native());
+            if (p.copy == 0) snap->masters.emplace(wide(p.path), p);
+            else snap->with_copies.insert(wide(p.path));
         }
     for (const auto& [key, value] : metadata_.all())   // the keys are normal_path's already; one pass over the store, not one lookup per photo
         if (!value.empty()) snap->with_meta.insert(key);
     for (const Collection& c : collections_.list())
-        for (const std::filesystem::path& m : c.photos) snap->members.insert(m.native());
+        for (const std::filesystem::path& m : c.photos) snap->members.insert(wide(m));
     EditStore* const edits = edits_.get();   // self-locking: the only live store the marker reads (it may run on the worker)
     return [edits, snap](const PhotoRef& file) {
         RelinkCandidate c;
         c.file = file;
-        const auto it = snap->masters.find(normal_path(file.path).native());
+        const auto it = snap->masters.find(wide(normal_path(file.path)));
         if (it == snap->masters.end()) return c;
         c.in_catalog = true;
         const PhotoRef& listed = it->second;
-        bool touched = snap->with_copies.contains(listed.path.native()) || snap->members.contains(listed.path.native());
+        bool touched = snap->with_copies.contains(wide(listed.path)) || snap->members.contains(wide(listed.path));
         if (!touched) {
             try {
                 touched = edits && edits->load(listed).has_value();
@@ -3980,7 +4293,7 @@ std::function<RelinkCandidate(const PhotoRef&)> MainWindow::relink_marker() cons
                 touched = true;
             }
         }
-        if (!touched) touched = snap->with_meta.contains(normal_path(listed.path).native());
+        if (!touched) touched = snap->with_meta.contains(wide(normal_path(listed.path)));
         c.untouched = !touched;
         return c;
     };
@@ -4041,7 +4354,7 @@ void MainWindow::find_missing_dialog(const std::wstring& before) {
     std::unordered_set<std::wstring> seen;
     const auto add = [&](const PhotoRef& p) {
         const PhotoRef m = master_of(p);
-        if (missing_.contains(m.path.native()) && seen.insert(m.path.native()).second) targets.push_back(missing_photo(m));
+        if (missing_.contains(wide(m.path)) && seen.insert(wide(m.path)).second) targets.push_back(missing_photo(m));
     };
     for (const size_t i : filmstrip_->selection().indices())
         if (i < source_.photos.size()) add(source_.photos[i]);
@@ -4076,7 +4389,7 @@ void MainWindow::find_missing_dialog(const std::wstring& before) {
 void MainWindow::locate_photo(size_t i) {
     if (!catalog_ || relinking_ || i >= source_.photos.size() || reject_while_busy()) return;
     const PhotoRef master = master_of(source_.photos[i]);
-    if (!missing_.contains(master.path.native())) return;
+    if (!missing_.contains(wide(master.path))) return;
     const MissingPhoto m = missing_photo(master);
     const std::wstring title = qtr(Str::LocateTitle).arg(QString::fromStdWString(master.path.filename().wstring())).toStdWString();
     QWidget* const parent = isVisible() ? this : nullptr;
@@ -4129,10 +4442,10 @@ void MainWindow::locate_photo(size_t i) {
 void MainWindow::locate_continue(const MissingPhoto& m, const PhotoRef& file, bool merge, const std::function<RelinkCandidate(const PhotoRef&)>& marker) {
     const std::filesystem::path old_folder = m.photo.path.parent_path(), new_folder = file.path.parent_path();
     QString prefix = QString::fromStdWString(normal_path(old_folder).wstring());
-    if (!prefix.endsWith(QLatin1Char('\\'))) prefix += QLatin1Char('\\');
+    if (!prefix.endsWith(QChar(kSlash))) prefix += QChar(kSlash);
     std::vector<MissingPhoto> others;   // missing masters under the old folder, M itself left out
     for (const PhotoRef& p : catalog_->photos())
-        if (p.copy == 0 && p.path != m.photo.path && missing_.contains(p.path.native()) &&
+        if (p.copy == 0 && p.path != m.photo.path && missing_.contains(wide(p.path)) &&
             QString::fromStdWString(p.path.wstring()).startsWith(prefix, Qt::CaseInsensitive))
             others.push_back(missing_photo(p));
     const RelinkMatch first{m.photo, master_of(file), merge};
@@ -4243,7 +4556,7 @@ std::filesystem::path MainWindow::choose_catalog(bool create) {
 }
 
 void MainWindow::open_catalog_from_menu(const std::filesystem::path& dir, bool create) {
-    if (!dir.empty() && !open_catalog(dir, create) && show_box)
+    if (!dir.empty() && !open_catalog(dir, create) && !catalog_declined_ && show_box)
         show_box(*error_box(QString::fromStdWString(catalog_problem_), this));
 }
 
@@ -4292,7 +4605,6 @@ std::unique_ptr<ThumbCache> MainWindow::make_thumbs(const std::filesystem::path&
 
 void MainWindow::step(int d) {
     if (reject_while_busy()) return;   // plan 14b
-    if (mode_ == Mode::Compare) return compare_step(d);   // plan 15b task 3: the right cell's photo moves
     const int64_t i = int64_t(current_) + d;
     if (i < 0 || i >= int64_t(source_.photos.size())) return;   // at the ends nothing (P9-R7)
     dir_ = d < 0 ? -1 : 1;   // P9-R12: the read-ahead's way
@@ -4402,6 +4714,17 @@ bool MainWindow::start_rendering(bool validate) {
             if (on_scope) on_scope(d);
         });
     };
+    events.probe = [this, queued](const ProbeValue& v) {   // spec item 144
+        queued([this, v] {
+            if (!probed_ || probed_->first != v.generation) return;   // the mouse has left, or an older photo
+            std::optional<std::array<int, 3>> rgb;
+            if (v.rgb) {
+                rgb.emplace();
+                for (size_t c = 0; c < 3; ++c) (*rgb)[c] = int(std::lround(std::clamp((*v.rgb)[c], 0.0, 1.0) * 255));
+            }
+            readout_->set_value(rgb);
+        });
+    };
     events.card = [this, queued](const CardImage& c) {   // P11-R11, as the Navigator's picture
         queued([this, c] {
             if (c.generation != generation_) return;   // an older photo
@@ -4448,6 +4771,12 @@ bool MainWindow::start_rendering(bool validate) {
                 img_w_ = p.width, img_h_ = p.height;
                 as_shot_aspect_ = p.as_shot_aspect;
                 if (crop_on_) sync_crop();
+                if (view_.one_to_one) {   // spec item 154: the zoom goes on, at the same place of this photo
+                    if (carry_centre_) view_.centre_x = carry_centre_->first * sw(), view_.centre_y = carry_centre_->second * sh();
+                    const QSize s = canvas_->device_size();
+                    view_ = centre_on(view_, view_.centre_x, view_.centre_y, sw(), sh(), s.width(), s.height());
+                    post_view();
+                }
                 update_navigator();
                 refresh_cursor();
                 send_overlay();   // P8-R29: Info 1's size
@@ -4554,6 +4883,11 @@ void MainWindow::catch_up_state() {
                f.kind != JobKind::Thumb && f.kind != JobKind::Snap;   // cards, thumbnails and snaps show nothing
     });
     if (it != log.rend()) show_state(*it);
+    // Its Load ran before the window showed it (chosen in Grid, then Develop): the View that shows it is no frame of its own, so it is noted here
+    if (it != log.rend() && (it->kind == JobKind::Load || it->kind == JobKind::Release) && !photo_.empty()) {
+        full_shown_ = it->settings;
+        snap_settle_.start();
+    }
     // P9-R12 (F4): a Load of this photo that presented nothing (minimised) ran its film render all the same
     if (std::any_of(log.begin(), log.end(), [this](const FrameTimes& f) {
             return f.generation == generation_ && f.kind == JobKind::Load;
@@ -4588,7 +4922,7 @@ void MainWindow::show_stocks(bool post) {
 void MainWindow::show_film() {
     const ProfileChoices& p = panel_->profiles();
     InfoSentence s = info_->sentence();
-    if (!settings_.has_film() || view_.bypass) {   // film None, or `\` showing it: "... · No Film", no paper (P-N1, P-N5)
+    if (!settings_.has_film() || (view_.bypass && !film_wipe())) {   // film None, or `\` showing it: "... · No Film", no paper (P-N1, P-N5)
         s.film = std::wstring(app::tr(Str::InfoNoFilm));
         s.paper.clear();
         info_->set_sentence(s);
@@ -4742,7 +5076,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
             ((key >= Qt::Key_0 && key <= Qt::Key_9) || key == Qt::Key_P || key == Qt::Key_X || key == Qt::Key_U || key == Qt::Key_C || key == Qt::Key_R || key == Qt::Key_W || key == Qt::Key_N ||
              key == Qt::Key_K || key == Qt::Key_M || key == Qt::Key_O ||   // plan 24 task 8 (P24-R11): Masking mode's letter keys
              key == Qt::Key_BracketLeft || key == Qt::Key_BracketRight || key == Qt::Key_Slash || key == Qt::Key_BraceLeft || key == Qt::Key_BraceRight ||   // plan 24 task 10 (task 8 F7): the brush's size, feather and A/B keys
-             key == Qt::Key_A || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Delete ||
+             key == Qt::Key_A || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Delete || key == Qt::Key_Backspace ||
              key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp || key == Qt::Key_PageDown || key == Qt::Key_Home || key == Qt::Key_End ||   // plan 25 task 4 fix 1: the box's cursor keys, not RowUp/RowDown, Prev/Next
              key == Qt::Key_Tab || key == Qt::Key_Backtab) &&   // final review I2: Tab goes to the next box, it does not hide the side panels
             text_box) {
@@ -4764,7 +5098,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         const auto* k = static_cast<const QKeyEvent*>(e);
         if ((k->key() == Qt::Key_Backslash || k->key() == 0x20A9) && !k->isAutoRepeat() && o->isWidgetType() &&
             static_cast<const QWidget*>(o)->window() == this)
-            guarded(*this, [&] { before_film(e->type() == QEvent::KeyPress); });
+            guarded(*this, [&] { if (!film_wipe()) before_film(e->type() == QEvent::KeyPress); });   // a wipe begun with it held stays
     }
     return QMainWindow::eventFilter(o, e);
 }
@@ -4880,6 +5214,7 @@ void MainWindow::show_index(size_t i, bool force) {
     snap_settle_.stop();
     pending_from_.reset();
     posted_ = false;
+    if (view_.one_to_one && sw() > 0) carry_centre_ = {view_.centre_x / sw(), view_.centre_y / sh()};   // spec item 154: by the last photo's size, before its settings go
     settings_ = live(history_.current());   // step 3: posted by nothing, the Load carries it (F3); item 76: the switch's auto exposure
     if (border_ring_ && (border_ring_->key.border != settings_.marks.border || border_ring_->key.film != settings_.film)) {
         border_ring_.reset();   // plan 35: the photo before's border is not laid around this one
@@ -4920,13 +5255,9 @@ void MainWindow::show_index(size_t i, bool force) {
     img_w_ = img_h_ = 0;   // until on_size
     exif_ = {};            // until on_photo
     exif_known_ = no_time_said_ = false;
-    if (view_.one_to_one) {   // the old centre means nothing in the new photo: it opens fitted
-        view_.one_to_one = false;
-        post_view();
-    }
     send_overlay();   // P8-R29: the new name, drawn from this photo's first picture on (final fix 2, M3)
     zoom_timer_->stop();   // P11-R17: the last photo's zoom text goes (its generation's slot is dropped anyway)
-    zoom_shown_ = {false, 0};
+    zoom_shown_ = zoom_key();   // a zoom that goes on is not named again
     if (!std::exchange(zoom_text_, {}).empty() && render_) render_->set_overlay(OverlaySlot::Zoom, {});
     refresh_cursor();
     panel_->set_photo(std::nullopt, raw::is_image_file(photo_));   // until on_photo brings this photo's as-shot light (no drag left to end)
@@ -4940,10 +5271,9 @@ void MainWindow::show_index(size_t i, bool force) {
         if (j >= 0 && j < int64_t(source_.photos.size())) beside.push_back(source_.photos[size_t(j)].path);
     // the loader meters it (on_ae); a value carried (Carry, owner 3a) is the photo's: nothing to wait for
     waiting_ae_ = fresh_ && metering() && loader_ && history_.current().ae_ev == 0;
-    // P11-R6 (review I1): the Scene Curve plot's preview comes from the loader's AE thread, only while its section is open
-    // and pressed in, or the photo's scene curve is not the identity
+    // P11-R6 (review I1): the Scene Curve plot's preview comes from the loader's AE thread, only while the plot is on the screen
     const CurveEditor* scene_ed = panel_->curve_editor("scene_curve");
-    scene_asked_ = scene_ed && scene_ed->isVisible() && (scene_engaged_ || !settings_.scene_curve.identity());
+    scene_asked_ = scene_ed && scene_ed->on_screen();
     if (loader_)
         loader_->open(path, generation_, settings_, std::move(beside), waiting_ae_, auto_exposure_, scene_asked_, standard_wanted());
     pump_cards();   // P11-R12: this photo's cards already held show at once
@@ -4971,7 +5301,7 @@ void MainWindow::load_failed(const LoadError& e) {
         std::error_code ec;
         if (!std::filesystem::exists(failed_file, ec)) {
             text = !root_present(failed_file)
-                       ? qtr(Str::DriveNotConnected).arg(QString::fromStdWString(failed_file.root_name().wstring())).toStdWString()
+                       ? qtr(Str::DriveNotConnected).arg(QString::fromStdWString(root_text(failed_file))).toStdWString()
                        : qtr(Str::PhotoNotFound).arg(QString::fromStdWString(failed_file.filename().wstring())).toStdWString();
             check_missing({master_of(failed_ref)}, false);
         }
@@ -5199,9 +5529,8 @@ void MainWindow::ensure_ae_preview() {
 
 void MainWindow::update_scene_backdrop() {
     CurveEditor* ed = panel_->curve_editor("scene_curve");
-    if (!ed || !ed->isVisible() || photo_.empty() || !decoded_ || !render_) return;
+    if (!ed || !ed->on_screen() || photo_.empty() || !decoded_ || !render_) return;
     const RenderSettings& s = panel_->settings();   // the panel's: a held drag is in it
-    if (!scene_engaged_ && s.scene_curve.identity()) return;
     drop_stale_ae();
     if (!ae_preview_) {
         if (loader_) {   // the AE thread makes it (once asked); on_ae comes back here
@@ -5398,9 +5727,11 @@ void MainWindow::follow_size(const QSize& before) {
     if (shown_size() == before) return;
     if (preset_view_ && shown_size() == preset_view_->second) {   // plan 34 task 2: the photo's own size again after a preset with another crop
         const ViewState& v = preset_view_->first;
-        view_.one_to_one = v.one_to_one, view_.zoom = v.zoom, view_.centre_x = v.centre_x, view_.centre_y = v.centre_y;
+        view_.one_to_one = v.one_to_one, view_.zoom = v.zoom, view_.fill = v.fill, view_.centre_x = v.centre_x, view_.centre_y = v.centre_y;
         preset_view_.reset();
         post_view();
+    } else if (view_.one_to_one && view_.fill) {
+        post_view();   // the new picture fills it
     } else if (view_.one_to_one) {
         fit();   // the old centre means nothing in the new picture
     }
@@ -6182,9 +6513,9 @@ void MainWindow::show_collections() {
     if (!folder_dir_.empty()) rows.push_back({"folder", folder_name(folder_dir_)});
     std::unordered_set<std::wstring> listed;   // F1: a member counts when its photo (a copy is its own) is in the catalog's list
     if (catalog_)
-        for (const PhotoRef& r : catalog_->photos()) listed.insert(member_path(r).native());
+        for (const PhotoRef& r : catalog_->photos()) listed.insert(wide(member_path(r)));
     if (!last_import_.empty()) {   // plan 27 (P27-R11): after the folder row; the number is the last import's photos still in the list (0 after Remove from Catalog)
-        const size_t n = catalog_ ? size_t(std::ranges::count_if(last_import_, [&](const std::filesystem::path& m) { return listed.contains(m.native()); })) : 0;
+        const size_t n = catalog_ ? size_t(std::ranges::count_if(last_import_, [&](const std::filesystem::path& m) { return listed.contains(wide(m)); })) : 0;
         rows.push_back({std::string("import"), std::wstring(app::tr(Str::ImportPrevious)) + L" · " + count_text(n)});
     }
     const size_t missing_n = missing_.empty() ? 0 : missing_photos().size();   // plan 28 (R3): after Previous Import; only while something is missing
@@ -6195,7 +6526,7 @@ void MainWindow::show_collections() {
             rows.push_back({"c:" + std::to_string(c.id), c.name, true});
             continue;
         }
-        const size_t n = catalog_ ? size_t(std::ranges::count_if(c.photos, [&](const std::filesystem::path& m) { return listed.contains(m.native()); })) : c.photos.size();
+        const size_t n = catalog_ ? size_t(std::ranges::count_if(c.photos, [&](const std::filesystem::path& m) { return listed.contains(wide(m)); })) : c.photos.size();
         rows.push_back({"c:" + std::to_string(c.id), c.name + L" · " + count_text(n)});
     }
     const int shown = int(std::min<size_t>(rows.size(), size_t(kCollectionRowsShown)));
@@ -6463,9 +6794,9 @@ void MainWindow::membership_change(uint64_t id, bool add, const std::vector<Phot
     std::vector<PhotoRef> photos;
     if (!changed_paths.empty()) {
         std::set<std::wstring> moved;
-        for (const std::filesystem::path& p : changed_paths) moved.insert(p.native());
+        for (const std::filesystem::path& p : changed_paths) moved.insert(wide(p));
         for (const PhotoRef& t : targets)
-            if (moved.contains(normal_path(member_path(t)).native())) photos.push_back(t);
+            if (moved.contains(wide(normal_path(member_path(t))))) photos.push_back(t);
         const std::wstring why = journal_write([&](LibraryJournal& j) { j.add(lib, "collection", photos, collection_membership_x(id, add ? "add" : "take")); });
         if (!why.empty()) problem += (problem.empty() ? L"" : L"  ") + why;
     }
@@ -6551,10 +6882,10 @@ void MainWindow::add_to_collection(uint64_t id) { membership_change(id, true, pa
 // plan 15b task 4: the dropped photos, those of the source by their path; a path that is none of them is not a photo of this window and is left out
 void MainWindow::add_to_collection(uint64_t id, const std::vector<std::filesystem::path>& photos) {
     std::set<std::wstring> wanted;
-    for (const std::filesystem::path& p : photos) wanted.insert(normal_path(p).native());
+    for (const std::filesystem::path& p : photos) wanted.insert(wide(normal_path(p)));
     std::vector<PhotoRef> targets;
     for (const PhotoRef& r : source_.photos)
-        if (wanted.contains(normal_path(member_path(r)).native())) targets.push_back(r);   // plan 16: a copy is a member of its own
+        if (wanted.contains(wide(normal_path(member_path(r))))) targets.push_back(r);   // plan 16: a copy is a member of its own
     membership_change(id, true, targets);
 }
 
@@ -6571,23 +6902,24 @@ std::unique_ptr<QMimeData> MainWindow::drag_mime(size_t pressed) const {
     const std::vector<std::filesystem::path> paths = drag_paths(pressed, filmstrip_->selection(), source_.photos);
     if (paths.empty()) return nullptr;
     QStringList lines;
-    for (const std::filesystem::path& p : paths) lines << QString::fromStdWString(p.native());
+    for (const std::filesystem::path& p : paths) lines << QString::fromStdWString(wide(p));
     auto mime = std::make_unique<QMimeData>();
     mime->setData(kPhotosMime, lines.join(QLatin1Char('\n')).toUtf8());   // no setUrls: nothing outside this window takes it
     return mime;
 }
 
-void MainWindow::start_drag(size_t pressed) {
+void MainWindow::start_drag(size_t pressed, ThumbStrip* from) {
     if (!left_down()) return;   // case A: let go already (a late queued move); no drag
     std::unique_ptr<QMimeData> mime = drag_mime(pressed);
     if (!mime) return;
+    drag_pressed_ = QString::fromStdWString(wide(member_path(source_.photos[pressed])));
     if (drag_seam) {   // self-tests: the drag is reached; no QDrag
         ++drags_started_;
         return drag_seam();
     }
     const size_t count = size_t(mime->data(kPhotosMime).count('\n')) + 1;
-    auto* qdrag = new QDrag(grid_);   // Qt deletes it after exec
-    const QPixmap pixmap = grid_->drag_pixmap(pressed, count);
+    auto* qdrag = new QDrag(from);   // Qt deletes it after exec
+    const QPixmap pixmap = from->drag_pixmap(pressed, count);
     qdrag->setMimeData(mime.release());
     qdrag->setPixmap(pixmap);
     qdrag->setHotSpot(QPoint(pixmap.width(), pixmap.height()) / int(2 * pixmap.devicePixelRatio()));
@@ -6694,7 +7026,7 @@ void MainWindow::create_virtual_copies() {
     // the numbers: a file's copies in the list, then the ones this op takes; a number with a record (an undone create, a removed copy) is never used again
     std::map<std::wstring, std::vector<PhotoRef>> taken;
     for (const PhotoRef& r : catalog_->photos())
-        if (r.copy != 0) taken[r.path.native()].push_back(r);
+        if (r.copy != 0) taken[wide(r.path)].push_back(r);
     const auto has_record = [this](const PhotoRef& p) {
         try {
             return edits_->load(p).has_value();
@@ -6706,11 +7038,11 @@ void MainWindow::create_virtual_copies() {
     LibraryRun run;
     for (const PhotoRef& t : targets) {
         PhotoRef copy = master_of(t);
-        std::vector<PhotoRef>& mine = taken[copy.path.native()];
+        std::vector<PhotoRef>& mine = taken[wide(copy.path)];
         copy.copy = free_copy_number(copy, mine, has_record);
         mine.push_back(copy);
         run.targets.push_back(copy);
-        (*sources)[member_path(copy).native()] = t;
+        (*sources)[wide(member_path(copy))] = t;
     }
     auto saved = std::make_shared<Saved>();
     // the list's sort and save happen with the op, on a copy adopted when it ends (as follow and relink do): a list of thousands stays off the UI thread
@@ -6720,7 +7052,7 @@ void MainWindow::create_virtual_copies() {
     // a source with no record starts from the defaults and its own grain seed (as paste); the worker reads nothing of the window
     run.make = [sources, lib, list, list_error](const std::vector<PhotoRef>& part) {
         std::vector<CopyPair> pairs;
-        for (const PhotoRef& c : part) pairs.push_back({sources->at(member_path(c).native()), c});
+        for (const PhotoRef& c : part) pairs.push_back({sources->at(wide(member_path(c))), c});
         return LibraryOp([pairs = std::move(pairs), lib, list, list_error](RecordAccess& acc) {
             GroupResult r = apply_virtual_copy(acc, pairs, lib, new_photo_settings, std::chrono::steady_clock::now());
             if (!r.photos.empty()) {
@@ -6770,10 +7102,10 @@ void MainWindow::create_virtual_copies() {
             copies_changed(r.photos, {}, r.photos.front());
             if (!develop_ && mode_ == Mode::Grid) {   // the new copies picked, the first current (it is open already)
                 std::unordered_set<std::wstring> made;   // F3: one pass with a set, not a scan of the copies for every cell
-                for (const PhotoRef& c : r.photos) made.insert(member_path(c).native());
+                for (const PhotoRef& c : r.photos) made.insert(wide(member_path(c)));
                 std::vector<size_t> at;
                 for (size_t i = 0; i < source_.photos.size(); ++i)
-                    if (made.contains(member_path(source_.photos[i]).native())) at.push_back(i);
+                    if (made.contains(wide(member_path(source_.photos[i])))) at.push_back(i);
                 edit_selection([&](Selection& s) { s.restore(at, at.empty() ? std::nullopt : std::optional<size_t>(at.front())); });
             }
         }
@@ -6835,17 +7167,22 @@ void MainWindow::remove_from_catalog() {
     remove_from_catalog(info_targets());
 }
 
+void MainWindow::set_confirm_remove(bool on) {
+    confirm_remove_ = on;
+    action(Act::ConfirmRemove)->setChecked(on);
+}
+
 // plan 26 (P26-R12): the shared end, for the picked photos and for Ctrl+Backspace's rejected ones (remove_rejected makes the same checks first)
 void MainWindow::remove_from_catalog(std::vector<PhotoRef> targets) {
     if (targets.empty()) return;
     std::unordered_set<std::wstring> files, seen;   // the masters' files; the identities taken
     for (const PhotoRef& t : targets)
-        if (t.copy == 0) files.insert(t.path.native());
+        if (t.copy == 0) files.insert(wide(t.path));
     std::vector<PhotoRef> all;   // the targets, then the other copies of a master's file
     for (const PhotoRef& t : targets)
-        if (seen.insert(member_path(t).native()).second) all.push_back(t);
+        if (seen.insert(wide(member_path(t))).second) all.push_back(t);
     for (const PhotoRef& r : catalog_->photos())
-        if (r.copy != 0 && files.contains(r.path.native()) && seen.insert(member_path(r).native()).second) all.push_back(r);
+        if (r.copy != 0 && files.contains(wide(r.path)) && seen.insert(wide(member_path(r))).second) all.push_back(r);
     if (confirm_remove_) {
         QString question = qtr(Str::RemoveCatalogQuestion).arg(photos_text(all.size()));   // every photo that leaves: the masters and their copies
         if (all.size() > targets.size()) question += QLatin1Char(' ') + qtr(Str::RemoveCatalogCopies);
@@ -6860,7 +7197,7 @@ void MainWindow::remove_from_catalog(std::vector<PhotoRef> targets) {
         if (show_box) show_box(box);
         if (box.clickedButton() != ok) return;   // Cancel, Esc, or no answer: nothing is saved either
         if (again->isChecked()) {
-            confirm_remove_ = false;
+            set_confirm_remove(false);
             save_config();
         }
     }
@@ -6895,9 +7232,9 @@ std::wstring MainWindow::catalog_copies(bool add, const std::vector<PhotoRef>& v
     moved.clear();
     if (!catalog_) return {};
     std::unordered_set<std::wstring> listed;
-    for (const PhotoRef& r : catalog_->photos()) listed.insert(member_path(r).native());
+    for (const PhotoRef& r : catalog_->photos()) listed.insert(wide(member_path(r)));
     for (const PhotoRef& p : v)
-        if (listed.contains(member_path(p).native()) != add) moved.push_back(p);
+        if (listed.contains(wide(member_path(p))) != add) moved.push_back(p);
     if (moved.empty()) return {};
     try {
         if (add) catalog_->add_photos(moved);
@@ -6912,8 +7249,8 @@ std::wstring MainWindow::catalog_copies(bool add, const std::vector<PhotoRef>& v
 
 void MainWindow::copies_changed(const std::vector<PhotoRef>& added, const std::vector<PhotoRef>& removed, std::optional<PhotoRef> open) {
     std::unordered_set<std::wstring> gone;   // F3: identities (path, copy) as member_path's text; sets and a map, not scans, as a source holds thousands
-    for (const PhotoRef& r : removed) gone.insert(member_path(r).native());
-    const auto is_removed = [&](const PhotoRef& p) { return gone.contains(member_path(p).native()); };
+    for (const PhotoRef& r : removed) gone.insert(wide(member_path(r)));
+    const auto is_removed = [&](const PhotoRef& p) { return gone.contains(wide(member_path(p))); };
     const bool open_gone = !photo_.empty() && is_removed(ref_);
     const PhotoRef was = ref_;
     const size_t was_at = current_;
@@ -6929,16 +7266,16 @@ void MainWindow::copies_changed(const std::vector<PhotoRef>& added, const std::v
         // catalog's list or a folder of it, not a source of another folder); its copies follow below, by number
         if (catalog_ && std::ranges::any_of(added, [](const PhotoRef& p) { return p.copy == 0; })) {
             std::unordered_set<std::wstring> files;
-            for (const PhotoRef& s : source_base_) files.insert(s.path.native());
+            for (const PhotoRef& s : source_base_) files.insert(wide(s.path));
             std::unordered_map<std::wstring, size_t> rank;   // identity -> its place in the catalog's list
-            for (size_t i = 0; i < catalog_->photos().size(); ++i) rank.emplace(member_path(catalog_->photos()[i]).native(), i);
+            for (size_t i = 0; i < catalog_->photos().size(); ++i) rank.emplace(wide(member_path(catalog_->photos()[i])), i);
             for (const PhotoRef& m : added) {
-                const auto at = rank.find(member_path(m).native());
-                if (m.copy != 0 || at == rank.end() || !files.insert(m.path.native()).second) continue;   // not in the catalog, or the file is there
+                const auto at = rank.find(wide(member_path(m)));
+                if (m.copy != 0 || at == rank.end() || !files.insert(wide(m.path)).second) continue;   // not in the catalog, or the file is there
                 if (!listed_ && !source_base_.empty() && !same_folder(m.path.parent_path(), source_base_.front().path.parent_path())) continue;
                 size_t place = 0;
                 while (place < source_base_.size()) {
-                    const auto r = rank.find(member_path(source_base_[place]).native());
+                    const auto r = rank.find(wide(member_path(source_base_[place])));
                     if (r != rank.end() && r->second > at->second) break;
                     ++place;
                 }
@@ -6949,25 +7286,25 @@ void MainWindow::copies_changed(const std::vector<PhotoRef>& added, const std::v
         std::unordered_set<std::wstring> have;
         std::unordered_map<std::wstring, size_t> last;   // a file -> its last place in the source
         for (size_t i = 0; i < source_base_.size(); ++i) {
-            have.insert(member_path(source_base_[i]).native());
-            last[source_base_[i].path.native()] = i;
+            have.insert(wide(member_path(source_base_[i])));
+            last[wide(source_base_[i].path)] = i;
         }
         std::unordered_map<std::wstring, std::vector<PhotoRef>> pending;   // a file -> its new copies, the highest number first
         for (const PhotoRef& c : added)
-            if (last.contains(c.path.native()) && have.insert(member_path(c).native()).second) pending[c.path.native()].push_back(c);
+            if (last.contains(wide(c.path)) && have.insert(wide(member_path(c))).second) pending[wide(c.path)].push_back(c);
         for (auto& [file, v] : pending) std::ranges::sort(v, [](const PhotoRef& a, const PhotoRef& b) { return a.copy > b.copy; });
         if (!pending.empty()) {
             std::vector<PhotoRef> out;
             out.reserve(source_base_.size() + added.size());
             for (size_t i = 0; i < source_base_.size(); ++i) {
-                const auto it = pending.find(source_base_[i].path.native());
+                const auto it = pending.find(wide(source_base_[i].path));
                 if (it != pending.end())
                     while (!it->second.empty() && it->second.back().copy < source_base_[i].copy) {   // before the file's next higher copy
                         out.push_back(it->second.back());
                         it->second.pop_back();
                     }
                 out.push_back(source_base_[i]);
-                if (it != pending.end() && last[source_base_[i].path.native()] == i)   // the file's last: the rest after it
+                if (it != pending.end() && last[wide(source_base_[i].path)] == i)   // the file's last: the rest after it
                     while (!it->second.empty()) {
                         out.push_back(it->second.back());
                         it->second.pop_back();
@@ -7010,7 +7347,7 @@ void MainWindow::show_copy_actions() {
     // owner 2026-12-14: Remove from Catalog: Delete in the Library modes only (Develop's Delete is the Guided tool's); in Develop the filmstrip's menu enables it (cell_menu)
     if (QAction* gone = actions_[size_t(Act::RemoveFromCatalog)]) {
         const bool library = !develop_;
-        gone->setShortcuts(library ? QList<QKeySequence>{QKeySequence(Qt::Key_Delete)} : QList<QKeySequence>{});
+        gone->setShortcuts(library ? delete_keys() : QList<QKeySequence>{});
         gone->setEnabled(library && catalog_ && !info_targets().empty());
     }
     if (QAction* keywords = actions_[size_t(Act::Keywords)]) keywords->setEnabled(!develop_);   // plan 25 (P25-R9): the Library modes' key
@@ -7165,6 +7502,7 @@ void MainWindow::show_history() {
     const bool open = !photo_.empty();
     const bool grid = !develop_ && (mode_ == Mode::Grid || mode_ == Mode::Compare);   // P14-R4: there Ctrl+Z walks the library steps, not the photo's own
     schedule_compare();   // plan 15b: a record, a rating or the open photo changed
+    show_wipe();
     info_->set_meta(open ? std::optional<PhotoMeta>(history_.meta()) : std::nullopt);   // P14b-R10: its stars and label
     show_info();   // plan 14c task 7: the same info, in the Library card
     action(Act::Undo)->setEnabled(grid ? journal_->to_undo() != nullptr : open && history_.can_undo());
@@ -7197,7 +7535,7 @@ void MainWindow::sync_originals() {
     originals_->set(v);
     if (batch_)   // plan 31: the run's own list only grows, so a photo stays refused after its catalog is closed
         for (const std::filesystem::path& p : v)
-            if (batch_->known.insert(p.native()).second) batch_->start->add(p);
+            if (batch_->known.insert(wide(p)).second) batch_->start->add(p);
 }
 
 bool MainWindow::is_original(const std::filesystem::path& p) {
@@ -7520,9 +7858,10 @@ void MainWindow::batch_prepared(uint64_t serial) {
             else {
                 const std::unique_ptr<QMessageBox> box = collision_box(item.path, this, left);
                 box->exec();
-                a = {collision_answer(*box), box->checkBox() && box->checkBox()->isChecked()};
+                a = {collision_answer(*box), box->checkBox() && box->checkBox()->isChecked(), box->buttonRole(box->clickedButton()) == QMessageBox::ActionRole};
             }
             if (gone()) return;   // the window was closed or the catalog switched under the box
+            if (a.stop) return batch_end_unstarted();
             item.decided = a.what;
             if (a.all) all = a.what;
         }
@@ -7598,8 +7937,7 @@ void MainWindow::stop_preparing_batch() {
 
 void MainWindow::reveal(const std::filesystem::path& file) {   // plan 29 task 3 (decision 5): the written file selected in its folder
     if (reveal_in_explorer) reveal_in_explorer(file);
-    else
-        QProcess::startDetached(QString::fromStdWString(explorer_exe().wstring()), {QStringLiteral("/select,"), QDir::toNativeSeparators(QString::fromStdWString(file.wstring()))});
+    else reveal_file(file);
 }
 
 void MainWindow::before_film(bool on, bool post) {
@@ -7608,6 +7946,8 @@ void MainWindow::before_film(bool on, bool post) {
     if (view_.bypass == on) return;
     if (on) end_preset_preview();   // plan 34 task 2: "before" is the photo's own
     view_.bypass = on;
+    if (!on && film_wipe()) set_wipe(std::nullopt, /*post=*/false);
+    show_wipe();   // its icons: film against no film
     show_film();   // the info line keeps its sentence, its film "No Film" while on
     if (post) post_view();
 }
@@ -7623,18 +7963,36 @@ void MainWindow::set_negative(bool on, bool post) {
 
 void MainWindow::fit() {
     if (frame_mode()) return;   // crop mode's and the Guided tool's view is always fitted (P15c-R5)
-    view_.one_to_one = false;
+    view_.one_to_one = base_fill_ = false;
     flash_zoom(true);   // P11-R17: named again even when it was fitted already
+    post_view();
+}
+
+void MainWindow::fill() {
+    if (img_w_ <= 0 || frame_mode()) return;
+    if (!view_.one_to_one) view_.centre_x = sw() / 2.0, view_.centre_y = sh() / 2.0;
+    base_fill_ = true;
+    const QSize s = canvas_->device_size();
+    view_ = fill_view(view_, sw(), sh(), s.width(), s.height());
+    flash_zoom(true);
     post_view();
 }
 
 void MainWindow::actual_size() { zoom_to(1); }
 
+void MainWindow::set_click_zoom(double zoom) {
+    click_zoom_ = zoom;
+    if (zoom != 1) slot_zoom_ = zoom;
+    show_view_buttons();
+}
+
 // P8-R28: from the fitted view its centre is the image's; zoomed already, the centre stays (clamped at the new zoom).
-void MainWindow::zoom_to(int zoom) {
+void MainWindow::zoom_to(double zoom) {
     if (img_w_ <= 0 || frame_mode()) return;
     if (!view_.one_to_one) view_.centre_x = sw() / 2.0, view_.centre_y = sh() / 2.0;
-    view_.zoom = zoom;
+    base_fill_ = view_.one_to_one && base_fill_;   // fitted by the crop tool since
+    view_.zoom = zoom, view_.fill = false;
+    if (zoom != 1) slot_zoom_ = zoom;
     const QSize s = canvas_->device_size();
     view_ = centre_on(view_, view_.centre_x, view_.centre_y, sw(), sh(), s.width(), s.height());
     const bool changed = std::exchange(click_zoom_, zoom) != zoom;
@@ -7677,14 +8035,16 @@ void MainWindow::set_carry_settings(bool on) {
 
 static nlohmann::json said(const AiAnswer& a) { return a.problem.empty() ? nlohmann::json{{"result", a.result}} : nlohmann::json{{"problem", a.problem}}; }
 
-static const AiAnswer kOtherCatalog{"OTARU has another catalog open, or none; ask the user to open the one this server was registered with", {}};
+static const AiAnswer kOtherCatalog{"OTARU has another catalog open, or none; ask the user to open the photo's catalog, or the one this server was registered with", {}};
 
 void MainWindow::AiControl::refuse() {
     for (const Wait& x : std::exchange(waits, {})) x.reply(said(kOtherCatalog), {});
 }
 
 void MainWindow::AiControl::request(const nlohmann::json& q, AiChannel::Reply reply) {
-    if (w.ai_catalog_.empty() || q.at("catalog") != narrow(w.ai_catalog_))   // R15
+    w.read_ai_catalogs();
+    if (!w.ai_control_) return;   // another OTARU window has turned it off: the connection has ended with it
+    if (w.ai_catalog_.empty() || (q.contains("catalog") && q.at("catalog") != narrow(w.ai_catalog_)))   // R15; not given: a server of every catalog asks
         return reply(said(kOtherCatalog), {});
     if (q.at("op") == "change") return reply(said(w.ai_change(q.at("photo_id"), setting_changes(q.at("changes")))), {});
     if (q.at("op") != "current") return reply(said({"this version of OTARU cannot do that", {}}), {});
@@ -7740,6 +8100,7 @@ static QByteArray jpeg_of(const std::vector<uint8_t>& bgra, int width, int heigh
 
 // Any Snap's answer, the saved preview's too: the same picture. Not taken, or of settings that have changed since: asked for again
 void MainWindow::AiControl::picture(const SnapImage& s) {
+    w.read_ai_catalogs();   // turned off since: nothing waits any more
     if (waits.empty()) return;
     AiAnswer a = w.ai_current();   // of the same moment as the picture
     if (s.width <= 0 || s.generation != w.generation_ || s.settings != w.settings_ || w.preset_preview_ || !a.problem.empty())
@@ -7757,12 +8118,44 @@ void MainWindow::AiControl::picture(const SnapImage& s) {
 }
 
 void MainWindow::set_ai_control(bool on) {
+    read_ai_catalogs();   // the catalogs are written with it
     ai_control_ = on;
     action(Act::AiControl)->setChecked(on);
     if (on && !ai_) ai_ = std::make_unique<AiControl>(*this);
     if (ai_) ai_->channel.set_on(on);   // off: every connection ends now
     if (ai_ && !on) ai_->waits.clear();
-    save_config();   // at once, as Carry Settings
+    ai_control_saved_ = on;
+    ai_control_unsaved_ = !config_path.empty();
+    write_config();   // at once, as Carry Settings
+}
+
+void MainWindow::set_ai_catalogs(bool all, std::vector<std::filesystem::path> ticked) {
+    read_ai_catalogs();   // the control is written with them
+    ai_all_catalogs_ = all;
+    ai_catalogs_ = std::move(ticked);
+    ai_catalogs_unsaved_ = !config_path.empty();
+    write_config();   // otaru-mcp reads it at its next call
+}
+
+// The user must not think that a permission is gone while app.json still has it.
+void MainWindow::tell_ai_unsaved() {
+    if (ai_control_unsaved_ || ai_catalogs_unsaved_) QMessageBox::warning(this, qtr(Str::AppName), qtr(Str::AiUnsaved));
+}
+
+void MainWindow::read_ai_catalogs() {
+    if (config_path.empty()) return;
+    AppConfig now = load_app_config(config_path);
+    if (!ai_catalogs_unsaved_) {
+        ai_all_catalogs_ = now.ai_all_catalogs;
+        ai_catalogs_ = std::move(now.ai_catalogs);
+    }
+    if (ai_control_unsaved_) return;
+    ai_control_saved_ = now.ai_control;
+    if (ai_control_ && !now.ai_control) {   // taken away in the other window: here too
+        ai_control_ = false;
+        action(Act::AiControl)->setChecked(false);
+        if (ai_) ai_->channel.set_on(false), ai_->waits.clear();
+    }
 }
 
 bool MainWindow::ai_listening() const { return ai_ && ai_->channel.listening(); }
@@ -7770,7 +8163,8 @@ bool MainWindow::ai_listening() const { return ai_ && ai_->channel.listening(); 
 AiAnswer MainWindow::ai_current() {
     if (photo_.empty()) return {"no photo is open in OTARU", {}};
     if (!decoded_ || shown_ != generation_ || waiting_ae_) return {"the photo is still being opened; try again in a moment", {}};
-    return {{}, {{"id", photo_key(ref_)}, {"name", narrow(photo_.filename().wstring())}, {"settings", settings_json(settings_, panel_->photo())}}};
+    return {{}, {{"id", photo_key(ref_)}, {"name", narrow(photo_.filename().wstring())}, {"settings", settings_json(settings_, panel_->photo())},
+                 {"catalog", narrow(ai_catalog_)}}};   // for otaru-mcp only, which does not send it on
 }
 
 std::string MainWindow::ai_refusal() const {
@@ -7778,7 +8172,7 @@ std::string MainWindow::ai_refusal() const {
     if (mode_ != Mode::Develop) return "OTARU shows the Library; ask the user to open the photo in Develop";
     if (!render_ || !decoded_ || shown_ != generation_ || waiting_ae_) return "the photo is still being opened; try again in a moment";
     if (export_ != Export::None || batch_) return "OTARU is exporting; try again when it has finished";   // before the dialog: its own window may be one
-    if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !IsWindowEnabled(reinterpret_cast<HWND>(winId())))   // the last: one of Windows' own
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !window_enabled(uintptr_t(winId())))   // the last: one of the system's own
         return "a dialog or a menu is open in OTARU; try again when the user has closed it";
     if (panel_->dragging() || canvas_->dragging() || crop_drag_ || guide_drag_ || mask_drag_) return "the user is dragging something in OTARU; try again in a moment";
     const QWidget* const focus = QApplication::focusWidget();
@@ -7909,6 +8303,7 @@ void MainWindow::use_gamut(OutputGamut g) {
     action(g == OutputGamut::Oklch ? Act::GamutOklch : Act::GamutCam16)->setChecked(true);   // the other unchecked
     if (render_) render_->set_output_gamut(g);
     schedule_cards();   // P11-R12: the cards are made in it too
+    if (wipe_) wipe_timer_.start(50);
 }
 
 void MainWindow::set_output_gamut(OutputGamut g) {
@@ -8019,12 +8414,12 @@ void MainWindow::show_marks_menu() {
 // generation (an overlay of another generation is dropped there), through style::overlay_image as the I overlay is.
 void MainWindow::flash_zoom(bool force) {
     if (!render_ || img_w_ <= 0 || photo_.empty()) return;   // the zoom of a photo whose size is not known means nothing
-    const std::pair<bool, int> now{view_.one_to_one, view_.one_to_one ? view_.zoom : 0};
+    const double now = zoom_key();
     if (!force && now == zoom_shown_) return;
     zoom_shown_ = now;
     const QSize s = canvas_->device_size();
     if (view_.one_to_one) {
-        zoom_text_ = std::to_wstring(view_.zoom * 100) + L"%";
+        zoom_text_ = (view_.fill ? std::wstring(app::tr(Str::ActFill)) + L" " : L"") + std::to_wstring(zoom_percent(view_.zoom)) + L"%";
     } else {
         const double scale = display::fit_view(sw(), sh(), s.width(), s.height(), fit_inset()).scale;
         zoom_text_ = std::wstring(app::tr(Str::ActFit)) + L" " + std::to_wstring(scale > 0 ? int(std::lround(100.0 / scale)) : 0) + L"%";
@@ -8050,6 +8445,10 @@ void MainWindow::send_marks() {
 }
 
 void MainWindow::post_view() {
+    if (view_.one_to_one && view_.fill) {   // spec item 154: another canvas or picture size since
+        const QSize s = canvas_->device_size();
+        view_ = fill_view(view_, sw(), sh(), s.width(), s.height());
+    }
     flash_zoom(false);   // P11-R17: a zoom that changed (a click, the Navigator, a button) names itself
     update_navigator();
     refresh_cursor();
@@ -8075,6 +8474,10 @@ void MainWindow::post_view() {
         cursor_posted_ = false;
     }
     mask_marks_posted_ = j.view.marks.mask_marks;
+    if ((wipe_posted_ = wipe_showing())) {
+        j.view.marks.wipe = wipe_;
+        if (wipe_film_) j.view.bypass = false;   // A is the photo with its film
+    }
     j.crop_mode = frame_mode();
     if (view_.marks.split) j.before = live(history_.start());   // P11-R16: the split's left side
     j.event = std::chrono::steady_clock::now();
@@ -8090,9 +8493,21 @@ void MainWindow::update_navigator() {
 // Task 7 fix round 1 (SpektraLab's Navigator label is the zoom; Lightroom lights the current one): the current view's
 // button in text, the others in secondaryText (12.6's unchosen tab). Set only on a change: this runs at every pan move.
 void MainWindow::show_view_buttons() {
-    const size_t current = !view_.one_to_one ? 0 : view_.zoom == 3 ? 2 : 1;   // Fit, 100%, 300% (P8-R28)
+    const bool base = !view_.one_to_one || view_.fill;
+    const size_t current = base ? 0 : view_.zoom == 1 ? 1 : 2;   // Fit or Fill, 100%, the other zoom (P8-R28, spec item 154)
+    if (base) zoom_actions_[view_.one_to_one ? 1 : 0]->setChecked(true);
+    else
+        for (size_t i = 0; i < std::size(kZoomLevels); ++i)
+            if (kZoomLevels[i].zoom == view_.zoom) zoom_actions_[i + 2]->setChecked(true);
+    QAction* first = view_.one_to_one && (view_.fill || base_fill_) ? fill_action_ : action(Act::Fit);
+    if (QAction* old = view_buttons_[0]->defaultAction(); old != first) {
+        view_buttons_[0]->removeAction(old);   // a tool button of two actions draws a menu mark
+        view_buttons_[0]->setDefaultAction(first);
+    }
+    if (const QString t = QStringLiteral("%1%").arg(zoom_percent(slot_zoom_)); action(Act::Zoom300)->text() != t) action(Act::Zoom300)->setText(t);
     for (size_t i = 0; i < view_buttons_.size(); ++i) {
         QToolButton* b = view_buttons_[i];
+        b->setFixedWidth(QFontMetrics(b->font()).horizontalAdvance(b->text()) + 2 * kViewButtonPad);
         const QColor c = style::colour(i == current ? style::ui().text : style::ui().secondary_text);
         if (b->palette().color(QPalette::ButtonText) == c) continue;
         QPalette p = b->palette();
@@ -8101,7 +8516,20 @@ void MainWindow::show_view_buttons() {
     }
 }
 
+void MainWindow::refresh_probe() {
+    std::optional<std::pair<uint64_t, PictureArea>> at;
+    const QSize s = canvas_->device_size();
+    const std::optional<QPointF> m = canvas_->mouse_device();
+    if (m && render_ && canvas_->isVisible() && img_w_ > 0 && shown_ == generation_ && !mask_drag_ && !wipe_showing())   // not while a mask is painted: speed first; nor over two photos
+        if (const auto area = area_at(view_, m->x(), m->y(), sw(), sh(), s.width(), s.height(), fit_inset())) at.emplace(generation_, *area);
+    if (at == probed_) return;
+    probed_ = at;
+    if (!at) readout_->set_value(std::nullopt);
+    if (render_) render_->set_probe(generation_, at ? std::optional(at->second) : std::nullopt);
+}
+
 void MainWindow::refresh_cursor() {
+    refresh_probe();
     const QSize s = canvas_->device_size();
     const std::optional<QPointF> m = canvas_->mouse_device();
     const bool over =
@@ -8113,6 +8541,8 @@ void MainWindow::refresh_cursor() {
     }
     if (guide_on_ && ready) return canvas_->show_shape(guide_cursor_at(m));   // plan 21 task 5
     if (mask_on_ && ready) return canvas_->show_shape(mask_cursor_at(m));     // plan 24 task 10
+    if (ready && wipe_showing())
+        return canvas_->show_shape(wipe_->kind == WipeKind::Vertical ? Qt::SizeVerCursor : wipe_->kind == WipeKind::Diagonal ? Qt::SizeFDiagCursor : Qt::SizeHorCursor);
     canvas_->show_cursor(!ready ? CanvasCursor::Arrow
                          : canvas_->picking() ? CanvasCursor::Cross   // P12-R7: the eyedropper waits for its click
                                               : canvas_cursor(view_.one_to_one, over, canvas_->dragging()));
@@ -8206,14 +8636,14 @@ int MainWindow::canvas_inset() const { return int(std::lround(kCanvasInset * can
 display::FitInset MainWindow::fit_inset() const {
     display::FitInset in{canvas_inset()};
     const BorderRing* r = border_ring_.get();
-    if (r && !frame_mode() && on_screen().marks.border.style != "none" && r->key.img_w == sw() && r->key.img_h == sh()) in.mx = r->mx, in.my = r->my;
+    if (r && !frame_mode() && !wipe_showing() && on_screen().marks.border.style != "none" && r->key.img_w == sw() && r->key.img_h == sh()) in.mx = r->mx, in.my = r->my;
     return in;
 }
 
 void MainWindow::update_border() {
     if (!render_) return;
     const RenderSettings& s = on_screen();
-    const bool shown = sw() > 0 && !frame_mode() && s.marks.border.style != "none";
+    const bool shown = sw() > 0 && !frame_mode() && !wipe_showing() && s.marks.border.style != "none";   // a wipe compares the photos alone
     if (shown) {
         const QSize c = canvas_->device_size();
         const BorderKey key{s.marks.border, s.film, sw(), sh(), c.width(), c.height(), canvas_inset()};
@@ -8301,7 +8731,7 @@ void MainWindow::changeEvent(QEvent* e) {
     if (e->type() == QEvent::ThemeChange) QToolTip::setPalette(style::palette());
     if (e->type() == QEvent::ActivationChange && !isActiveWindow())   // M5: the `\` let-go may land in a modal dialog
         guarded(*this, [this] {
-            before_film(false);
+            if (!film_wipe()) before_film(false);
             end_preset_preview();   // plan 34 task 2
         });
     if (e->type() != QEvent::WindowStateChange) return;
@@ -8606,6 +9036,12 @@ void MainWindow::stop_rendering() {
     closing_ = true;
     ai_.reset();   // plan 33 task 4: nobody asks a window that closes
     batch_.reset();   // plan 31: a run posts to render_ and reads the Baked: cancelled and joined first
+    if (render_) render_->drop_batches();   // Image Wipe: a job still waiting ends its worker's wait
+    while (wipe_worker_ && !wipe_worker_->isFinished()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    wipe_worker_.reset();
     end_film();   // plan 14b: its workers post to render_ and read the Baked; the catalog's files are left as they are
     card_timer_.stop();
     ae_worker_ = std::jthread();   // P11-R12: joined before the GPU thread's Baked goes

@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "app/compare_pair.hpp"
 #include "app/photo_meta.hpp"
@@ -19,20 +20,23 @@ namespace otaru::display {
 struct DisplayLut;
 }
 
+class QDropEvent;
+class QMimeData;
+class QPainter;
+
 namespace otaru::app {
 
 // Grid, Loupe and Compare as three small QPainter icons (2x2 squares, one square, two squares side by side), drawn in style::ui()'s
 // colours; the current mode's in kAccent, the one under the mouse on a control-coloured pill. A press is on_pick(kind). The tooltip
 // of a button is set_tip's text.
-class ViewIcons : public QWidget {
+class IconRow : public QWidget {
 public:
-    enum Kind { Grid, Loupe, Compare };
     static constexpr int kButtonW = 24, kButtonH = 22, kButtonGap = 2;
-    explicit ViewIcons(QWidget* parent);
-    void set_current(std::optional<Kind> k);
-    void set_tip(Kind k, const QString& text);
-    QRect button(Kind k) const;   // in this widget
-    std::function<void(Kind)> on_pick;
+    IconRow(QWidget* parent, int n);
+    void set_current(std::optional<int> k);
+    void set_tip(int k, const QString& text);
+    QRect button(int k) const;   // in this widget
+    std::function<void(int)> on_pick;
     QSize sizeHint() const override;
 
 protected:
@@ -41,11 +45,30 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void leaveEvent(QEvent*) override;
     bool event(QEvent*) override;
+    virtual void glyph(QPainter& p, int k, const QRectF& g) const = 0;   // in the brush's colour, no pen
 
 private:
-    std::optional<Kind> at(QPoint p) const;
-    std::optional<Kind> current_, hover_;
-    std::array<QString, 3> tips_;
+    std::optional<int> at(QPoint p) const;
+    std::optional<int> current_, hover_;
+    std::vector<QString> tips_;
+};
+
+class ViewIcons : public IconRow {
+public:
+    enum Kind { Grid, Loupe, Compare };
+    explicit ViewIcons(QWidget* parent) : IconRow(parent, 3) {}
+
+protected:
+    void glyph(QPainter& p, int k, const QRectF& g) const override;
+};
+
+// Image Wipe's four (owner 2027-01-01), in WipeKind's order: a frame whose A side is filled; Mix: two sheets, one over the other
+class WipeIcons : public IconRow {
+public:
+    explicit WipeIcons(QWidget* parent) : IconRow(parent, 4) {}
+
+protected:
+    void glyph(QPainter& p, int k, const QRectF& g) const override;
 };
 
 // Two cells side by side, each a photo fitted in it with its file name, stars and flag on a line under it (kCellFooter). The left
@@ -72,7 +95,10 @@ public:
     Box picture_box(int i) const;   // the cell less its footer, in this widget
     // The device px long side a cell's picture is wanted at: its picture box's, at most kMaxLongSide, at least kMinLongSide
     int wanted_long_side() const;
-    std::function<void(int)> on_press, on_open;   // a left press, a double click: the side
+    std::function<void(int)> on_open;   // a double click: the side
+    // A drag over a side: true when it would be taken (the left side then gets its frame); the drop itself
+    std::function<bool(int, const QMimeData*)> accepts_drop;
+    std::function<void(int, const QMimeData*)> on_drop;
     std::function<void(QPoint global)> on_ground; // a right press anywhere: the background colour menu
     void set_ground(const theme::Colours& c) { ground_ = c; update(); }   // the colours that read on it (theme::ground_colours); none: the theme's
     std::function<void()> on_resize;              // laid out again (the pictures' size may change)
@@ -82,10 +108,16 @@ protected:
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dragMoveEvent(QDragMoveEvent*) override;
+    void dragLeaveEvent(QDragLeaveEvent*) override;
+    void dropEvent(QDropEvent*) override;
 
 private:
     int side_at(QPoint p) const;   // -1: none
+    void drag_over(QDropEvent* e);
     std::array<Side, 2> sides_;
+    int drop_ = -1;   // the side a drag is over that would be taken
     std::optional<theme::Colours> ground_;
     std::shared_ptr<const display::DisplayLut> lut_;
 };

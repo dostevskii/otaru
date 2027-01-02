@@ -1,9 +1,11 @@
 #version 450
-// Fills an ny x nx complex64 grid (row-major) for the mist convolution (engine/mist.hpp) from channel c of an
-// sh x sw x 3 float array (pixel-interleaved); the imaginary parts are 0 except in mode 2.
-//   mode 0 (image):  grid (gy, gx) = img[mirror(gy - r, sh), mirror(gx - r, sw)] for gy < sh + 2r, gx < sw + 2r,
-//                    0 elsewhere: numpy pad mode='reflect' (edge sample not repeated, one period; n = 1 -> 0)
-//   mode 1 (kernel): the (2r+1)^2 kernel wrapped around the origin, K[r + t] at t mod n per axis (|t| <= r), 0 elsewhere
+// Fills the first `rows` rows of nx complex64 of the mist's grid (engine/mist.hpp; padded along x only, mist_cols.comp
+// pads the columns) from channel c of an sh x sw x 3 float array (pixel-interleaved); the imaginary parts are 0 except
+// in mode 2.
+//   mode 0 (image):  grid (gy, gx) = img[gy, mirror(gx - r, sw)] for gx < sw + 2r, 0 elsewhere: numpy pad mode='reflect'
+//                    (edge sample not repeated, one period; n = 1 -> 0)
+//   mode 1 (kernel): the (2r+1)^2 kernel's rows t = 0 .. r (row -t is the same), wrapped around the origin along x:
+//                    K[r + gy, r + t] at t mod nx (|t| <= r), 0 elsewhere
 //   mode 2 (image pair): as mode 0 with channel c in the real part and channel c + 1 in the imaginary part
 // s > 1 (modes 0 and 2, plan 23 P23-R2: drag frames): the image is first made s times smaller, sw2 = ceil(sw / s) x
 // sh2 = ceil(sh / s), each sample the mean of its s x s block (an edge block: of its pixels inside), and the padding is of
@@ -11,7 +13,7 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(std430, binding = 0) readonly buffer Src { float src[]; };
 layout(std430, binding = 1) writeonly buffer Dst { vec2 dst[]; };
-layout(push_constant) uniform P { uint nx, ny, sw, sh, r, c, mode, s; } p;
+layout(push_constant) uniform P { uint nx, rows, sw, sh, r, c, mode, s; } p;
 
 int mirror(int i, int n) {
     if (n == 1) return 0;
@@ -24,24 +26,25 @@ int unwrap(int g, int n, int r) { return g <= r ? r + g : r + g - n; }   // kern
 
 void main() {
     uvec2 g = gl_GlobalInvocationID.xy;
-    if (g.x >= p.nx || g.y >= p.ny) return;
+    if (g.x >= p.nx || g.y >= p.rows) return;
     int r = int(p.r);
-    int sy, sx;
+    uint sy;
+    int sx;
     bool inside;
     if (p.mode != 1u) {
-        inside = g.y < p.sh + 2u * p.r && g.x < p.sw + 2u * p.r;
-        sy = mirror(int(g.y) - r, int(p.sh));
+        inside = g.x < p.sw + 2u * p.r;
+        sy = g.y;
         sx = mirror(int(g.x) - r, int(p.sw));
     } else {
-        sy = unwrap(int(g.y), int(p.ny), r);
+        sy = p.r + g.y;
         sx = unwrap(int(g.x), int(p.nx), r);
-        inside = sy >= 0 && sx >= 0;
+        inside = sx >= 0;
     }
     vec2 v = vec2(0.0);
     if (p.s > 1u && p.mode != 1u) {
-        uint sw2 = (p.sw + p.s - 1u) / p.s, sh2 = (p.sh + p.s - 1u) / p.s;
-        if (g.y < sh2 + 2u * p.r && g.x < sw2 + 2u * p.r) {
-            uint y0 = uint(mirror(int(g.y) - r, int(sh2))) * p.s, x0 = uint(mirror(int(g.x) - r, int(sw2))) * p.s;
+        uint sw2 = (p.sw + p.s - 1u) / p.s;
+        if (g.x < sw2 + 2u * p.r) {
+            uint y0 = g.y * p.s, x0 = uint(mirror(int(g.x) - r, int(sw2))) * p.s;
             uint y1 = min(y0 + p.s, p.sh), x1 = min(x0 + p.s, p.sw);
             for (uint y = y0; y < y1; ++y)
                 for (uint x = x0; x < x1; ++x) {
@@ -51,7 +54,7 @@ void main() {
             v /= float((y1 - y0) * (x1 - x0));
         }
     } else if (inside) {
-        uint k = (uint(sy) * p.sw + uint(sx)) * 3u + p.c;
+        uint k = (sy * p.sw + uint(sx)) * 3u + p.c;
         v = vec2(src[k], p.mode == 2u ? src[k + 1u] : 0.0);
     }
     dst[g.y * p.nx + g.x] = v;

@@ -19,7 +19,7 @@ function Add-File([string]$from, [string]$to) {   # a missing file stops the scr
 }
 foreach ($exe in 'otaru.exe', 'otaru-convert.exe', 'otaru-mcp.exe') {
     $has = (Get-Item (Join-Path $bin $exe)).VersionInfo.ProductVersion
-    if ($has -ne $version) { throw "$exe says version $has, CMakeLists.txt $version (app/version.rci)" }
+    if ($has -ne $version) { throw "$exe says version $has, CMakeLists.txt $version (build it again)" }
     Add-File (Join-Path $bin $exe) $exe
 }
 foreach ($dll in 'Qt6Core', 'Qt6Gui', 'Qt6Widgets', 'Qt6Network', 'Qt6Sql', 'libstdc++-6', 'libgcc_s_seh-1', 'libwinpthread-1', 'libgomp-1', 'libdl') {

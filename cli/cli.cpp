@@ -17,9 +17,6 @@
 #include "raw/lens_read.hpp"
 #include "raw/raw_decode.hpp"
 
-#include <windows.h>
-#include <psapi.h>
-
 #include <algorithm>
 #include <bit>
 #include <cctype>
@@ -621,9 +618,6 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
     }
     uint64_t usage = 0, budget = 0;
     const bool have_budget = ctx.memory_budget(usage, budget);
-    PROCESS_MEMORY_COUNTERS pmc{};
-    pmc.cb = sizeof pmc;
-    GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc);
     constexpr double mib = 1024.0 * 1024.0;
 
     out << std::fixed << std::setprecision(1);
@@ -650,7 +644,7 @@ int cmd_bench(const std::vector<std::string>& a, std::ostream& out, std::ostream
         << "budget_usage_mib ";
     if (have_budget) out << usage / mib << "\n";
     else out << "n/a\n";
-    out << "peak_working_set_mib " << double(pmc.PeakWorkingSetSize) / mib << "\n";
+    out << "peak_working_set_mib " << double(peak_working_set()) / mib << "\n";
     return 0;
 }
 

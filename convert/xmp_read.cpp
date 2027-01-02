@@ -139,14 +139,14 @@ public:
     // `photo`'s own, else the one by its name alone when that is its (a RAW's before a JPEG's); empty: none
     fs::path of(const fs::path& photo) {
         const Folder& f = folder(photo.parent_path());
-        if (const auto at = f.xmp.find(fold_case(photo.filename().native() + L".xmp")); at != f.xmp.end()) return at->second;
-        if (!is_raw(photo) && f.raw.contains(fold_case(photo.stem().native()))) return {};
+        if (const auto at = f.xmp.find(fold_case(wide(photo.filename()) + L".xmp")); at != f.xmp.end()) return at->second;
+        if (!is_raw(photo) && f.raw.contains(fold_case(wide(photo.stem())))) return {};
         return shared(photo);
     }
     // <name>.xmp beside `photo`, whoever's it is
     fs::path shared(const fs::path& photo) {
         const Folder& f = folder(photo.parent_path());
-        const auto at = f.xmp.find(fold_case(photo.stem().native() + L".xmp"));
+        const auto at = f.xmp.find(fold_case(wide(photo.stem()) + L".xmp"));
         return at == f.xmp.end() ? fs::path() : at->second;
     }
     // every XMP file in dir
@@ -163,16 +163,16 @@ private:
     };
     static bool is_raw(const fs::path& p) {
         if (!app::is_photo_file(p)) return false;
-        const std::wstring e = fold_case(p.extension().native());
+        const std::wstring e = fold_case(wide(p.extension()));
         return e != L".jpg" && e != L".jpeg" && e != L".tif" && e != L".tiff" && e != L".png" && e != L".heic" && e != L".heif";
     }
     const Folder& folder(const fs::path& dir) {
-        const auto [at, fresh] = folders_.try_emplace(dir.native());
+        const auto [at, fresh] = folders_.try_emplace(wide(dir));
         if (fresh)
             for (const QString& name : QDir(QString::fromStdWString(dir.wstring())).entryList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
                 const fs::path p = dir / name.toStdWString();
                 if (name.endsWith(QLatin1StringView(".xmp"), Qt::CaseInsensitive)) at->second.xmp.emplace(fold_case(name.toStdWString()), p);
-                else if (is_raw(p)) at->second.raw.insert(fold_case(p.stem().native()));
+                else if (is_raw(p)) at->second.raw.insert(fold_case(wide(p.stem())));
             }
         return at->second;
     }
@@ -311,11 +311,11 @@ SourceCatalog read_xmp_folder(const fs::path& folder, bool subfolders, Report& r
         out.photos.push_back({int64_t(i + 1), 0, 0, path.lexically_relative(root).wstring(), {}, {}});
         const fs::path file = sidecars.of(path);
         if (file.empty()) {
-            const std::wstring e = fold_case(path.extension().native());
+            const std::wstring e = fold_case(wide(path.extension()));
             inside += e == L".jpg" || e == L".jpeg" || e == L".tif" || e == L".tiff" || e == L".dng";
             continue;
         }
-        used.insert(file.native());
+        used.insert(wide(file));
         const std::optional<XmpValues> v = read_file(file);
         if (!v) {
             r.add(Loss::XmpUnreadable, file.wstring());
@@ -344,7 +344,7 @@ SourceCatalog read_xmp_folder(const fs::path& folder, bool subfolders, Report& r
     // a <name>.xmp that no photo took, because each has one of its own
     std::set<std::wstring> left;
     for (const app::PhotoRef& ref : found)
-        if (const fs::path file = sidecars.shared(ref.path); !file.empty() && !used.contains(file.native()) && left.insert(file.native()).second)
+        if (const fs::path file = sidecars.shared(ref.path); !file.empty() && !used.contains(wide(file)) && left.insert(wide(file)).second)
             r.add(Loss::XmpOther, file.wstring(), std::wstring(app::tr(Str::ConvertXmpNotUsed)));
     // and those with no photo at all, in every folder scan_photos went into (its walk again: it gives the photos only)
     std::vector<fs::path> folders{root};
@@ -352,7 +352,7 @@ SourceCatalog read_xmp_folder(const fs::path& folder, bool subfolders, Report& r
         if (stop) throw Cancelled{};
         const fs::path dir = folders[i];
         for (const fs::path& file : sidecars.all(dir))
-            if (!used.contains(file.native()) && !left.contains(file.native()))
+            if (!used.contains(wide(file)) && !left.contains(wide(file)))
                 r.add(Loss::XmpOther, file.wstring(), std::wstring(app::tr(Str::ConvertXmpNoPhoto)));
         if (subfolders)
             for (const QFileInfo& fi : QDir(QString::fromStdWString(dir.wstring())).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))

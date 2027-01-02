@@ -923,7 +923,7 @@ int selftest_ux3(const Options& o) {
         Name n;
         const std::string s = f.filename().string();
         char tag[40] = {};
-        if (s.size() > 34 && std::sscanf(s.c_str() + 17, "%16[0-9a-f]_%dx%d_%dx%d.jxl", tag, &n.iw, &n.ih, &n.pw, &n.ph) == 5) n.ok = true;
+        if (s.size() > 34 && std::sscanf(s.c_str() + 17, "%16[0-9a-f]_%dx%d_%dx%d.otp", tag, &n.iw, &n.ih, &n.pw, &n.ph) == 5) n.ok = true;
         n.tag = tag;
         return n;
     };
@@ -1051,7 +1051,7 @@ int selftest_ux3(const Options& o) {
             if (measuring && snap_ms >= 0) snap_bytes = sh.bytes;
             const Name nm = name_of(f1);
             note("file_name", nm.ok);
-            // the photo's name: <photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.jxl, the folder its first two hex digits
+            // the photo's name: <photo_key>_<tag>_<imgw>x<imgh>_<pw>x<ph>.otp, the folder its first two hex digits
             note("file_folder", f1.parent_path().filename().string() == photo_key(ref).substr(0, 2) && f1.filename().string().starts_with(photo_key(ref) + "_") &&
                                     f1.parent_path().parent_path().filename() == L"standard");
             const std::vector<FrameTimes> loads = frames_of(g_first, JobKind::Load);
@@ -1380,14 +1380,18 @@ int selftest_ux3(const Options& o) {
             mouse_m(r, QEvent::MouseButtonRelease, r->point_at(t0 + 0.144), Qt::NoModifier);
             release_after(tt);
             size_t n = 0;
-            for (const FrameTimes& f : seen)
+            std::string row;
+            for (const FrameTimes& f : seen) {
+                if (f.event >= tt) row += std::format(" {}:{:.0f}+{:.0f}-{:.0f}", int(f.kind), ms_of(f.event - tt), ms_of(f.start - f.event), ms_of(f.presented - tt));
                 if (f.kind == JobKind::Drag && f.event >= tt) ++n;
+            }
+            info("identity_bits frames kind:event+wait-presented ms" + row);
             return n;
         };
         const size_t d1 = drag_frames();
         wait_file(ra);
         press_key(Qt::Key_Z, Qt::ControlModifier);
-        settle(900);
+        settle(kMac ? 3000 : 900);   // the undo's full render: 1.3 s on an M3 Pro
         const size_t d2 = drag_frames();
         info(std::format("identity_bits drag_frames={} then {}", d1, d2));
         note("drag_frames_alike", d1 > 0 && d2 > 0 && std::abs(int(d1) - int(d2)) <= 3);
@@ -1604,7 +1608,7 @@ int selftest_ux3(const Options& o) {
             sl->setSliderDown(false);   // sliderReleased
             note("let_go_saves", w->standard_limit_gib() == 7 && store_gib() == 7.0 && on_disk() == 7);
             // a limit under what the folder holds: made by a filler (a 1.3 GiB file, the oldest in the folder; an NTFS length change takes no time)
-            const fs::path filler = a / L"previews" / L"standard" / L"zz" / L"filler.jxl";
+            const fs::path filler = a / L"previews" / L"standard" / L"zz" / L"filler.otp";
             {
                 std::error_code ec;
                 fs::create_directories(filler.parent_path(), ec);

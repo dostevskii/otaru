@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // red and blue of the green pixels that stand alone
+    where();
+    if (row >= mrow - 2 || col >= mcol - 2 || (row - p.sgrow) % 3 != 0 || (col - p.sgcol) % 3 != 0) return;
+    if (row < (top - p.sgrow + 4) / 3 * 3 + p.sgrow || col < (left - p.sgcol + 4) / 3 * 3 + p.sgcol) return;
+    int h = fcol(row, col + 1), i = 1;
+    if (h == 1) return;
+    int color[3][6];
+    precise float diff[6] = float[6](0, 0, 0, 0, 0, 0);
+    int plane = p.base;
+    for (int d = 0; d < 6; d++, i ^= N ^ 1, h ^= 2) {
+        int o = at(plane);
+        ivec3 s = un(rgb[o]);
+        for (int c = 0; c < 2; c++, h ^= 2) {
+            ivec3 a = un(rgb[o + (i << c)]), b = un(rgb[o - (i << c)]);
+            int g = 2 * s.g - a.g - b.g;
+            color[h][d] = g + a[h] + b[h];
+            if (d > 1) {
+                precise float u = float(a.g) - float(b.g) - float(a[h]) + float(b[h]);
+                precise float w = u * u + float(g) * float(g);
+                diff[d] += w;
+            }
+        }
+        if (d > 1 && (d & 1) == 1 && diff[d - 1] < diff[d]) { color[0][d] = color[0][d - 1]; color[2][d] = color[2][d - 1]; }
+        if (d < 2 || (d & 1) == 1) {
+            rgb[o] = pk(ivec3(clip16(color[0][d] / 2), s.g, clip16(color[2][d] / 2)));
+            plane++;
+        }
+    }
+}

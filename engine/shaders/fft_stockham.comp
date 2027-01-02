@@ -23,6 +23,7 @@ layout(push_constant) uniform P {
     uint columns;      // 1: invocation-minor index is the line
     uint groups_x;
     float scale;       // 1, or 1 / (nx ny) on the last inverse stage
+    uint src0, dst0;   // the first element in src and in dst (a band of the rows)
 } p;
 
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
@@ -41,8 +42,8 @@ void main() {
         line = t / m;
     }
     uint k = j % p.ns;
-    uint in0 = line * p.line_stride + j * p.stride, step_in = m * p.stride;
-    uint out0 = line * p.line_stride + ((j - k) * p.radix + k) * p.stride, step_out = p.ns * p.stride;
+    uint in0 = p.src0 + line * p.line_stride + j * p.stride, step_in = m * p.stride;
+    uint out0 = p.dst0 + line * p.line_stride + ((j - k) * p.radix + k) * p.stride, step_out = p.ns * p.stride;
     uint w = p.tw_offset + k * (p.radix - 1u);
     vec2 v0 = src[in0];
     if (p.radix == 2u) {

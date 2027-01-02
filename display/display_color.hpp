@@ -1,8 +1,6 @@
 #pragma once
 // Monitor colour (P6-R6): the monitor's ICC profile, its Windows colour mode, and a 3D LUT from encoded sRGB to the
 // monitor's encoded RGB built with mscms (relative colorimetric, BEST_MODE, 16 bits per channel).
-#include <windows.h>
-
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -14,21 +12,17 @@
 
 namespace otaru::display {
 
-// The profile Windows associates with the monitor (GetICMProfileW on a DC of its output); empty if none.
-std::filesystem::path monitor_profile(HMONITOR monitor);
-
 enum class ColorMode { Sdr, AutoColor, Hdr };
-// Windows' colour mode of the monitor (DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2); Sdr when the query is unavailable.
-ColorMode monitor_color_mode(HMONITOR monitor);
 
 // The monitor a window is on, with its profile and colour mode.
 struct MonitorInfo {
-    uintptr_t id = 0;                // HMONITOR on Windows
+    uintptr_t id = 0;                // HMONITOR on Windows, 0 on a Mac
     std::filesystem::path profile;   // empty: none
     ColorMode mode = ColorMode::Sdr;
     friend bool operator==(const MonitorInfo&, const MonitorInfo&) = default;
 };
-// native_window: an HWND on Windows. MonitorFromWindow (nearest) + monitor_profile + monitor_color_mode.
+// native_window: an HWND on Windows. MonitorFromWindow (nearest) + monitor_profile + monitor_color_mode (display_color_win.hpp). On a Mac always
+// the same, without a profile: the picture and the windows are marked sRGB, and the system matches them to the monitor.
 MonitorInfo monitor_info(uintptr_t native_window);
 
 // n^3 nodes, RGBA float, index ((b * n + g) * n + r) * 4 (red fastest); rgb in 0..1, a unused.

@@ -197,7 +197,7 @@ inline constexpr int kExportWidth = mac(84), kExportFont = bare(16);            
 // 14 px (13.5); drawn, the chosen side's pill 113.75 x 37.42, 3.03 inside the track's end.
 inline constexpr int kModeWidth = 166, kModeTrack = 28, kModeFont = 9;
 inline constexpr double kModePillWidth = fig(113.75), kModePill = fig(37.42), kModePillEnd = fig(3.03);
-inline constexpr int kCentreFrom = mac(1200);   // 1333: window width (logical) from which the mode switch is centred
+inline constexpr int kRgbFont = 11, kRgbGap = 14;   // the RGB readout in the bar's middle (spec item 144)
 // The right group's gaps: between the round buttons (MainWindowLayout.swift:556), before Export (+2, :599) and before
 // the panel toggle (10 + 4, WindowToolbar.swift:49, 79).
 inline constexpr int kBarRoundGap = mac(6), kBarExportGap = mac(8), kBarToggleGap = mac(14);   // 7 9 16

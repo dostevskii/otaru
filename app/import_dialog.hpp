@@ -72,7 +72,7 @@ public:
     const std::optional<ImportResult>& result() const;             // set when the run ended (the dialog accepted itself then)
     CopyHooks test_hooks;                                          // tests: handed to run_import (fault, tamper)
     std::function<std::optional<int64_t>(const std::filesystem::path&)> taken = capture_ms;   // tests: a fake
-    // tests: the free bytes of the destination's disk (the nearest folder that exists); nullopt: unknown. The app: std::filesystem::space.
+    // tests: the free bytes of the destination's disk (the nearest folder that exists); nullopt: unknown. The app: free_bytes.
     std::function<std::optional<uint64_t>(const std::filesystem::path&)> free_space;
     // I1: the removable drives (a destination on the drive that holds the source is refused; the app: removable_drives) and the folder To › Choose…
     // opens on when no destination is saved (the app: the user's Pictures folder; never the card).

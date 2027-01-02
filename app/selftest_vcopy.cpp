@@ -141,7 +141,7 @@ int selftest_vcopy(const Options& o) {
             print_line("selftest-vcopy: data-dir refused: " + why, o.report);
             return 1;
         }
-        if (!files.native().starts_with(root.native())) {
+        if (!wide(files).starts_with(wide(root))) {
             print_line("selftest-vcopy: the photo folder is not under the build tree: " + u8(files), o.report);
             return 1;
         }
@@ -334,8 +334,8 @@ int selftest_vcopy(const Options& o) {
             if (i > 0 && v[i - 1].path == v[i].path) {
                 if (v[i].copy <= v[i - 1].copy) return false;
             } else {
-                if (done.contains(v[i].path.native()) || v[i].copy != 0) return false;
-                done.insert(v[i].path.native());
+                if (done.contains(wide(v[i].path)) || v[i].copy != 0) return false;
+                done.insert(wide(v[i].path));
             }
         }
         return true;
@@ -624,6 +624,7 @@ int selftest_vcopy(const Options& o) {
         why("name_sort", w->source().photos.size() == 7 && grouped(w->source().photos));
         // Compare takes a master and a copy
         pick({0, 1});
+        w->set_reference(w->source().photos[w->current() == 0 ? 1 : 0]);
         w->action(Act::Compare)->trigger();
         settle(100);
         const ComparePair pr = w->compare_shown();
@@ -755,15 +756,15 @@ int selftest_vcopy(const Options& o) {
         pick({src_index(fa, 2)});   // N1, copy 2 of the first photo
         w->add_to_collection(kyoto);
         const std::vector<fs::path> k = members(kyoto);
-        const std::wstring member = N1.copy ? normal_path(member_path(N1)).native() : std::wstring();   // N1 is empty when vcopy_grid_many failed
-        why("copy_only", k.size() == 1 && k[0].native() == member);
+        const std::wstring member = N1.copy ? wide(normal_path(member_path(N1))) : std::wstring();   // N1 is empty when vcopy_grid_many failed
+        why("copy_only", k.size() == 1 && wide(k[0]) == member);
         w->show_collection(kyoto);
         loaded();
         why("master_not_in", w->source().photos.size() == 1 && same_id(w->source().photos[0], N1));
         press(Qt::CTRL | Qt::Key_Z);
         why("membership_undone", members(kyoto).empty() && w->source().photos.empty());
         press(Qt::CTRL | Qt::Key_Y);
-        why("membership_redone", members(kyoto).size() == 1 && members(kyoto)[0].native() == member &&
+        why("membership_redone", members(kyoto).size() == 1 && wide(members(kyoto)[0]) == member &&
                                      w->source().photos.size() == 1);
         // a copy dragged onto a collection: only that copy is added
         w->show_catalog_photos();
@@ -778,11 +779,11 @@ int selftest_vcopy(const Options& o) {
         if (mime)
             for (const QString& l : QString::fromUtf8(mime->data(kPhotosMime)).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) dragged.emplace_back(l.toStdWString());
         w->add_to_collection(drag_id, dragged);
-        why("drag_copy_only", drag_id != 0 && dragged.size() == 1 && members(drag_id).size() == 1 && members(drag_id)[0].native() == member);
+        why("drag_copy_only", drag_id != 0 && dragged.size() == 1 && members(drag_id).size() == 1 && wide(members(drag_id)[0]) == member);
         press(Qt::CTRL | Qt::Key_Z);
         why("drag_undo", members(drag_id).empty());
         press(Qt::CTRL | Qt::Key_Y);
-        why("drag_redo", members(drag_id).size() == 1 && members(drag_id)[0].native() == member);
+        why("drag_redo", members(drag_id).size() == 1 && wide(members(drag_id)[0]) == member);
         check("vcopy_sources", why.s.empty(), why.s);
     }
 
@@ -975,7 +976,8 @@ int selftest_vcopy(const Options& o) {
         const auto has = [](const std::wstring& s, const std::wstring& what) { return s.find(what) != std::wstring::npos; };
         why("head_en", has(w->strip_card()->head(), file + L" · " + tail_en));
         why("info_en", info_name() == file + L" · " + tail_en);
-        pick({src_index(fc, 0), src_index(fc, 1)});
+        w->set_reference(w->source().photos[src_index(fc, 0)]);
+        pick({src_index(fc, 1)});
         w->set_mode(Mode::Compare);
         settle(400);
         why("compare_en", w->compare_view()->side(0).name == file && w->compare_view()->side(1).name == file + L" · " + tail_en);

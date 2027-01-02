@@ -1166,12 +1166,12 @@ int selftest_lib14c(const Options& o) {
                 const auto was = w->left_down;
                 const size_t before = w->drags_started();
                 w->left_down = [] { return false; };
-                w->start_drag(1);
+                w->start_drag(1, w->grid());
                 const bool none_up = w->drags_started() == before;
                 int seam_calls = 0;   // the positive control: the button down, the drag path reaches the seam (it fails when drag_mime is null)
                 w->drag_seam = [&] { ++seam_calls; };
                 w->left_down = [] { return true; };
-                w->start_drag(1);
+                w->start_drag(1, w->grid());
                 w->drag_seam = nullptr;
                 why("drag_button_up", none_up && bool(was) && seam_calls == 1 && w->drags_started() == before + 1);
                 w->left_down = was;
@@ -1840,7 +1840,7 @@ int selftest_lib14c(const Options& o) {
         std::error_code ec;
         {   // opening shows the Info section of the first photo: its one-photo header read writes library\index\ (Task 7); nothing else may change
             auto minus_index = opened;
-            std::erase_if(minus_index, [](const auto& e) { return e.first.starts_with(L"library\\index\\"); });
+            std::erase_if(minus_index, [](const auto& e) { return e.first.starts_with((std::wstring(L"library") + kSlash + L"index" + kSlash)); });
             of("open_unchanged", minus_index == before);
         }
         for (const auto& [k, v] : opened) {   // printed
@@ -1861,7 +1861,7 @@ int selftest_lib14c(const Options& o) {
         for (const auto& [k, v] : now) {
             const auto it = before.find(k);
             if (it == before.end()) {
-                if (!k.starts_with(L"library\\view.json") && !k.starts_with(L"library\\index\\")) changed += " +" + narrow(k);
+                if (!k.starts_with((std::wstring(L"library") + kSlash + L"view.json")) && !k.starts_with((std::wstring(L"library") + kSlash + L"index" + kSlash))) changed += " +" + narrow(k);
             } else if (it->second != v) {
                 changed += " ~" + narrow(k);
             }

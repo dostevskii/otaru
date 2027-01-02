@@ -25,11 +25,12 @@ public:
     // and nothing is looked for. second: the file is there, and the ref holds its size and time (else 0, 0).
     std::pair<app::PhotoRef, bool> find(const fs::path& p) {
         fs::path dir = p.root_path();
+        std::wstring rest;   // the folders from the first missing one on, put on dir at once: one by one each would cost the whole path again
         bool there = true;
         for (const fs::path& part : p.parent_path().relative_path()) {
             if (stop_) throw Cancelled{};
             if (there) {
-                const auto [at, fresh] = folders(dir).try_emplace(fold_case(part.native()));
+                const auto [at, fresh] = folders(dir).try_emplace(fold_case(wide(part)));
                 std::error_code ec;
                 if (fresh && fs::is_directory(dir / part, ec)) at->second = part;   // not in the listing: a short (8.3) name, or dir may not be listed
                 there = !at->second.empty();
@@ -38,27 +39,27 @@ public:
                     continue;
                 }
             }
-            dir /= part;
+            rest += wide(part) + kSlash;
         }
-        if (!there) return {{dir / p.filename()}, false};
+        if (!there) return {{dir / (rest + wide(p.filename()))}, false};
         const auto& in = files(dir);
-        if (const auto it = in.find(fold_case(p.filename().native())); it != in.end()) return {it->second, true};
+        if (const auto it = in.find(fold_case(wide(p.filename()))); it != in.end()) return {it->second, true};
         return {{dir / p.filename()}, false};
     }
 
 private:
     std::unordered_map<std::wstring, fs::path>& folders(const fs::path& dir) {   // folded name -> name; an empty one: asked for, and not there
-        const auto [at, fresh] = folders_.try_emplace(fold_case(dir.native()));
+        const auto [at, fresh] = folders_.try_emplace(fold_case(wide(dir)));
         if (fresh)
             for (const QString& name : QDir(QString::fromStdWString(dir.wstring())).entryList(QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
                 at->second.emplace(fold_case(name.toStdWString()), name.toStdWString());
         return at->second;
     }
     const std::unordered_map<std::wstring, app::PhotoRef>& files(const fs::path& dir) {
-        const auto [at, fresh] = files_.try_emplace(fold_case(dir.native()));
+        const auto [at, fresh] = files_.try_emplace(fold_case(wide(dir)));
         if (fresh) {
             try {
-                for (app::PhotoRef& r : app::list_folder(dir)) at->second.emplace(fold_case(r.path.filename().native()), std::move(r));
+                for (app::PhotoRef& r : app::list_folder(dir)) at->second.emplace(fold_case(wide(r.path.filename())), std::move(r));
             } catch (const std::runtime_error&) {   // no such folder, or one that cannot be listed: its photos are missing
             }
         }
@@ -101,7 +102,7 @@ Resolved resolve(const SourceCatalog& s, const std::atomic<bool>& stop, const Pr
         }
         const fs::path full = app::normal_path(root.folder / fs::path(p.relative).relative_path());
         const auto [ref, there] = present[p.root] ? disk.find(full) : std::pair<app::PhotoRef, bool>{{full}, false};
-        const auto [at, fresh] = seen.emplace(fold_case(ref.path.native()), i);
+        const auto [at, fresh] = seen.emplace(fold_case(wide(ref.path)), i);
         if (!fresh) {
             r.kept_as[i] = at->second;
             continue;

@@ -16,8 +16,13 @@
 #include "app/strings.hpp"
 #include "mcp/render.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <QString>
+#endif
 
 using namespace otaru;
 using namespace otaru::app;
@@ -31,12 +36,22 @@ namespace {
 fs::path root;
 
 bool junction(const fs::path& link, const fs::path& target) {
+#ifdef _WIN32
     return _wsystem((L"mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" > nul").c_str()) == 0;
+#else
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+    return !ec;
+#endif
 }
 
 std::wstring upper(std::wstring s) {
+#ifdef _WIN32
     CharUpperBuffW(s.data(), DWORD(s.size()));
     return s;
+#else
+    return QString::fromStdWString(s).toUpper().toStdWString();
+#endif
 }
 
 void test_folders() {
@@ -45,7 +60,7 @@ void test_folders() {
     std::ofstream(raw / L"a.ARW") << "x";
     std::ofstream(root / L"file.txt") << "x";
     const std::unique_ptr<Catalog> c = Catalog::open(catalog, true);
-    c->add_photos({photo_ref(raw / L"a.ARW"), {root / L"not there" / L"b.ARW", 1, 2, 0}, {L"Q:\\unplugged\\c.ARW", 1, 2, 0}});
+    c->add_photos({photo_ref(raw / L"a.ARW"), {root / L"not there" / L"b.ARW", 1, 2, 0}, {here(L"Q:\\unplugged\\c.ARW"), 1, 2, 0}});
 
     const auto ok = [&](const fs::path& d) {
         const auto why = export_dir_problem(d, *c);
@@ -60,18 +75,20 @@ void test_folders() {
     };
     ok(exports);
     ok(exports / L"new");
-    ok(fs::path(exports.wstring() + L"\\"));
+    ok(exports / L"");   // a separator at the end
     ok(root / L"Project");             // above the originals' folder
     ok(root / L"RAW long name 2");     // its name only begins as another's
     refused(L"", "full path");
     refused(L"Export", "full path");
     refused(L"C:Export", "full path");
     refused(L"\\Export", "full path");
+#ifdef _WIN32
     refused(L"\\\\localhost\\c$", "network");
     refused(L"\\\\?\\" + exports.wstring(), "network");
+#endif
     refused(root / L"missing", "not there");
     refused(root / L"not there", "not there");
-    refused(L"Q:\\unplugged", "not there");
+    refused(here(L"Q:\\unplugged"), "not there");
     refused(root / L"file.txt", "not a folder");
     refused(catalog, "catalog");
     refused(catalog / L"library", "catalog");
@@ -96,12 +113,16 @@ void test_folders() {
     CHECK(export_dir_problem(raw, *by_link).has_value());
     CHECK(!export_dir_problem(exports, *by_link).has_value());
 
+#ifdef _WIN32
     wchar_t sh[MAX_PATH];
     const DWORD n = GetShortPathNameW(raw.c_str(), sh, MAX_PATH);
     if (n && n < MAX_PATH && fold_case(sh) != fold_case(raw.wstring())) refused(sh, "original");
     else std::printf("8.3 names are off here: not tested\n");
 
     for (const wchar_t* link : {L"link", L"link2", L"link3"}) CHECK(RemoveDirectoryW((root / link).c_str()));   // the links alone, before the folder's clean-up walks them
+#else
+    for (const wchar_t* link : {L"link", L"link2", L"link3"}) CHECK(fs::remove(root / link));
+#endif
 
     // a photo that comes into the folder later: the next look sees it
     std::ofstream(exports / L"b.ARW") << "x";
@@ -140,9 +161,11 @@ void test_turn() {
     patient.join();
     CHECK(came);
 
+#ifdef _WIN32   // a Mac's lock is the process's: it ends with a killed server, not with a thread
     // a thread that ends holding the mutex leaves it abandoned, as a killed server does
     std::thread([&] { new Turn(no); }).join();
     const Turn after(no);
+#endif
 }
 
 }  // namespace

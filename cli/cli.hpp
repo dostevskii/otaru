@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/settings.hpp"
+#include <cstdint>
 #include <iosfwd>
 #include <optional>
 #include <string>
@@ -21,5 +22,8 @@ std::optional<RenderOptions> parse_render_options(const std::vector<std::string>
 
 // args exclude the program name; all strings are UTF-8. Returns the process exit code and never throws.
 int run(const std::vector<std::string>& args, std::ostream& out, std::ostream& err);
+
+// This process, the most RAM it has held so far, in bytes (bench)
+uint64_t peak_working_set();
 
 }  // namespace otaru::cli

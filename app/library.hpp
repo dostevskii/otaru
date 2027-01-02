@@ -1,9 +1,12 @@
 #pragma once
 // The photo list and photo identity (plan 9 task 1, P9-R4, P9-R5). Qt Core only, no window.
+#include "engine/paths.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -31,13 +34,21 @@ struct LastPhoto {
 
 // The one shape of a user-given path (F5): absolute, lexically_normal, make_preferred (\), drive letter upper case.
 // Every other part keeps the case it was given in.
+// \\server\share\... keeps its server and share as given; the share itself has no '\' at its end.
 std::filesystem::path normal_path(const std::filesystem::path& p);
-// \\server\share, \\?\..., \\.\..., with '/' for any '\': a network or a device path. normal_path makes a path on this drive of it, and a look at
+// What must be there for p to be reached: C:\ or \\server\share\ (libstdc++'s root_path is only "\" for a share path).
+std::filesystem::path disk_root(const std::filesystem::path& p);
+std::wstring root_text(const std::filesystem::path& p);   // the same for a notice: "C:", "\\server\share"
+// The bytes this user may still write in a folder that is there; nullopt: unknown (std::filesystem::space cannot ask a share path).
+std::optional<uint64_t> free_bytes(const std::filesystem::path& folder);
+// \\server\share, \\?\..., \\.\..., with '/' for any '\': a network or a device path. A look at
 // it can make Windows sign in to the server, so the converter and otaru-mcp refuse it before any file call (plan 32, 33).
 inline bool network_path(const std::filesystem::path& p) {
-    const auto slash = [&](size_t i) { return p.native().size() > i && (p.native()[i] == L'/' || p.native()[i] == L'\\'); };
+    const auto slash = [&](size_t i) { return wide(p).size() > i && (wide(p)[i] == L'/' || wide(p)[i] == L'\\'); };
     return slash(0) && slash(1);
 }
+// Where p would make Windows sign in: \\server\share, or a \\?\ or other odd one's folder; "" for a path on a drive.
+std::wstring network_place(const std::filesystem::path& p);
 // Spec 7 "input formats": the RAW extensions and .jpg .jpeg .tif .tiff .png .heic .heif (P17-R2), any case; never a Mac AppleDouble side file (a name starting with "._").
 bool is_photo_file(const std::filesystem::path& p);
 // s with each character case folded (not ASCII only): how OriginalPaths and an export run (plan 31) compare names.

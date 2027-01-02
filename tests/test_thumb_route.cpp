@@ -13,7 +13,11 @@
 // gate 5 (printed): gpu_stats() with the largest photo loaded before any Thumb, and again after all of them
 // and: a Thumb of an open photo not loaded, and one that throws, each answer 0x0 failed; the next Thumb still works; a Thumb
 // posted while a Load runs, with a Drag posted after it, runs after the Drag.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "mcp/system.hpp"   // HiddenWindow: a Metal layer of no window
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -47,11 +51,13 @@ namespace {
 double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
 
 void pump() {
+#ifdef _WIN32
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+#endif
 }
 
 // The window thread keeps processing messages while it waits (the swapchain is made and destroyed on the GPU thread).
@@ -70,6 +76,7 @@ struct Got {
     std::mutex mu;
     std::vector<ThumbImage> thumbs;
     std::vector<uint64_t> full_hash;   // on_full_pixels of each Release
+    std::vector<float> full;           // the last one's pixels
     size_t thumb_count() {
         std::lock_guard lk(mu);
         return thumbs.size();
@@ -106,7 +113,9 @@ double median(std::vector<double> v) {
     return v.empty() ? 0 : v[v.size() / 2];
 }
 
+#ifdef _WIN32
 LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+#endif
 
 }  // namespace
 
@@ -119,12 +128,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "thumb_route: another OTARU self-test holds the lock\n");
         return 1;
     }
-    std::vector<std::filesystem::path> files(argv + 1, argv + argc);
+    const bool marks_only = std::string(argv[1]) == "--marks";   // made-up photos alone (ctest thumb_marks)
+    std::vector<std::filesystem::path> files(argv + (marks_only ? 2 : 1), argv + argc);
     std::stable_sort(files.begin(), files.end(), [](const auto& a, const auto& b) {   // the largest last (gate 5)
         const raw::RawInfo ia = raw::read_info(a), ib = raw::read_info(b);
         return int64_t(ia.width) * ia.height < int64_t(ib.width) * ib.height;
     });
 
+#ifdef _WIN32
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -132,7 +143,11 @@ int main(int argc, char** argv) {
     RegisterClassW(&wc);
     HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE, wc.lpszClassName, L"OTARU thumb_route", WS_OVERLAPPEDWINDOW, 0, 0, 800, 600,
                                 nullptr, nullptr, wc.hInstance, nullptr);   // never shown
-    CHECK(hwnd != nullptr);
+#else
+    const otaru::mcp::HiddenWindow window;
+    const uintptr_t hwnd = window.native;
+#endif
+    CHECK(hwnd);
     if (!hwnd) return check_result();
 
     Got got;
@@ -155,6 +170,7 @@ int main(int argc, char** argv) {
         if (k != JobKind::Release) return;
         std::lock_guard lk(got.mu);
         got.full_hash.push_back(fnv(px));
+        got.full.assign(px.begin(), px.end());
     };
     CHECK(wait_for([&] { return rt->ready() || rt->finished(); }, 60) && rt->ready());
     if (!rt->ready()) return check_result();
@@ -230,6 +246,68 @@ int main(int argc, char** argv) {
         rt->post(r);
         return wait_for([&] { return frames_of(JobKind::Release, gen).size() > n; });
     };
+    // marks: the light leak and the date of a thumbnail are the full render's, on both routes, for a landscape photo and for portrait ones
+    // turned either way (owner 2026-12-31: a portrait photo's leak came from another side in the filmstrip)
+    if (marks_only) {
+        for (const int flip : {0, 5, 6}) {
+            auto p = std::make_shared<LoadedPhoto>();
+            const int w = flip ? 640 : 960, h = flip ? 960 : 640;
+            p->image.width = w, p->image.height = h, p->image.flip = flip;
+            p->image.rgb.assign(size_t(w) * size_t(h) * 3, 0.02f);
+            const std::string taken = "2025:08:20 10:11:12";
+            raw::ExifTag date;
+            date.id = 0x9003, date.type = 2;
+            date.raw.assign(taken.begin(), taken.end());
+            p->image.exif = {date};
+            RenderSettings s = base;
+            s.auto_exposure = false;
+            s.stochastic_effects = false;
+            s.marks.leak = {true, "roll_end", 1.0, 1.0, 3};
+            s.marks.stamp.active = true;
+            s.marks.stamp.size = 3;
+            CHECK(load(++gen, p, s));
+            CHECK(screen(s));
+            Job open;
+            open.generation = gen;
+            open.settings = s;
+            Job other;
+            other.settings = s;
+            other.thumb_source_long_side = 960;
+            auto small = std::make_shared<LoadedPhoto>();
+            small->image = reduce_aces(p->image, ThumbCache::long_side(w, h));
+            other.photo = small;
+            for (const Job& j : {open, other}) {
+                const ThumbImage t = thumb(j);
+                CHECK(!t.failed && t.width > 0);
+                if (t.failed || t.width <= 0) continue;
+                constexpr int N = 12;   // the means of N x N fields
+                double worst = 0, lo = 255, hi = 0;
+                std::lock_guard lk(got.mu);
+                for (int f = 0; f < N * N; ++f) {
+                    const auto mean = [&](int W, int H, auto value) {
+                        double sum = 0;
+                        int n = 0;
+                        for (int y = f / N * H / N; y < (f / N + 1) * H / N; ++y)
+                            for (int x = f % N * W / N; x < (f % N + 1) * W / N; ++x) sum += value(size_t(y) * size_t(W) + size_t(x)), ++n;
+                        return sum / n;
+                    };
+                    const double a = mean(w, h, [&](size_t i) { return std::clamp(double(got.full[i * 3]), 0.0, 1.0) * 255; });
+                    const double b = mean(t.width, t.height, [&](size_t i) { return double(t.bgra[i * 4 + 2]); });
+                    worst = std::max(worst, std::abs(a - b)), lo = std::min(lo, a), hi = std::max(hi, a);
+                }
+                std::printf("thumb_marks: flip %d, %s: fields %.0f to %.0f, thumbnail against the full render %.1f at most (<= 8)\n", flip,
+                            j.photo ? "reduced" : "open", lo, hi, worst);
+                CHECK(hi - lo > 80 && worst <= 8);
+            }
+        }
+        rt->stop();
+        CHECK(wait_for([&] { return rt->finished(); }, 60));
+        rt.reset();
+#ifdef _WIN32
+        DestroyWindow(hwnd);
+#endif
+        return check_result();
+    }
     // gate 5's first number: the largest photo loaded, dragged and released, no Thumb yet
     RenderThread::GpuStats without;
     {
@@ -505,7 +583,9 @@ int main(int argc, char** argv) {
     rt->stop();
     CHECK(wait_for([&] { return rt->finished(); }, 60));
     rt.reset();
+#ifdef _WIN32
     DestroyWindow(hwnd);
+#endif
     pump();
     std::printf("thumb_route: %s\n", check_result() == 0 ? "PASS" : "FAIL");
     return check_result();

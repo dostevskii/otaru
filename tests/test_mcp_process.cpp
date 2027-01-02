@@ -94,7 +94,7 @@ std::map<std::wstring, std::string> bytes_of(const fs::path& dir) {   // folders
     std::map<std::wstring, std::string> m;
     for (const auto& e : fs::recursive_directory_iterator(dir)) {
         std::ifstream in(e.path(), std::ios::binary);
-        m[e.path().wstring()] = e.is_directory() ? "folder" : std::to_string(e.last_write_time().time_since_epoch().count()) + "\n" + std::string(std::istreambuf_iterator<char>(in), {});
+        m[e.path().wstring()] = e.is_directory() ? "folder" : std::to_string(static_cast<long long>(e.last_write_time().time_since_epoch().count())) + "\n" + std::string(std::istreambuf_iterator<char>(in), {});
     }
     return m;
 }
@@ -151,13 +151,14 @@ int main(int argc, char** argv) {
         edits.flush();
     }
     const QStringList args{"--catalog", QString::fromStdWString(dir.wstring()), "--config", QString::fromStdWString((root / L"app.json").wstring())};
+    std::ofstream(root / L"app.json") << R"({"ai_all_catalogs":true})";
     const auto before = bytes_of(root);
     CHECK(before.size() > 4);
     run(args, true, photo_key(photo));
     run(args, false, photo_key(photo));
-    refused({}, "without --catalog");
+    refused({"--config", QString::fromStdWString((root / L"none.json").wstring())}, "has opened no catalog");
     refused({"--catalog", "\\\\server\\folder\\x.otaru"}, "network folder");
-    refused({"--catalog", QString::fromStdWString((root / L"no.otaru").wstring())}, "the catalog was not found");
+    refused({"--catalog", QString::fromStdWString((root / L"no.otaru").wstring()), args[2], args[3]}, "the catalog was not found");
     {   // stdin closed right after a call, and by a client that says nothing at all
         Child c(args);
         c.say(request(1, "tools/call", {{"name", "list_settings"}}, true));

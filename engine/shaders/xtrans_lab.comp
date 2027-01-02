@@ -1,0 +1,19 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {
+    where();
+    if (y < 2 || x < 2 || row >= mrow - 2 || col >= mcol - 2) return;
+    for (int d = 0; d < 8; d++) {
+        ivec3 v = un(rgb[at(d)]);
+        precise vec3 t = vec3(0.5);
+        for (int c = 0; c < 3; c++) {
+            precise vec3 m = vec3(cam[c], cam[4 + c], cam[8 + c]) * float(v[c]);
+            t = t + m;
+        }
+        ivec3 k = clamp(ivec3(t), ivec3(0), ivec3(65535));
+        precise float X = cb[k.x], Y = cb[k.y], Z = cb[k.z];
+        precise float l0 = 116.0 * Y, l1 = l0 - 16.0, l = 64.0 * l1, a0 = X - Y, a = 32000.0 * a0, b0 = Y - Z, b = 12800.0 * b0;
+        lab[at(d)] = uvec2(uint(int(l)) & 65535u | uint(int(a)) << 16, uint(int(b)) & 65535u);
+    }
+}

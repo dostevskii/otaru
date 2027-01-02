@@ -1,7 +1,6 @@
 #include "app/data_guard.hpp"
 
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QString>
 
 #include <algorithm>
@@ -14,7 +13,9 @@
 
 #include "app/app_config.hpp"
 #include "app/catalog.hpp"   // is_catalog_name
+#include "app/film_store.hpp"   // is_link
 #include "app/library.hpp"
+#include "app/qt_text.hpp"
 #include "engine/paths.hpp"
 
 namespace otaru::app {
@@ -23,16 +24,15 @@ namespace fs = std::filesystem;
 
 namespace {
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
-
 // Absolute and lexically normal; libstdc++ follows no junction or symbolic link here (see the header).
-fs::path normal(const fs::path& p, std::error_code& ec) { return fs::weakly_canonical(p, ec).lexically_normal(); }
+// libc++ does follow them.
+fs::path normal(const fs::path& p, std::error_code& ec) { return (kMac ? fs::absolute(p, ec) : fs::weakly_canonical(p, ec)).lexically_normal(); }
 
 // Lower case, '\' separators, one '\' at the end ("c:\a\b\"): a prefix is the same folder or one it holds.
 std::wstring folder_key(const fs::path& p) {
-    std::wstring s = p.native();
-    for (wchar_t& c : s) c = c == L'/' ? L'\\' : fold_case(c);
-    if (!s.ends_with(L'\\')) s += L'\\';
+    std::wstring s = wide(p);
+    for (wchar_t& c : s) c = c == L'/' ? kSlash : fold_case(c);
+    if (!s.ends_with(kSlash)) s += kSlash;
     return s;
 }
 
@@ -41,15 +41,9 @@ const char* relation(const std::wstring& k, const std::wstring& other) {
     return k == other ? "is" : k.starts_with(other) ? "is inside" : other.starts_with(k) ? "holds" : nullptr;
 }
 
-// A symbolic link or a junction (libstdc++'s symlink_status reports no junction as a link here).
-bool linked(const fs::path& p) {
-    const QFileInfo fi(qpath(p));
-    return fi.isSymLink() || fi.isJunction();
-}
-
 bool real_dir(const fs::path& p) {
     std::error_code ec;
-    return fs::symlink_status(p, ec).type() == fs::file_type::directory && !linked(p);
+    return fs::symlink_status(p, ec).type() == fs::file_type::directory && !is_link(p);
 }
 
 }  // namespace
@@ -79,7 +73,7 @@ std::string data_dir_refusal(const fs::path& d, const fs::path& build_root, cons
     const std::wstring k = folder_key(dir), root_key = folder_key(root);
     if (!k.starts_with(root_key)) return utf8_of(dir.native()) + " is not inside the build tree " + utf8_of(root.native());
     for (fs::path p = dir; folder_key(p).size() > root_key.size(); p = p.parent_path())
-        if (linked(p)) return utf8_of(p.native()) + " is a symbolic link or a junction";
+        if (is_link(p)) return utf8_of(p.native()) + " is a symbolic link or a junction";
     fs::path app;
     try {
         app = normal(app_config_path().parent_path(), ec);
@@ -121,7 +115,7 @@ void clean_data_dir(const fs::path& d, const fs::path& build_root) {
              it.increment(ec)) {   // not recursive
             std::error_code e;
             const fs::path& p = it->path();
-            if (fs::symlink_status(p, e).type() == fs::file_type::regular && !linked(p) && ours(p.filename().native()))
+            if (fs::symlink_status(p, e).type() == fs::file_type::regular && !is_link(p) && ours(wide(p.filename())))
                 fs::remove(p, e);
         }
         return true;
@@ -145,7 +139,7 @@ void clean_data_dir(const fs::path& d, const fs::path& build_root) {
         if (!real_dir(top)) return;
         std::vector<fs::path> subs;
         for (fs::directory_iterator it(top, fs::directory_options::none, ec), end; !ec && it != end; it.increment(ec)) {
-            const std::wstring name = it->path().filename().native();
+            const std::wstring name = wide(it->path().filename());
             const auto h = [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f'); };
             if (name.size() == 2 && h(name[0]) && h(name[1])) subs.push_back(it->path());
         }
@@ -155,11 +149,11 @@ void clean_data_dir(const fs::path& d, const fs::path& build_root) {
     };
     // plan 14b (P14b-R6): the film thumbnails' folder, previews/film/<2 hex>/<16 hex>.jpg
     clean_two_level(d / L"previews" / L"film", hex);
-    // plan 22 (R95-3, Task 6): the saved Standard Previews, previews/standard/<2 hex>/<16 hex>_<16 hex>_<w>x<h>_<w>x<h>.jxl (plan 22c; .png before it)
+    // plan 22 (R95-3, Task 6): the saved Standard Previews, previews/standard/<2 hex>/<16 hex>_<16 hex>_<w>x<h>_<w>x<h>.otp (plan 37; .jxl and .png before it)
     // and the writer's <16 hex>.<n>.tmp
     const auto standard_file = [&](const std::wstring& name) {
         return name.size() > 17 && (name[16] == L'_' || name[16] == L'.') && hex(name.substr(0, 16) + L".") &&
-               (name.ends_with(L".jxl") || name.ends_with(L".png") || name.ends_with(L".tmp"));
+               (name.ends_with(L".otp") || name.ends_with(L".jxl") || name.ends_with(L".png") || name.ends_with(L".tmp"));
     };
     clean_two_level(d / L"previews" / L"standard", standard_file);
     for (const fs::path& folder : {d / L"edits", d / L"previews"})

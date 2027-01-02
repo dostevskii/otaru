@@ -1,6 +1,8 @@
 // P6-R6: monitor ICC lookup, colour mode and the 65^3 sRGB-to-monitor LUT. P9-R28: the UI's primaries matrix.
+#ifdef _WIN32   // the profile lookup and the LUT through mscms are Windows'; a Mac matches the colours itself
 #include <windows.h>
 #include <icm.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -18,7 +20,11 @@
 #include <vector>
 
 #include "check.hpp"
+#ifdef _WIN32
+#include "display/display_color_win.hpp"
+#else
 #include "display/display_color.hpp"
+#endif
 #include "display_metrics.hpp"
 #include "export/icc.hpp"
 
@@ -26,6 +32,7 @@ using namespace otaru::display;
 
 namespace {
 
+#ifdef _WIN32
 std::filesystem::path srgb_profile() {
     wchar_t buf[MAX_PATH];
     DWORD n = sizeof buf;
@@ -67,6 +74,7 @@ std::vector<float> exact_transform(const std::filesystem::path& monitor, const s
     CloseColorProfile(hp[1]);
     return out;
 }
+#endif
 
 void test_identity_lut() {
     DisplayLut lut = identity_lut(65);
@@ -90,6 +98,7 @@ void test_identity_lut() {
     CHECK_NEAR(lut.rgba[4 * 65 * 65 + 2], 1.f / 64.f, 1e-7f);
 }
 
+#ifdef _WIN32
 void test_srgb_destination_is_identity() {
     DisplayLut lut = build_display_lut(srgb_profile());
     CHECK_EQ(lut.n, 65);
@@ -155,6 +164,7 @@ void test_monitor_accuracy() {
     CHECK(s.mean <= 0.03);
     CHECK(s.p99 <= 0.2);
 }
+#endif
 
 // P9-R28 (research 2026-11-19): the LG Ultra HD's primaries (rXYZ, gXYZ, bXYZ as columns, PCS D50), by number, and
 // what Figma's desktop app drew (#0AC074 -> #5CBD78, measured) and the same transform computed for the other colours.
@@ -229,8 +239,10 @@ void test_icc_primaries() {
 int main() {
     try {
         test_identity_lut();
+#ifdef _WIN32
         test_srgb_destination_is_identity();
         test_monitor_accuracy();
+#endif
         test_ui_matrix_lg();
         test_icc_primaries();
     } catch (const std::exception& e) {

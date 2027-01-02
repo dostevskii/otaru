@@ -1,14 +1,17 @@
 #include "app/compare_view.hpp"
 
+#include <QDropEvent>
 #include <QFontMetricsF>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QToolTip>
 
 #include <algorithm>
 #include <cmath>
 
 #include "app/qtr.hpp"
+#include "app/schedule.hpp"
 #include "app/strings.hpp"
 #include "app/style.hpp"
 #include "app/theme.hpp"
@@ -23,51 +26,54 @@ constexpr int kCompareGap = 8;   // between the two cells
 constexpr double kIconW = 14, kIconH = 11, kIconGap = 2;   // the glyph's box and the gap between its squares
 }  // namespace
 
-// ---- ViewIcons ----
+// ---- IconRow ----
 
-ViewIcons::ViewIcons(QWidget* parent) : QWidget(parent) {
+IconRow::IconRow(QWidget* parent, int n) : QWidget(parent), tips_(size_t(n)) {
     setMouseTracking(true);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::NoFocus);   // a key goes to the window, never into a button
-    setFixedSize(sizeHint());
+    setFixedSize(IconRow::sizeHint());
 }
 
-QSize ViewIcons::sizeHint() const { return {3 * kButtonW + 2 * kButtonGap, kButtonH}; }
+QSize IconRow::sizeHint() const {
+    const int n = int(tips_.size());
+    return {n * kButtonW + (n - 1) * kButtonGap, kButtonH};
+}
 
-QRect ViewIcons::button(Kind k) const { return QRect(int(k) * (kButtonW + kButtonGap), 0, kButtonW, kButtonH); }
+QRect IconRow::button(int k) const { return QRect(k * (kButtonW + kButtonGap), 0, kButtonW, kButtonH); }
 
-void ViewIcons::set_current(std::optional<Kind> k) {
+void IconRow::set_current(std::optional<int> k) {
     if (k == current_) return;
     current_ = k;
     update();
 }
 
-void ViewIcons::set_tip(Kind k, const QString& text) { tips_[size_t(k)] = text; }
+void IconRow::set_tip(int k, const QString& text) { tips_[size_t(k)] = text; }
 
-std::optional<ViewIcons::Kind> ViewIcons::at(QPoint p) const {
-    for (const Kind k : {Grid, Loupe, Compare})
+std::optional<int> IconRow::at(QPoint p) const {
+    for (int k = 0; k < int(tips_.size()); ++k)
         if (button(k).contains(p)) return k;
     return std::nullopt;
 }
 
-void ViewIcons::mousePressEvent(QMouseEvent* e) {
+void IconRow::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     if (const auto k = at(e->position().toPoint()); k && on_pick) on_pick(*k);
 }
 
-void ViewIcons::mouseMoveEvent(QMouseEvent* e) {
+void IconRow::mouseMoveEvent(QMouseEvent* e) {
     const auto k = at(e->position().toPoint());
     if (k == hover_) return;
     hover_ = k;
     update();
 }
 
-void ViewIcons::leaveEvent(QEvent*) {
+void IconRow::leaveEvent(QEvent*) {
     hover_.reset();
     update();
 }
 
-bool ViewIcons::event(QEvent* e) {
+bool IconRow::event(QEvent* e) {
     if (e->type() == QEvent::ToolTip) {
         const auto* h = static_cast<QHelpEvent*>(e);
         if (const auto k = at(h->pos()); k && !tips_[size_t(*k)].isEmpty())
@@ -79,39 +85,62 @@ bool ViewIcons::event(QEvent* e) {
     return QWidget::event(e);
 }
 
-void ViewIcons::paintEvent(QPaintEvent*) {
+void IconRow::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const theme::Colours& u = style::ui();
-    for (const Kind k : {Grid, Loupe, Compare}) {
+    for (int k = 0; k < int(tips_.size()); ++k) {
         const QRectF b = button(k);
+        p.setPen(Qt::NoPen);
         if (hover_ == k) {
-            p.setPen(Qt::NoPen);
             p.setBrush(style::colour(u.control));
             p.drawRoundedRect(b, kCellRadius, kCellRadius);
         }
-        p.setPen(Qt::NoPen);
         p.setBrush(style::colour(current_ == k ? kAccent : hover_ == k ? u.text : u.secondary_text));
-        const QRectF g(b.center().x() - kIconW / 2, b.center().y() - kIconH / 2, kIconW, kIconH);
-        const auto square = [&](QRectF r) { p.drawRoundedRect(r, 1.2, 1.2); };
-        if (k == Loupe) {
-            square(g);
-        } else if (k == Compare) {
-            const double w = (kIconW - kIconGap) / 2;
-            square(QRectF(g.left(), g.top(), w, kIconH));
-            square(QRectF(g.left() + w + kIconGap, g.top(), w, kIconH));
-        } else {
-            const double w = (kIconW - kIconGap) / 2, h = (kIconH - kIconGap) / 2;
-            for (int r = 0; r < 2; ++r)
-                for (int c = 0; c < 2; ++c) square(QRectF(g.left() + c * (w + kIconGap), g.top() + r * (h + kIconGap), w, h));
-        }
+        glyph(p, k, QRectF(b.center().x() - kIconW / 2, b.center().y() - kIconH / 2, kIconW, kIconH));
     }
+}
+
+void ViewIcons::glyph(QPainter& p, int k, const QRectF& g) const {
+    const auto square = [&](QRectF r) { p.drawRoundedRect(r, 1.2, 1.2); };
+    if (k == Loupe) {
+        square(g);
+    } else if (k == Compare) {
+        const double w = (kIconW - kIconGap) / 2;
+        square(QRectF(g.left(), g.top(), w, kIconH));
+        square(QRectF(g.left() + w + kIconGap, g.top(), w, kIconH));
+    } else {
+        const double w = (kIconW - kIconGap) / 2, h = (kIconH - kIconGap) / 2;
+        for (int r = 0; r < 2; ++r)
+            for (int c = 0; c < 2; ++c) square(QRectF(g.left() + c * (w + kIconGap), g.top() + r * (h + kIconGap), w, h));
+    }
+}
+
+void WipeIcons::glyph(QPainter& p, int k, const QRectF& g) const {
+    const QBrush fill = p.brush();
+    const auto frame = [&](const QRectF& r) {
+        p.setPen(QPen(fill.color(), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 1.2, 1.2);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill);
+    };
+    if (WipeKind(k) == WipeKind::Mix) {
+        frame(g.adjusted(4, 3, 0, 0));
+        p.drawRoundedRect(g.adjusted(0, 0, -4, -3), 1.2, 1.2);
+        return;
+    }
+    frame(g);
+    if (WipeKind(k) == WipeKind::Horizontal) p.drawRect(g.adjusted(0.5, 0.5, -g.width() / 2, -0.5));
+    else if (WipeKind(k) == WipeKind::Vertical) p.drawRect(g.adjusted(0.5, 0.5, -0.5, -g.height() / 2));
+    else p.drawPolygon(QPolygonF{g.topLeft(), g.topRight(), g.bottomLeft()});
 }
 
 // ---- CompareView ----
 
 CompareView::CompareView(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::NoFocus);
+    setAcceptDrops(true);
 }
 
 Box CompareView::cell_box(int i) const {
@@ -172,9 +201,34 @@ void CompareView::resizeEvent(QResizeEvent*) {
 }
 
 void CompareView::mousePressEvent(QMouseEvent* e) {
-    if (e->button() == Qt::RightButton && on_ground) return on_ground(e->globalPosition().toPoint());
-    if (e->button() != Qt::LeftButton) return;
-    if (const int i = side_at(e->position().toPoint()); i >= 0 && sides_[size_t(i)].present && on_press) on_press(i);
+    if (e->button() == Qt::RightButton && on_ground) on_ground(e->globalPosition().toPoint());
+}
+
+void CompareView::drag_over(QDropEvent* e) {
+    int i = accepts_drop ? side_at(e->position().toPoint()) : -1;
+    if (i >= 0 && !accepts_drop(i, e->mimeData())) i = -1;
+    if (i != drop_) {
+        drop_ = i;
+        update();
+    }
+    if (i >= 0) e->acceptProposedAction();
+    else e->ignore();
+}
+
+void CompareView::dragEnterEvent(QDragEnterEvent* e) { drag_over(e); }
+void CompareView::dragMoveEvent(QDragMoveEvent* e) { drag_over(e); }
+
+void CompareView::dragLeaveEvent(QDragLeaveEvent*) {
+    drop_ = -1;
+    update();
+}
+
+void CompareView::dropEvent(QDropEvent* e) {
+    drag_over(e);
+    const int i = drop_;
+    drop_ = -1;
+    update();
+    if (i >= 0 && on_drop) on_drop(i, e->mimeData());
 }
 
 void CompareView::mouseDoubleClickEvent(QMouseEvent* e) {
@@ -190,11 +244,27 @@ void CompareView::paintEvent(QPaintEvent*) {
     for (int i = 0; i < 2; ++i) {
         const Side& s = sides_[size_t(i)];
         const Box cell = cell_box(i), pic = picture_box(i);
-        if (!s.present) {   // the hint, centred in the picture area
-            p.setPen(style::colour(u.dim));
-            p.setFont(style::font(kSubFont));
-            p.drawText(QRectF(pic.x + kCellPad, pic.y, pic.w - 2 * kCellPad, pic.h), Qt::AlignCenter | Qt::TextWordWrap,
-                       qtr(Str::CompareSelectTwo));
+        if (i == 0 && (drop_ == 0 || !s.present)) {   // where a reference goes: dashed while empty, the accent while a drag would be taken
+            p.setPen(QPen(style::colour(drop_ == 0 ? kAccent : u.dim), drop_ == 0 ? kCellFrame : 1, drop_ == 0 ? Qt::SolidLine : Qt::DashLine));
+            p.setBrush(Qt::NoBrush);
+            const double in = kCellFrame / 2.0;
+            p.drawRoundedRect(QRectF(cell.x + in, cell.y + in, cell.w - kCellFrame, pic.h - kCellFrame), kCellRadius, kCellRadius);
+        }
+        if (!s.present) {   // the hint, centred in the picture area; the left one under the word Reference
+            const QRectF room(pic.x + 2 * kCellPad, pic.y, pic.w - 4 * kCellPad, pic.h);
+            const QString hint = qtr(i == 0 ? Str::CompareDropHere : Str::CompareNoPhoto);
+            const QFont sub = style::font(kLabelFont), title = style::font(kOverlayFont);
+            const double th = i == 0 ? QFontMetricsF(title).height() + kCellPad : 0;
+            const double hh = QFontMetricsF(sub).boundingRect(room, Qt::AlignHCenter | Qt::TextWordWrap, hint).height();
+            const double top = room.center().y() - (th + hh) / 2;
+            if (i == 0) {
+                p.setPen(style::colour(u.title));
+                p.setFont(title);
+                p.drawText(QRectF(room.x(), top, room.width(), th), Qt::AlignHCenter | Qt::AlignTop, qtr(Str::CompareReference));
+            }
+            p.setPen(style::colour(u.secondary_text));
+            p.setFont(sub);
+            p.drawText(QRectF(room.x(), top + th, room.width(), hh), Qt::AlignHCenter | Qt::TextWordWrap, hint);
             continue;
         }
         if (s.current) {   // the current cell's frame, as the grid's
@@ -236,7 +306,7 @@ void CompareView::paintEvent(QPaintEvent*) {
         p.setFont(font);
         p.setPen(style::colour(u.secondary_text));
         const double room = right - kFooterGap - (foot.left() + kFooterPad);
-        const QString name = fm.elidedText(QString::fromStdWString(s.name), Qt::ElideMiddle, std::max(0.0, room));
+        const QString name = fm.elidedText((i == 0 ? qtr(Str::CompareReference) + QStringLiteral(" · ") : QString()) + QString::fromStdWString(s.name), Qt::ElideMiddle, std::max(0.0, room));
         p.drawText(QPointF(foot.left() + kFooterPad, mid + fm.capHeight() / 2), name);
     }
 }

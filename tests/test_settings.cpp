@@ -120,7 +120,7 @@ static void check_settings_json() {
     s.scene_curve = curves_away(0);
     s.tone_curve = curves_away(1);
     s.edit.contrast = 12;   // P12-R2: the edit layer is one key, its own test is check_edit_json
-    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "tl", 2, 5}, {true, "bands", 2.5, 1.5, 77}};   // P15-R5: one key, its own test is check_marks_json
+    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "flip", 2, 5}, {true, "bands", 2.5, 1.5, 77}};   // P15-R5: one key, its own test is check_marks_json
     s.geometry.angle = 3.5;   // plan 15c: one key, its own test is check_geometry_json
     s.scene.dehaze = 20;      // plan 18: one key, its own test is test_scene_adjust
     s.sharpen.amount = 20;    // plan 19: one key, its own test is test_scene_adjust
@@ -273,7 +273,7 @@ static void check_edit_json() {
 // missing / unknown / mistyped key refused (naming the key), digest refuses a name or a number out of range.
 static void check_marks_json() {
     otaru::RenderSettings s;
-    s.marks = {{"white", 0.07}, {true, "yyyy_mm_dd", "bigmini_f", "bl", 1.5, 6}, {true, "window", 3, 2, 4294967295u}};
+    s.marks = {{"white", 0.07}, {true, "yyyy_mm_dd", "bigmini_f", "flip", 1.5, 6}, {true, "window", 3, 2, 4294967295u}};
     auto j = otaru::render_settings_json(s);
     const auto& m = j.at("marks");
     CHECK(m.at("border").size() == 2 && m.at("stamp").size() == 6 && m.at("leak").size() == 5);

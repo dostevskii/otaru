@@ -1,7 +1,9 @@
 // Presentation (P6-R6). `context` (no window): a Context made with present = true still runs a compute kernel.
 // `gui` (P6-R14): a no-activate window, a Canvas test pattern through display::Presenter, a resize and a minimise,
 // with validation on. The window never takes focus; messages are pumped here and no input is injected.
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -12,6 +14,9 @@
 #include "check.hpp"
 #include "display/canvas.hpp"
 #include "display/presenter.hpp"
+#ifdef _WIN32
+#include "display/display_color_win.hpp"
+#endif
 
 using namespace otaru;
 
@@ -35,6 +40,7 @@ void test_context() {
     CHECK_EQ(bad, 0u);
 }
 
+#ifdef _WIN32   // the window half is Win32's; the Mac's presenting is looked at by the app's own window tests
 LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     return DefWindowProcW(h, m, w, l);
@@ -171,6 +177,7 @@ void test_gui() {
     pump();
     UnregisterClassW(wc.lpszClassName, wc.hInstance);
 }
+#endif
 
 }  // namespace
 
@@ -178,7 +185,9 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     try {
         if (mode == "context") test_context();
+#ifdef _WIN32
         else if (mode == "gui") test_gui();
+#endif
         else {
             std::cerr << "usage: test_presenter context|gui\n";
             return 2;

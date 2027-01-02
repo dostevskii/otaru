@@ -2,6 +2,7 @@
 // The 100 % view's panning (plan 7 task 3), the Navigator's view maths (task 8, P7-R14) and click to zoom (plan 8 task
 // 7, P8-R9; anchored under the mouse, task 12, P8-R20; 300 %, task 16, P8-R28: "100 %" below is v.zoom x 100 %, the
 // canvas showing canvas / v.zoom image px). Pure: no window, no GPU.
+#include <array>
 #include <optional>
 
 #include "app/schedule.hpp"
@@ -30,6 +31,21 @@ ViewState centre_on(ViewState v, double ix, double iy, int img_w, int img_h, int
 ViewState anchor_on(ViewState v, double ix, double iy, double x, double y, int img_w, int img_h, int canvas_w,
                     int canvas_h);
 
+// Spec item 154 (owner 2026-12-31): the levels of the zoom menu, Lightroom's: the ones under 100 % are whole fractions of the photo's pixels
+// (1/16 is called 6%), so a canvas pixel covers whole photo pixels.
+struct ZoomLevel {
+    int percent;
+    double zoom;
+};
+inline constexpr ZoomLevel kZoomLevels[] = {{6, 1.0 / 16}, {12, 1.0 / 8}, {25, 1.0 / 4}, {33, 1.0 / 3}, {50, 1.0 / 2}, {66, 2.0 / 3},
+                                            {100, 1}, {200, 2}, {300, 3}, {400, 4}, {800, 8}, {1600, 16}};
+int zoom_percent(double zoom);                      // a level's own number, else rounded
+std::optional<double> zoom_level(int percent);      // nullopt: no level has it
+// Zoomed so that the picture just covers the canvas, the centre kept and clamped; v unchanged without a picture or a canvas.
+ViewState fill_view(ViewState v, int img_w, int img_h, int canvas_w, int canvas_h);
+// A drag frame needs the full render: the preview (its long side preview_long) would be enlarged on screen.
+bool drag_needs_full(const ViewState& v, int full_long, int preview_long);
+
 struct ImagePoint {   // image px
     double x = 0, y = 0;
 };
@@ -48,6 +64,16 @@ struct PickPixel {   // a pixel of the picture on screen
 // floored, kept inside it. nullopt where image_at is, or for a render of no size.
 std::optional<PickPixel> pick_pixel(const ViewState& v, double x, double y, int img_w, int img_h, int canvas_w, int canvas_h,
                                     display::FitInset inset, int render_w, int render_h);
+// The RGB readout (spec item 144): what one canvas device pixel covers of the picture, as shares of its width and height (0..1).
+struct PictureArea {
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    friend bool operator==(const PictureArea&, const PictureArea&) = default;
+};
+// The device pixel under canvas device position (x, y); nullopt where image_at is.
+std::optional<PictureArea> area_at(const ViewState& v, double x, double y, int img_w, int img_h, int canvas_w, int canvas_h,
+                                   display::FitInset inset = {});
+// The pixels [first, end) of n along one axis whose centres lie in the shares [a, b): at least the one that holds the middle.
+std::array<int, 2> pixels_in(double a, double b, int n);
 enum class CanvasCursor { Arrow, ZoomIn, OpenHand, ClosedHand, Cross, Shape, Rotate };   // Rotate: plan 25a, outside the crop box (style::rotate_cursor)
 // Shape: the crop mode's handle cursors (CanvasWidget::show_shape). Cross: the eyedropper waiting for its click (P12-R7).
 // 12.7's table: at 100 % OpenHand, ClosedHand while dragging; fitted ZoomIn over the image, else Arrow.

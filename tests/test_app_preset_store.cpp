@@ -1,8 +1,6 @@
 // app_preset_store (plan 14c task 2, P14c-R3, R4, P14c-R0): presets.json, the PresetStore, and the list steps (new, rename, delete) that undo and
 // redo go through. Pure, no window. argv[1] is a scratch folder under the build folder: the user's presets.json is never touched.
-#define NOMINMAX
 #include <functional>
-#include <windows.h>
 
 #include <QByteArray>
 #include <QFile>
@@ -31,6 +29,7 @@
 #include "engine/mask.hpp"
 #include "engine/settings_json.hpp"
 #include "tests/check.hpp"
+#include "tests/held.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -186,7 +185,7 @@ RenderSettings all_changed() {
     p.rgb = {0.5, 0.4, 0.3};
     p.hue = 10;
     s.edit.points.push_back(p);
-    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "tl", 2, 5}, {true, "bands", 2.5, 1.5, 7}};   // P15-R5 (leak.seed 7: never carried)
+    s.marks = {{"film35", 0.1}, {true, "dd_mm_yy", "af600_qd", "flip", 2, 5}, {true, "bands", 2.5, 1.5, 7}};   // P15-R5 (leak.seed 7: never carried)
     s.geometry = {1, true, 7.5, 0.4, 0.6, 0.5, 0.5};   // plan 15c: a preset never holds it (P15c-R9)
     for (const SceneNumber& n : scene_numbers()) *scene_number(s.scene, n.key) = n.min + (n.max - n.min) * 0.3;   // plan 18: Calibration, Basic and Grain hold it
     for (const SceneNumber& n : sharpen_numbers()) *sharpen_number(s.sharpen, n.key) = n.min + (n.max - n.min) * 0.3;   // plan 19: the Detail group holds it
@@ -316,7 +315,7 @@ void test_marks_groups() {
     PresetStore again(f);
     CHECK(again.list().size() == 2 && again.list()[1].groups == three);
     const RenderSettings src = again.source_of(again.list()[1]);
-    CHECK(src.marks.border == BorderSettings{"film35", 0.1} && src.marks.stamp == StampSettings{true, "dd_mm_yy", "af600_qd", "tl", 2, 5} &&
+    CHECK(src.marks.border == BorderSettings{"film35", 0.1} && src.marks.stamp == StampSettings{true, "dd_mm_yy", "af600_qd", "flip", 2, 5} &&
           src.marks.leak == LeakSettings{true, "bands", 2.5, 1.5, 0});
     // a preset file with a marks key the reader refuses drops that preset alone
     spit(f, R"({"version":1,"presets":[{"id":"bbbbbbbbbbbbbbbb","name":"Bad","groups":["light_leak"],"settings":{"marks":{"leak":{"amount":9}}}},
@@ -609,13 +608,6 @@ void test_broken_file() {
     }
 }
 
-// The file held open with no sharing (a backup client, an AV scan): QFile cannot open it for reading until the handle goes.
-struct Held {
-    HANDLE h;
-    explicit Held(const fs::path& f) : h(CreateFileW(f.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)) {}
-    ~Held() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
-};
-
 // A presets.json that is there but cannot be opened (final review I1): none shown, read only, and no write can overwrite it.
 void test_unreadable_file() {
     const fs::path f = fresh("unreadable");
@@ -623,7 +615,7 @@ void test_unreadable_file() {
     spit(f, text);
     {
         const Held held(f);
-        CHECK(held.h != INVALID_HANDLE_VALUE);
+        CHECK(held.held());
         PresetStore st(f);
         CHECK(st.list().empty() && st.read_error() && !st.writable());
         CHECK(throws_as<std::runtime_error>([&] { st.add(L"New", look_mask(), app_default_settings()); }));

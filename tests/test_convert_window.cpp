@@ -30,6 +30,7 @@
 #include "app/style.hpp"
 #include "app/theme.hpp"
 #include "convert/convert_window.hpp"
+#include "engine/paths.hpp"
 #include "tests/check.hpp"
 #include "tests/convert_fixture.hpp"
 
@@ -514,7 +515,7 @@ void left_out_said() {
         LrcatBuilder b(rig.lrcat);
         make_file(rig.here / L"a.ARW", "a");
         b.image(b.file(b.folder(b.root(q(rig.here) + "/"), ""), "a", "ARW"));
-        const qint64 mac = b.folder(b.root("/Volumes/P/"), "");
+        const qint64 mac = b.folder(b.root(otaru::kMac ? "Q:/P/" : "/Volumes/P/"), "");   // the other system's
         for (int i = 0; i < 3; ++i) b.image(b.file(mac, "m" + QString::number(i), "ARW"));
     }
     auto w = rig.window();

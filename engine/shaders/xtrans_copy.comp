@@ -1,0 +1,4 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() { where(); if (row >= mrow || col >= mcol) return; for (int d = 0; d < 4; d++) rgb[at(4 + d)] = rgb[at(d)]; }

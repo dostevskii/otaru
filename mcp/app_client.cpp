@@ -16,7 +16,7 @@ constexpr const char* kNoApp = "OTARU is not running, or Settings > Allow AI Con
 constexpr const char* kBroken = "the connection to OTARU broke; call get_current_photo to see how the photo is now";
 }  // namespace
 
-AppAnswer ask_app(const Json& request, const std::atomic<bool>& cancelled) { return ask_app(request, cancelled, pipe_name(), L"otaru.exe"); }
+AppAnswer ask_app(const Json& request, const std::atomic<bool>& cancelled) { return ask_app(request, cancelled, pipe_name(), kAppProgram); }
 
 AppAnswer ask_app(const Json& request, const std::atomic<bool>& cancelled, const std::wstring& pipe, const std::wstring& exe, int ms) {
     const QByteArray message = pipe_message(request);
@@ -24,7 +24,7 @@ AppAnswer ask_app(const Json& request, const std::atomic<bool>& cancelled, const
     QLocalSocket s;
     const int64_t before = now_filetime();
     s.connectToServer(QString::fromStdWString(pipe));   // Windows gives the end at once, or says there is none
-    if (s.state() != QLocalSocket::ConnectedState || !is_peer(reinterpret_cast<void*>(s.socketDescriptor()), PipeEnd::Server, exe, before)) throw Refusal(kNoApp);
+    if (s.state() != QLocalSocket::ConnectedState || !is_peer(s.socketDescriptor(), PipeEnd::Server, exe, before)) throw Refusal(kNoApp);
     s.write(message);
     QElapsedTimer t;
     t.start();

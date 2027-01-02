@@ -1,6 +1,7 @@
 // mcp_app_client (plan 33 task 4, R14): otaru-mcp's question to the running OTARU, against a pretended one: this program with AiChannel, or with a plain
 // pipe server that took the name first. No window. The pipe names are this run's own. The two tools end to end, with the real two programs, are gui_ai's.
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -16,16 +17,18 @@
 #include "mcp/tools.hpp"
 #include "tests/check.hpp"
 
-#include <windows.h>
-
 using namespace otaru;
 using namespace otaru::app;
 using Json = nlohmann::json;
 
 namespace {
 
+#ifdef _WIN32
 const std::wstring kSelf = L"test_mcp_app_client.exe";
-const std::wstring kRun = L"otaru-ai-client-test-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+#else
+const std::wstring kSelf = L"test_mcp_app_client";
+#endif
+const std::wstring kRun = L"otaru-ai-client-test-" + std::to_wstring(QCoreApplication::applicationPid()) + L"-";
 constexpr const char* kNoApp = "OTARU is not running, or Settings > Allow AI Control is off";
 
 struct Asked {
@@ -105,5 +108,7 @@ int main(int argc, char** argv) {
         s->waitForReadyRead(300);
         CHECK(s->bytesAvailable() == 0);
     }
+    QDir tmp_dir(QDir::tempPath());   // a Mac's app::hold_name keeps a file for each name, and these names are this run's own
+    for (const QString& f : tmp_dir.entryList({QString::fromStdWString(kRun) + QStringLiteral("*.lock")}, QDir::Files)) tmp_dir.remove(f);
     return check_result();
 }

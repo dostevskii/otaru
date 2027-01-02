@@ -8,10 +8,13 @@
 
 namespace otaru::display {
 
+// The surface of a native window (presenter_win.cpp, presenter_mac.cpp)
+VkResult create_surface(VkInstance instance, uintptr_t native_window, VkSurfaceKHR* surface);
+
 class Presenter {
 public:
     // ctx made with present = true. Throws std::runtime_error when the context's queue cannot present to the window
-    // or the surface lacks B8G8R8A8_UNORM + SRGB_NONLINEAR. native_window: an HWND on Windows (QWidget::winId()).
+    // or the surface lacks B8G8R8A8_UNORM + SRGB_NONLINEAR. native_window: an HWND on Windows (QWidget::winId()), a CAMetalLayer on a Mac.
     Presenter(gpu::Context& ctx, uintptr_t native_window);
     ~Presenter();
     Presenter(const Presenter&) = delete;

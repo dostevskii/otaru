@@ -43,8 +43,9 @@ struct StampMask {
 StampMask stamp_mask(const StampCamera& cam, std::string_view text, int digit_height_px);
 // The text turned with the picture: `turn` clockwise quarter turns (1: reads downwards, 3: upwards).
 StampMask turned(const StampMask& m, int turn);
-// The quarter turns the stamp is drawn with: a camera's own place follows the film (1 or 3 on a portrait photo), a chosen corner
-// is upright, and so is an upside-down frame.
+// The quarter turns the stamp is drawn with (owner 2027-01-01: a date back prints in one place of the film, so a photo has only two). "camera": a
+// landscape photo's date is upright at the lower right (0), a portrait one's reads upwards at the upper right (3). "flip", the camera upside down: upside
+// down at the upper left (2), downwards at the lower left (1). Of photo_turn only whether the photo is a portrait one counts, not which way it was turned.
 int stamp_turn(const StampSettings& s, int photo_turn);
 // The bits of the seven segments a..g (bit 0 = a, the top; then clockwise b, c, d, e, f; bit 6 = g, the middle) of a
 // character; 0 for anything that is not 0-9.
@@ -70,8 +71,8 @@ double film_grey_raw(const FilmingConstants& f);
 // The digit height of the stamp on a w x h picture: max(3, round(cam.height * size * min(w, h))) pixels.
 int stamp_digit_height(const StampCamera& cam, int w, int h, double size);
 // The top-left corner of the mask m (as drawn, turned by `turn`), its pad included, in `inner`: the camera's margins from the
-// edges, on a turned photo from the edges the film's right and bottom became; a chosen corner has the same margins. May be
+// edges, on a turned photo from the edges the film's right and bottom became. May be
 // negative or past the picture (the pass clips). inner: the whole picture (a border goes around it).
-std::pair<int, int> stamp_origin(const Rect& inner, const StampMask& m, const StampCamera& cam, std::string_view corner, int turn);
+std::pair<int, int> stamp_origin(const Rect& inner, const StampMask& m, const StampCamera& cam, int turn);
 
 }  // namespace otaru

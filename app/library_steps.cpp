@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "app/controls.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 
@@ -26,7 +27,6 @@ using Json = nlohmann::json;
 
 namespace {
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 [[noreturn]] void bad(const fs::path& file, const std::string& why) {
     throw std::runtime_error(narrow(file.wstring()) + ": " + why);
@@ -66,7 +66,7 @@ std::vector<PhotoRef> photos_from(const Json& photos, const fs::path& file) {
                 bad(file, "a photo's \"c\" is not a whole number >= 1");
             ref.copy = uint32_t(c->get<uint64_t>());
         }
-        if (!seen.insert(member_path(ref).native()).second) bad(file, "a group lists a photo twice");
+        if (!seen.insert(wide(member_path(ref))).second) bad(file, "a group lists a photo twice");
         out.push_back(std::move(ref));
     }
     return out;
@@ -294,8 +294,8 @@ size_t LibraryJournal::rekey(const std::vector<std::pair<PhotoRef, PhotoRef>>& p
     std::unordered_map<std::wstring, const std::pair<PhotoRef, PhotoRef>*> by_member;   // member_path(first) -> its pair
     std::unordered_map<std::wstring, std::wstring> member_to;                          // I1: normal member text of first -> of second
     for (const auto& pr : pairs) {
-        by_member.emplace(member_path(pr.first).native(), &pr);
-        const std::wstring a = normal_path(member_path(pr.first)).native(), b = normal_path(member_path(pr.second)).native();
+        by_member.emplace(wide(member_path(pr.first)), &pr);
+        const std::wstring a = wide(normal_path(member_path(pr.first))), b = wide(normal_path(member_path(pr.second)));
         if (a != b) member_to.emplace(a, b);   // R15 (the same path, another size and time): the member stays
     }
     size_t changed = 0;
@@ -314,7 +314,7 @@ size_t LibraryJournal::rekey(const std::vector<std::pair<PhotoRef, PhotoRef>>& p
                 for (Json& p : *ps) {
                     if (!p.is_string()) continue;
                     try {
-                        const auto it = member_to.find(normal_path(fs::path(widen(p.get<std::string>()))).native());
+                        const auto it = member_to.find(wide(normal_path(fs::path(widen(p.get<std::string>())))));
                         if (it == member_to.end()) continue;
                         p = narrow(it->second);   // a member listed twice now is read once (entry_from keeps the first)
                         here = true;
@@ -330,14 +330,14 @@ size_t LibraryJournal::rekey(const std::vector<std::pair<PhotoRef, PhotoRef>>& p
         std::optional<Unwritten> u = read_group(g.id);
         if (!u) continue;   // missing, broken or unreadable: left as it is
         std::unordered_set<std::wstring> listed;
-        for (const PhotoRef& p : u->photos) listed.insert(member_path(p).native());
+        for (const PhotoRef& p : u->photos) listed.insert(wide(member_path(p)));
         size_t here = 0;
         for (PhotoRef& p : u->photos) {
-            const auto it = by_member.find(member_path(p).native());
+            const auto it = by_member.find(wide(member_path(p)));
             if (it == by_member.end() || !(p == it->second->first)) continue;
             const PhotoRef& to = it->second->second;
             // plan 28 R15: the same file with another size and time is the same member (the path), not a second photo
-            if (member_path(to).native() != member_path(p).native() && !listed.insert(member_path(to).native()).second) continue;
+            if (wide(member_path(to)) != wide(member_path(p)) && !listed.insert(wide(member_path(to))).second) continue;
             p = to;
             ++here;
         }
@@ -495,6 +495,32 @@ GroupResult walk(RecordAccess& acc, const LibraryGroup& g, bool undo) {
     return r;
 }
 
+// One step on each target: commit(history, photo) adds it, false when it would change nothing. A photo without a record starts from fresh(photo).
+template <class F>
+GroupResult commit_each(RecordAccess& acc, const std::vector<PhotoRef>& targets, const std::function<RenderSettings(const PhotoRef&)>& fresh,
+                        const F& commit) {
+    GroupResult r;
+    for (const PhotoRef& p : targets) {
+        std::optional<PhotoRecord> rec;
+        try {
+            rec = acc.load(p);
+        } catch (const std::exception&) {
+            ++r.skipped;   // an unreadable record is never overwritten
+            continue;
+        }
+        const uint64_t rev = rec ? rec->rev : 0;
+        History h = rec ? history_of(*rec) : History(fresh(p));
+        if (!commit(h, p)) {
+            ++r.unchanged;
+            continue;
+        }
+        acc.save(record_of(h, p, rev));
+        ++r.changed;
+        r.photos.push_back(p);
+    }
+    return r;
+}
+
 }  // namespace
 
 RenderSettings pasted_look(const RenderSettings& current, const RenderSettings& source, CopyMask mask, const PhotoRef& p,
@@ -523,79 +549,27 @@ GroupResult apply_paste(RecordAccess& acc, const std::vector<PhotoRef>& targets,
                         std::chrono::steady_clock::time_point now, std::string_view control,
                         const std::function<std::optional<PxSize>(const PhotoRef&)>& size_of,
                         const std::function<std::optional<Vec2>(const PhotoRef&)>& as_shot_of) {
-    GroupResult r;
-    for (const PhotoRef& p : targets) {
-        std::optional<PhotoRecord> rec;
-        try {
-            rec = acc.load(p);
-        } catch (const std::exception&) {
-            ++r.skipped;   // an unreadable record is never overwritten
-            continue;
-        }
-        const uint64_t rev = rec ? rec->rev : 0;
-        History h = rec ? history_of(*rec) : History(fresh(p));
-        if (!h.commit(pasted_look(h.current(), source, mask, p, size_of, as_shot_of), control, now, false, lib)) {
-            ++r.unchanged;
-            continue;
-        }
-        acc.save(record_of(h, p, rev));
-        ++r.changed;
-        r.photos.push_back(p);
-    }
-    return r;
+    return commit_each(acc, targets, fresh, [&](History& h, const PhotoRef& p) {
+        return h.commit(pasted_look(h.current(), source, mask, p, size_of, as_shot_of), control, now, false, lib);
+    });
 }
 
 GroupResult apply_orient(RecordAccess& acc, const std::vector<PhotoRef>& targets, const Orient& op, uint64_t lib,
                          const std::function<RenderSettings(const PhotoRef&)>& fresh, std::chrono::steady_clock::time_point now,
                          std::string_view control) {
-    GroupResult r;
-    for (const PhotoRef& p : targets) {
-        std::optional<PhotoRecord> rec;
-        try {
-            rec = acc.load(p);
-        } catch (const std::exception&) {
-            ++r.skipped;   // an unreadable record is never overwritten
-            continue;
-        }
-        const uint64_t rev = rec ? rec->rev : 0;
-        History h = rec ? history_of(*rec) : History(fresh(p));
+    return commit_each(acc, targets, fresh, [&](History& h, const PhotoRef&) {
         RenderSettings next = h.current();
         next.geometry = clamped_geometry(op.g(next.geometry));
         next.transform = op.t(next.transform);
-        if (!h.commit(next, control, now, false, lib)) {
-            ++r.unchanged;
-            continue;
-        }
-        acc.save(record_of(h, p, rev));
-        ++r.changed;
-        r.photos.push_back(p);
-    }
-    return r;
+        return h.commit(next, control, now, false, lib);
+    });
 }
 
 GroupResult apply_meta(RecordAccess& acc, const std::vector<PhotoRef>& targets, const MetaChange& change, uint64_t lib,
                        const std::function<RenderSettings(const PhotoRef&)>& fresh,
                        std::chrono::steady_clock::time_point now) {
-    GroupResult r;
-    for (const PhotoRef& p : targets) {
-        std::optional<PhotoRecord> rec;
-        try {
-            rec = acc.load(p);
-        } catch (const std::exception&) {
-            ++r.skipped;   // an unreadable record is never overwritten
-            continue;
-        }
-        const uint64_t rev = rec ? rec->rev : 0;
-        History h = rec ? history_of(*rec) : History(fresh(p));
-        if (!h.commit_meta(apply(h.meta(), change), control_of(change), now, lib)) {
-            ++r.unchanged;
-            continue;
-        }
-        acc.save(record_of(h, p, rev));
-        ++r.changed;
-        r.photos.push_back(p);
-    }
-    return r;
+    return commit_each(acc, targets, fresh,
+                       [&](History& h, const PhotoRef&) { return h.commit_meta(apply(h.meta(), change), control_of(change), now, lib); });
 }
 
 // Plan 16 (P16-R6): each pair's copy gets a NEW record, written directly (History::commit would drop a step that changes nothing).

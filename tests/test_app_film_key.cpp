@@ -123,6 +123,11 @@ void test_ae_byte() {
         return fnv1a64(bytes);
     };
     CHECK_EQ(film_key(7, u, 0, "v-1"), old_key(7, u, false, "v-1"));
+    for (const bool leak : {true, false}) {   // marks_rev: a photo with a date or a leak has a new key
+        RenderSettings lit = u;
+        (leak ? lit.marks.leak.active : lit.marks.stamp.active) = true;
+        CHECK(film_key(7, lit, 0, "v-1") != old_key(7, lit, false, "v-1"));
+    }
     CHECK_EQ(film_key(7, u, 1, "v-1"), old_key(7, u, true, "v-1"));
     CHECK(film_key(7, u, 2, "v-1") != film_key(7, u, 1, "v-1") && film_key(7, u, 2, "v-1") != film_key(7, u, 0, "v-1"));
 }

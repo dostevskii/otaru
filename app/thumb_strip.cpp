@@ -131,7 +131,7 @@ void ThumbStrip::set_photos(const std::vector<PhotoRef>& photos, std::vector<std
 void ThumbStrip::work_out_missing() {
     missing_cell_.assign(missing_.empty() ? 0 : photos_.size(), 0);
     if (missing_.empty()) return;
-    for (size_t i = 0; i < photos_.size(); ++i) missing_cell_[i] = missing_.contains(normal_path(photos_[i].path).native());
+    for (size_t i = 0; i < photos_.size(); ++i) missing_cell_[i] = missing_.contains(wide(normal_path(photos_[i].path)));
 }
 
 void ThumbStrip::set_missing(std::unordered_set<std::wstring> paths) {
@@ -652,9 +652,10 @@ void ThumbStrip::mousePressEvent(QMouseEvent* e) {
         if (on_context) on_context(*i, e->globalPosition().toPoint());
         return;
     }
-    if (grid_ && on_drag) {   // plan 15b task 4: a drag may follow; a plain press on a picked cell of several keeps them until the release
+    if (on_drag) {   // plan 15b task 4: a drag may follow; a plain press on a picked cell of several keeps them until the release
         press_ = Press{at, *i, false};
-        if (e->modifiers() == Qt::NoModifier && selection_.contains(*i) && selection_.count() > 1) {
+        // the strip's (Compare): any plain press waits, or the photo dragged to the reference would become the current one first
+        if (e->modifiers() == Qt::NoModifier && (!grid_ || (selection_.contains(*i) && selection_.count() > 1))) {
             press_->held = true;
             return;
         }
@@ -714,7 +715,7 @@ void ThumbStrip::mouseMoveEvent(QMouseEvent* e) {
     if ((e->position() - press_->at).manhattanLength() < QApplication::startDragDistance()) return;
     const size_t cell = press_->cell;
     press_.reset();   // the drag is the press's end: no release activation
-    if (on_drag) on_drag(cell);
+    if (const auto drag = on_drag) drag(cell);   // a copy: the drop may change the view, which takes on_drag away
 }
 
 void ThumbStrip::mouseReleaseEvent(QMouseEvent* e) {

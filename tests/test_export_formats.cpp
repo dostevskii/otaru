@@ -8,8 +8,12 @@
 #include "export/png.hpp"
 #include "export/xmp.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
+#else
+#include "picture_mac.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -84,6 +88,7 @@ ExifTags camera_exif() {   // what the allow-list lets through
 }
 
 // ---- WIC reads beyond wic::read_*
+#ifdef _WIN32
 template <class T>
 struct Rel {
     T* p = nullptr;
@@ -132,6 +137,21 @@ std::vector<uint16_t> pixels16(const fs::path& p, int w, int h) {   // 48bppRGB 
     CHECK(SUCCEEDED(o.fr->CopyPixels(nullptr, UINT(w) * 6, UINT(px.size() * 2), reinterpret_cast<BYTE*>(px.data()))));
     return px;
 }
+#else
+double dpi_of(const fs::path& p) { return picture::read(p).dpi; }
+std::vector<uint8_t> pixels8(const fs::path& p, int w, int h) {
+    const picture::Codes c = picture::read(p);
+    CHECK(c.bits == 8 && c.w == w && c.h == h);
+    return c.px;
+}
+std::vector<uint16_t> pixels16(const fs::path& p, int w, int h) {
+    const picture::Codes c = picture::read(p);
+    CHECK(c.bits == 16 && c.w == w && c.h == h);
+    std::vector<uint16_t> px(c.px.size() / 2);
+    std::memcpy(px.data(), c.px.data(), c.px.size());
+    return px;
+}
+#endif
 
 // ---- the picture and the codes it must give
 inline double clip01(float v) { return v > 0.0f ? std::min(double(v), 1.0) : 0.0; }
@@ -725,7 +745,9 @@ void perf() {   // R18: B1 write_jpeg8, I1 write_image JPEG + EXIF + XMP, B2 wri
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+#endif
     g_dir = argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "otaru_export_formats";
     fs::remove_all(g_dir);
     fs::create_directories(g_dir);

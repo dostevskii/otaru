@@ -19,13 +19,17 @@ inline constexpr qint64 kMaxPipeAnswer = 8 * 1024 * 1024;     // an answer with 
 std::wstring pipe_name(const std::wstring& user_sid, const std::filesystem::path& folder);
 std::wstring pipe_name();   // this user's, this program's folder; empty when Windows does not say who the user is
 
+extern const std::wstring kAppProgram, kMcpProgram;   // the two programs' file names
+// What a program that crashed left of the pipe `name`, which nobody listens to now (hold_name): taken away, or listening would fail.
+void drop_dead_pipe(const std::wstring& name);
+
 std::filesystem::path this_program();   // its exe, as Windows names a process's image
 int64_t now_filetime();                 // 100 ns since 1601, the clock of a process's start
 
 enum class PipeEnd { Client, Server };
 // True only when the process at the pipe's other end (`other` says which one that is) lives, is the file `exe` in this program's own folder and was started
 // before `before`: a process id that was given to a new program after the connection was made is not taken for the one that connected.
-bool is_peer(void* pipe, PipeEnd other, const std::wstring& exe, int64_t before);
+bool is_peer(qintptr socket, PipeEnd other, const std::wstring& exe, int64_t before);
 
 // One message: the sizes of its two parts (4 bytes each, little endian), the JSON, the picture.
 QByteArray pipe_message(const nlohmann::json& json, const QByteArray& picture = {});

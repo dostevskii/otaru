@@ -1,6 +1,8 @@
 #include "app/library.hpp"
 
 #include "engine/paths.hpp"
+#include "app/files.hpp"
+#include "app/qt_text.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -13,10 +15,6 @@
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <nmmintrin.h>   // _mm_crc32_u64 (SSE4.2)
 
 #include <QCollator>
 #include <QDir>
@@ -37,7 +35,6 @@ constexpr std::wstring_view kPhotoExtensions[] = {L".arw", L".srf", L".sr2", L".
                                                 L".pef", L".srw", L".mos", L".iiq", L".erf", L".kdc", L".dcr", L".mrw",
                                                 L".jpg", L".jpeg", L".tif", L".tiff", L".png", L".heic", L".heif"};
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
 
 int64_t mtime_ms(const QFileInfo& fi) { return fi.lastModified(QTimeZone::UTC).toMSecsSinceEpoch(); }
 
@@ -63,6 +60,12 @@ QCollator natural_collator() {
     return c;
 }
 
+// macOS leaves the collator's case rule out of its sort keys
+QCollatorSortKey natural_key(const QCollator& c, const std::wstring& text) {
+    const QString s = QString::fromStdWString(text);
+    return c.sortKey(kMac ? s.toCaseFolded() : s);
+}
+
 // P9-R5: one sort key per photo; equal keys keep the plain character order of the name, then the folder's.
 void sort_by_name(std::vector<PhotoRef>& v) {
     const QCollator c = natural_collator();
@@ -75,7 +78,7 @@ void sort_by_name(std::vector<PhotoRef>& v) {
     items.reserve(v.size());
     for (PhotoRef& r : v) {
         std::wstring name = r.path.filename().wstring();
-        items.push_back({c.sortKey(QString::fromStdWString(name)), std::move(name), r.path.parent_path().wstring(),
+        items.push_back({natural_key(c, name), std::move(name), r.path.parent_path().wstring(),
                          std::move(r)});
     }
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
@@ -100,8 +103,8 @@ void sort_by_folder_then_name(std::vector<PhotoRef>& v) {
         std::wstring folder = r.path.parent_path().wstring(), name = r.path.filename().wstring();
         // one folder key per run of equal folders (a list arrives mostly grouped by folder)
         QCollatorSortKey folder_key = !items.empty() && items.back().folder == folder ? items.back().folder_key
-                                                                                      : c.sortKey(QString::fromStdWString(folder));
-        items.push_back({std::move(folder_key), c.sortKey(QString::fromStdWString(name)), std::move(folder), std::move(name), std::move(r)});
+                                                                                      : natural_key(c, folder);
+        items.push_back({std::move(folder_key), natural_key(c, name), std::move(folder), std::move(name), std::move(r)});
     }
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
         if (const int k = a.folder_key.compare(b.folder_key)) return k < 0;
@@ -117,18 +120,18 @@ PhotoRef master_of(PhotoRef p) {
 }
 
 fs::path member_path(const PhotoRef& p) {
-    return p.copy ? fs::path(p.path.native() + L"|" + std::to_wstring(p.copy)) : p.path;
+    return p.copy ? fs::path(wide(p.path) + L"|" + std::to_wstring(p.copy)) : p.path;
 }
 
 std::vector<PhotoRef> with_copies(std::vector<PhotoRef> listed, const std::vector<PhotoRef>& catalog) {
     std::unordered_map<std::wstring, std::vector<const PhotoRef*>> copies;   // path -> the catalog's copies of it
     for (const PhotoRef& c : catalog)
-        if (c.copy != 0) copies[c.path.native()].push_back(&c);
+        if (c.copy != 0) copies[wide(c.path)].push_back(&c);
     if (copies.empty()) return listed;
     std::vector<PhotoRef> out;
     out.reserve(listed.size() + copies.size());
     for (PhotoRef& p : listed) {
-        const auto it = copies.find(p.path.native());
+        const auto it = copies.find(wide(p.path));
         std::vector<const PhotoRef*> mine;
         if (it != copies.end())
             for (const PhotoRef* c : it->second)
@@ -140,14 +143,14 @@ std::vector<PhotoRef> with_copies(std::vector<PhotoRef> listed, const std::vecto
     return out;
 }
 
-fs::path normal_path(const fs::path& p) {
-    std::wstring s = fs::absolute(p).lexically_normal().make_preferred().native();
-    if (s.size() > 1 && s[1] == L':') s[0] = wchar_t(std::towupper(s[0]));
+std::wstring root_text(const fs::path& p) {
+    std::wstring s = wide(disk_root(p));
+    while (s.size() > 1 && s.ends_with(kSlash)) s.pop_back();
     return s;
 }
 
 bool is_photo_file(const fs::path& p) {
-    if (p.filename().native().starts_with(L"._")) return false;   // a Mac AppleDouble side file, never a photo
+    if (wide(p.filename()).starts_with(L"._")) return false;   // a Mac AppleDouble side file, never a photo
     std::wstring e = p.extension().wstring();
     for (wchar_t& ch : e) ch = wchar_t(std::towlower(ch));
     return std::ranges::find(kPhotoExtensions, e) != std::end(kPhotoExtensions);
@@ -166,20 +169,10 @@ std::wstring fold_case(std::wstring s) {
     return s;
 }
 
-std::wstring real_folder(const fs::path& p) {
-    const HANDLE h = CreateFileW(p.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return {};
-    std::wstring s(32768, L'\0');
-    s.resize(std::min<size_t>(GetFinalPathNameByHandleW(h, s.data(), DWORD(s.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_NT), s.size()));
-    CloseHandle(h);
-    while (s.ends_with(L'\\')) s.pop_back();
-    return fold_case(std::move(s));
-}
-
 void OriginalPaths::set(const std::vector<fs::path>& paths) {
     std::unordered_multimap<std::wstring, fs::path> m;
     m.reserve(paths.size());
-    for (const fs::path& p : paths) m.emplace(fold_case(p.filename().native()), p);
+    for (const fs::path& p : paths) m.emplace(fold_case(wide(p.filename())), p);
     const std::lock_guard lk(mu_);
     by_name_ = std::move(m);
 }
@@ -187,7 +180,7 @@ void OriginalPaths::set(const std::vector<fs::path>& paths) {
 void OriginalPaths::add(const fs::path& p) {
     const fs::path n = normal_path(p);
     const std::lock_guard lk(mu_);
-    by_name_.emplace(fold_case(n.filename().native()), n);
+    by_name_.emplace(fold_case(wide(n.filename())), n);
 }
 
 bool OriginalPaths::contains(const fs::path& p) const {
@@ -197,13 +190,13 @@ bool OriginalPaths::contains(const fs::path& p) const {
     } catch (const std::exception&) {
         n = p;
     }
-    const std::wstring k = fold_case(n.native());
+    const std::wstring k = fold_case(wide(n));
     std::vector<fs::path> same_name;
     auto collect = [&](const fs::path& file) {   // the originals with this file name; true: one is p itself, as text
         const std::lock_guard lk(mu_);
-        const auto [b, e] = by_name_.equal_range(fold_case(file.filename().native()));
+        const auto [b, e] = by_name_.equal_range(fold_case(wide(file.filename())));
         for (auto it = b; it != e; ++it) {
-            if (fold_case(it->second.native()) == k) return true;
+            if (fold_case(wide(it->second)) == k) return true;
             same_name.push_back(it->second);
         }
         return false;
@@ -211,9 +204,7 @@ bool OriginalPaths::contains(const fs::path& p) const {
     if (collect(n)) return true;
     std::error_code ec;
     if (!fs::exists(n, ec)) return false;
-    std::wstring long_name(32768, L'\0');   // an 8.3 name is another file name: its long form is looked up too
-    const DWORD got = GetLongPathNameW(n.c_str(), long_name.data(), DWORD(long_name.size()));
-    if (got > 0 && got < long_name.size() && collect(fs::path(long_name.substr(0, got)))) return true;
+    if (const fs::path l = long_path(n); !l.empty() && collect(l)) return true;   // an 8.3 name is another file name: its long form is looked up too
     for (const fs::path& o : same_name) {
         ec.clear();
         if (fs::equivalent(n, o, ec) && !ec) return true;
@@ -245,7 +236,7 @@ std::vector<PhotoRef> list_files(const std::vector<fs::path>& files) {
     for (const fs::path& f : files) {
         if (!is_photo_file(f)) continue;
         const fs::path p = normal_path(f);
-        if (!seen.insert(p.native()).second) continue;
+        if (!seen.insert(wide(p)).second) continue;
         if (auto r = file_ref(p)) v.push_back(std::move(*r));
     }
     sort_by_name(v);
@@ -272,21 +263,6 @@ uint32_t grain_seed_of(const PhotoRef& p) { return uint32_t(fnv1a64(identity_tex
 uint32_t leak_seed_of(const PhotoRef& p) { return uint32_t(fnv1a64(identity_text(p) + "leak")); }
 
 std::wstring count_text(size_t n) { return QLocale(QLocale::English).toString(qulonglong(n)).toStdWString(); }
-
-// SSE4.2's CRC32 instruction is CRC-32C; Windows 11 24H2 needs SSE4.2, so there is no other path.
-__attribute__((target("sse4.2"))) uint32_t crc32c(std::span<const std::byte> bytes, uint32_t crc) {
-    const std::byte* p = bytes.data();
-    size_t n = bytes.size();
-    uint64_t c = uint32_t(~crc);
-    for (; n >= 8; p += 8, n -= 8) {
-        uint64_t v;
-        std::memcpy(&v, p, 8);
-        c = _mm_crc32_u64(c, v);
-    }
-    auto c32 = uint32_t(c);
-    for (; n > 0; ++p, --n) c32 = _mm_crc32_u8(c32, uint8_t(*p));
-    return ~c32;
-}
 
 uint64_t head_tail_hash(const fs::path& file) {
     constexpr uint64_t kPart = 64 * 1024;

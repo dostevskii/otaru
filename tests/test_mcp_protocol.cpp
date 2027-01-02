@@ -285,7 +285,7 @@ void test_cancel_and_progress() {
 void test_real_list() {
     std::string first;
     for (int run = 0; run < 2; ++run) {
-        Client c(make_tools(read_options({})));
+        Client c(make_tools(read_options({L"--config", L"C:\\no such folder\\app.json"})));   // every catalog of nobody
         const std::string a = c.ask(request(1, "tools/list", {}, true)).dump(), b = c.ask(request(1, "tools/list", {}, true)).dump();
         CHECK(a == b);
         if (run) CHECK(a == first);
@@ -297,12 +297,12 @@ void test_real_list() {
             names.push_back(t.at("name"));
             CHECK(!t.at("description").get<std::string>().empty() && t.at("inputSchema").at("type") == "object" && t.at("annotations").at("destructiveHint") == false);
         }
-        CHECK(names == std::vector<std::string>({"find_photos", "get_photo", "list_settings", "render_photo", "export_photos", "get_current_photo", "change_settings"}));
-        for (size_t i = 5; i < names.size(); ++i) {
+        CHECK(names == std::vector<std::string>({"list_catalogs", "find_photos", "get_photo", "list_settings", "render_photo", "export_photos", "get_current_photo", "change_settings"}));
+        for (size_t i = 6; i < names.size(); ++i) {
             CHECK(list[i].at("description").get<std::string>().find("available yet") == std::string::npos);
-            const Json args = i == 5 ? Json::object() : Json{{"photo_id", "x"}, {"changes", Json::object()}};
+            const Json args = i == 6 ? Json::object() : Json{{"photo_id", "x"}, {"changes", Json::object()}};
             const Json r = c.ask(request(2, "tools/call", {{"name", names[i]}, {"arguments", args}}, true)).at("result");
-            CHECK(r.at("isError") == true && r.at("content")[0].at("text") == "otaru-mcp was started without --catalog <folder.otaru>");
+            CHECK(r.at("isError") == true && r.at("content")[0].at("text") == "OTARU has opened no catalog on this PC yet; ask the user to open one in OTARU");
         }
     }
 }

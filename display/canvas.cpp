@@ -33,7 +33,7 @@ std::vector<uint32_t> mark_words(const CanvasMarks& m) {
     if (m.segments.size() > kMaxSegments) throw std::invalid_argument("Canvas::draw: more than kMaxSegments segments");
     std::vector<uint32_t> w(kMarkHead + 4 * m.segments.size(), 0);
     w[0] = uint32_t(m.segments.size());
-    w[1] = (m.mask ? 1u : 0u) | (m.clip ? 2u : 0u) | (m.split_x >= 0 ? 4u : 0u) | (m.turn ? 8u : 0u) | (m.overlay_m ? 16u : 0u);
+    w[1] = (m.mask ? 1u : 0u) | (m.clip ? 2u : 0u) | (m.split_x >= 0 ? 4u : 0u) | (m.turn ? 8u : 0u) | (m.overlay_m ? 16u : 0u) | (m.wipe ? 32u : 0u);
     w[2] = m.mask_colour, w[3] = m.guide_colour, w[4] = m.clip_low, w[5] = m.clip_high;
     w[6] = m.split_x >= 0 ? uint32_t(m.split_x) : 0u;
     if (m.mask)
@@ -50,6 +50,7 @@ std::vector<uint32_t> mark_words(const CanvasMarks& m) {
         for (size_t i = 0; i < 3; ++i) w[26 + i] = bits(m.overlay_rgb[i]);
         w[29] = bits(m.overlay_opacity);
     }
+    if (m.wipe) w[7] = bits((*m.wipe)[0]), w[30] = bits((*m.wipe)[1]), w[31] = bits((*m.wipe)[2]);
     for (size_t i = 0; i < m.segments.size(); ++i)
         for (size_t k = 0; k < 4; ++k) w[kMarkHead + 4 * i + k] = bits(m.segments[i][k]);
     return w;
@@ -69,9 +70,9 @@ CanvasView fit_view(int img_w, int img_h, int canvas_w, int canvas_h, FitInset i
 }
 
 CanvasView one_to_one_view(int img_w, int img_h, int canvas_w, int canvas_h, double centre_x, double centre_y,
-                           int zoom) {
+                           double zoom) {
     const auto origin = [zoom](int img, int canvas, double centre) {
-        const double span = double(canvas) / zoom;   // image px across the canvas
+        const double span = canvas / zoom;   // image px across the canvas
         return img <= span ? (img - span) / 2 : std::clamp(centre - span / 2, 0.0, img - span);
     };
     return {1.0 / zoom, origin(img_w, canvas_w, centre_x), origin(img_h, canvas_h, centre_y)};
@@ -111,7 +112,7 @@ std::vector<uint32_t> pack_overlays(std::span<const OverlayPicture> pictures) {
         const OverlayPicture& p = *used[i];
         const size_t n = size_t(p.w) * size_t(p.h);
         if (p.bgra.size() < n) throw std::invalid_argument("pack_overlays: a picture has fewer pixels than w * h");
-        const uint32_t head[5] = {uint32_t(p.x), uint32_t(p.y), uint32_t(p.w), uint32_t(p.h), uint32_t(out.size()) | (p.lut ? 0x80000000u : 0u)};
+        const uint32_t head[5] = {uint32_t(p.x), uint32_t(p.y), uint32_t(p.w), uint32_t(p.h), uint32_t(out.size()) * 2 + (p.lut ? 1 : 0)};
         std::copy(head, head + 5, out.begin() + ptrdiff_t(1 + 5 * i));
         out.insert(out.end(), p.bgra.begin(), p.bgra.begin() + ptrdiff_t(n));
     }

@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <iterator>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -98,10 +99,10 @@ QStringList font_files() {
         ":/fonts/Pretendard-Regular.ttf",      ":/fonts/Pretendard-Medium.ttf",
         ":/fonts/Pretendard-SemiBold.ttf",     "inter/Inter-Regular.otf",
         "inter/Inter-Medium.otf",              "inter/Inter-SemiBold.otf",
-        "noto-sans-kr/NotoSansKR-Regular.otf", "noto-sans-kr/NotoSansKR-Medium.otf",
-        "noto-sans-kr/NotoSansKR-Bold.otf",    ":/fonts/MartianMono-Regular.ttf",
+        "pretendard-jp/PretendardJP-Regular.ttf", "pretendard-jp/PretendardJP-Medium.ttf",
+        "pretendard-jp/PretendardJP-SemiBold.ttf", ":/fonts/MartianMono-Regular.ttf",
         ":/fonts/Pretendard-Light.ttf",        ":/fonts/MartianMono-Light.ttf"};   // P9-R25: after the ten before
-    const QString dir = QCoreApplication::applicationDirPath() + QStringLiteral("/fonts/");
+    const QString dir = QString::fromStdWString(resource_dir().wstring()) + QStringLiteral("/fonts/");
     QStringList paths;
     for (const char* file : kFiles) paths << (file[0] == ':' ? QString::fromLatin1(file) : dir + QLatin1String(file));
     return paths;
@@ -115,14 +116,14 @@ void load_fonts() {
     // which fills every family whether filled or not), and one not yet filled whenever a fallback list is made
     // (qfontdatabase.cpp:651-655; ensurePopulated :271-278). Windows lists Medium and SemiBold as families of their own
     // ("Pretendard Medium"), filed under the typographic family and marked filled (qwindowsfontdatabase_ft.cpp:205-208,
-    // 280-283); an installed variable font is registered without its instances and draws its default one (Noto Sans KR:
-    // Thin). Registered after OTARU's files, they would replace them. So that pass is made here, before the
+    // 280-283); an installed variable font is registered without its instances and draws its default one (Thin). Registered after OTARU's files, they would replace them. So that pass is made here, before the
     // registrations, with a family no font has: every installed family is filled now and never again (the pass's flag
     // is never cleared, qwindowsfontdatabase_ft_p.h:41). Limits: a registration replaces an installed style only when
     // weight, style, stretch and style name are all equal (qfontdatabase.cpp:197-217, 570-572); otherwise the
     // installed one stays first and wins a tie (bestStyle, :851-889), and an installed weight nearer the one asked for
     // still wins. removeApplicationFont or removeAllApplicationFonts (they invalidate the database) would undo it.
-    QFontInfo(QFont(QStringLiteral("OTARU: no such font"))).family();
+    // A Mac's font database has no such pass, and the question costs 0.3 to 2.3 s there.
+    if (!kMac) QFontInfo(QFont(QStringLiteral("OTARU: no such font"))).family();
     QStringList failed;
     for (const QString& path : font_files()) {
         const int id = QFontDatabase::addApplicationFont(path);
@@ -131,7 +132,7 @@ void load_fonts() {
     }
     if (!failed.isEmpty())
         std::fprintf(stderr,
-                     "otaru: could not load %s; their text falls back (Pretendard, Inter, Noto Sans KR, then the "
+                     "otaru: could not load %s; their text falls back (Pretendard, Inter, Pretendard JP, then the "
                      "system's font)\n", failed.join(QStringLiteral(", ")).toUtf8().constData());
 }
 
@@ -142,7 +143,7 @@ QStringList loaded_font_families() {
 }
 
 QStringList font_families() {
-    return {QStringLiteral("Pretendard"), QStringLiteral("Inter"), QStringLiteral("Noto Sans KR")};
+    return {QStringLiteral("Pretendard"), QStringLiteral("Inter"), QStringLiteral("Pretendard JP")};
 }
 
 QFont font(int px, QFont::Weight weight) {
@@ -152,8 +153,8 @@ QFont font(int px, QFont::Weight weight) {
     // logical px). Fix round 1 (review I1): Qt sizes a font in whole logical px only (a point size's pixel size is
     // rounded, qfontdatabase.cpp:2838-2839), so it is set as that whole number (selftest-shell's type_scale checks it).
     f.setPixelSize(type_px(px));
-    // SemiBold is asked for as 610: Pretendard and Inter still match their 600 (Qt's distance 1); Noto Sans KR, which
-    // has no 600, then takes its Bold (distance 9) rather than its Medium (11) — CSS's rule above 500, heavier first.
+    // SemiBold is asked for as 610: OTARU's own files still match their 600 (Qt's distance 1); a font of Windows' that
+    // has no 600 then takes its Bold (distance 9) rather than its Medium (11) — CSS's rule above 500, heavier first.
     // At 600 the tie would go to Medium (qfontdatabase.cpp bestStyle: the first of equal distance), and DirectWrite
     // would embolden it synthetically (qwindowsdirectwritefontdatabase.cpp:342-347).
     f.setWeight(weight == QFont::DemiBold ? QFont::Weight(610) : weight);

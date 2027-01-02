@@ -980,6 +980,24 @@ void test_marks(gpu::Context& ctx) {
             for (int x = 0; x < cw; ++x)
                 band_wrong += banded[size_t(y) * cw + x] != ((x >= 20 && x < 50 ? pa : pb)[size_t(y) * cw + x]);
         std::cout << "marks columns: " << band_wrong << " pixels off outside or inside [20, 50)\n";
+        // Image Wipe: b over a by a share of x and y: 0 leaves a, 1 is b, between them both (rounded)
+        canvas.draw(*a.src, CanvasSource::Encoded, w, h, 0, identity(), view, w, h, cw, ch);
+        CanvasMarks wipe;
+        wipe.wipe = std::array<float, 3>{0.05f, 0.1f, -2.f};
+        canvas.draw(*b.src, CanvasSource::Encoded, w, h, 0, identity(), view, w, h, cw, ch, {}, nullptr, wipe);
+        const auto wiped = read_pixels(ctx, canvas, cw, ch);
+        int wipe_wrong = 0;
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                const double t = std::clamp(0.05 * (x + 0.5) + 0.1 * (y + 0.5) - 2, 0.0, 1.0);
+                const size_t i = size_t(y) * cw + x;
+                for (int s = 0; s < 24; s += 8) {
+                    const int ca = (pa[i] >> s) & 255, cb = (pb[i] >> s) & 255, got8 = (wiped[i] >> s) & 255;
+                    wipe_wrong += t <= 0 ? got8 != ca : t >= 1 ? got8 != cb : std::abs(got8 - (ca + (cb - ca) * t)) > 1.01;
+                }
+            }
+        std::cout << "marks wipe: " << wipe_wrong << " channels off\n";
+        CHECK_EQ(wipe_wrong, 0);
         CHECK_EQ(band_wrong, 0);
         // the cover: white on both sides, the cover on, split at 50: only the right of the line is covered
         m.clip = std::array<float, 6>{0, 0, 0, 1, 1, 1};

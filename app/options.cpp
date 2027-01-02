@@ -183,8 +183,6 @@ Options parse_options(int argc, wchar_t** argv) {
             o.selftest = "bw";   // its photos: the positional arguments after it, as edit's (one or two)
         } else if (a == L"--selftest-bw-more") {
             o.selftest = "bw_more";   // its photos: the positional arguments after it, as bw's (one or two)
-        } else if (a == L"--scene-engaged") {
-            o.scene_engaged = true;
         } else if (a == L"--scroll-to") {
             o.scroll_to = narrow(value(a));
         } else if (a == L"--film-card") {

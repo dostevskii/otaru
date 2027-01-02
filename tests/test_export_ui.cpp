@@ -23,6 +23,7 @@
 #include "engine/baked.hpp"
 #include "engine/settings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 namespace otaru {
@@ -35,6 +36,7 @@ int main() {
     CHECK(default_export_path("C:/P/Export_JPG", "D:/x/_DSC3615.ARW") == path("C:/P/Export_JPG/_DSC3615.jpg"));
     // plan 29 task 3 (decision 3): the default folder is below the PARENT of the photo's folder, never the photo's own folder.
     const ImageFormat J = ImageFormat::Jpeg, T = ImageFormat::Tiff, G = ImageFormat::Png;
+#ifdef _WIN32   // backslashes, drive roots and \\server\share are Windows'
     CHECK(default_export_dir(L"\\P\\RAW\\a.ARW", J, true) == path(L"\\P\\Export_JPG"));      // export_dir_default
     CHECK(default_export_dir(L"\\P\\RAW\\a.ARW", T, true) == path(L"\\P\\Export_TIFF"));      // export_dir_tiff
     CHECK(default_export_dir(L"\\P\\RAW\\a.ARW", J, false) == path(L"\\P"));                 // export_dir_off
@@ -57,6 +59,17 @@ int main() {
     CHECK(default_export_dir(L"a.ARW", J, true).empty());                                    // no folder at all
     CHECK(default_export_dir(L"\\P\\RAW\\a.ARW", J, true) != path(L"\\P\\RAW\\Export_JPG"));   // never inside the photo's folder
     CHECK(default_export_dir("E:\\P\\RAW\\a.ARW", G, true) == path("E:\\P\\Export_PNG"));   // export_png_folder (plan 30 task 1)
+#else
+    CHECK(default_export_dir("/P/RAW/a.ARW", J, true) == path("/P/Export_JPG"));
+    CHECK(default_export_dir("/P/RAW/a.ARW", T, true) == path("/P/Export_TIFF"));
+    CHECK(default_export_dir("/P/RAW/a.ARW", J, false) == path("/P"));
+    CHECK(default_export_dir("/a.ARW", J, true) == path("/Export_JPG"));      // at the root: the folder itself
+    CHECK(default_export_dir("/P/a.ARW", J, true) == path("/Export_JPG"));
+    CHECK(default_export_dir("/사진/_DSC0001.ARW", G, true) == path("/Export_PNG"));
+    CHECK(full_path(L"/") && full_path(L"/P/Export_JPG") && !full_path(L"") && !full_path(L"rel") && !full_path(L"rel/x"));
+    CHECK(default_export_dir("a.ARW", J, true).empty());
+    CHECK(default_export_dir("/P/RAW/a.ARW", J, true) != path("/P/RAW/Export_JPG"));
+#endif
     CHECK(format_folder(J) == L"Export_JPG" && format_folder(T) == L"Export_TIFF" && format_folder(G) == L"Export_PNG");
     CHECK(with_format("C:/P/OTARU/_DSC3615.jpg", T, false) == path("C:/P/OTARU/_DSC3615.tif"));
     CHECK(with_format("C:/P/OTARU/_DSC3615.tif", J, false) == path("C:/P/OTARU/_DSC3615.jpg"));
@@ -403,31 +416,31 @@ int main() {
               es.seq_digits == 1 && !es.ext_upper && es.format == ImageFormat::Jpeg && es.bits == 8 && es.quality == 95 &&
               es.space == ExportSpace::sRGB && es.resize == ExportResize{} && es.keep_grain && es.include == MetaInclude::All &&
               es.leave_gps && es.leave_serials && !es.open_after && es.folder.empty() && es.subfolder.empty());
-        CHECK(export_path(es, "E:\\P\\RAW\\a.ARW", a_tokens) == path("E:\\P\\Export_JPG\\a.jpg"));
+        CHECK(export_path(es, here("E:\\P\\RAW\\a.ARW"), a_tokens) == path(here("E:\\P\\Export_JPG\\a.jpg")));
         es.format = ImageFormat::Png, es.ext_upper = true;
-        CHECK(export_path(es, "E:\\P\\RAW\\a.ARW", a_tokens) == path("E:\\P\\Export_PNG\\a.PNG"));
+        CHECK(export_path(es, here("E:\\P\\RAW\\a.ARW"), a_tokens) == path(here("E:\\P\\Export_PNG\\a.PNG")));
         es.format = ImageFormat::Jpeg, es.ext_upper = false;
         es.tmpl = L"Photo-{seq}", es.seq_digits = 3;
-        CHECK(export_path(es, "E:\\P\\RAW\\a.ARW", {.name = L"a", .seq = seq_text(es.seq_start, 4, es.seq_digits)}) == path("E:\\P\\Export_JPG\\Photo-005.jpg"));
+        CHECK(export_path(es, here("E:\\P\\RAW\\a.ARW"), {.name = L"a", .seq = seq_text(es.seq_start, 4, es.seq_digits)}) == path(here("E:\\P\\Export_JPG\\Photo-005.jpg")));
         es.tmpl = L"{name}";
-        es.default_path = false, es.folder = "D:\\Out", es.subfolder_on = true, es.subfolder = L"Kyoto";
-        CHECK(export_path(es, "E:\\P\\RAW\\a.ARW", a_tokens) == path("D:\\Out\\Kyoto\\a.jpg"));
+        es.default_path = false, es.folder = here("D:\\Out"), es.subfolder_on = true, es.subfolder = L"Kyoto";
+        CHECK(export_path(es, here("E:\\P\\RAW\\a.ARW"), a_tokens) == path(here("D:\\Out\\Kyoto\\a.jpg")));
         es.folder.clear();   // empty: the photo folder's parent
-        CHECK(export_path(es, "E:\\P\\RAW\\a.ARW", a_tokens) == path("E:\\P\\Kyoto\\a.jpg"));
+        CHECK(export_path(es, here("E:\\P\\RAW\\a.ARW"), a_tokens) == path(here("E:\\P\\Kyoto\\a.jpg")));
         es.subfolder_on = false;
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("E:\\P"));
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("E:\\P")));
         // subfolder_clean (Review Focus 2)
-        es.default_path = false, es.folder = "D:\\Out", es.subfolder_on = true;
+        es.default_path = false, es.folder = here("D:\\Out"), es.subfolder_on = true;
         es.subfolder = L"a/b:c";
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out\\a_b_c"));
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out\\a_b_c")));
         for (const wchar_t* none : {L"..", L".", L"", L" . ", L"..."}) {
             es.subfolder = none;
-            CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out"));
+            CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out")));
         }
         es.subfolder = L"CON";
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out\\_CON"));
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out\\_CON")));
         es.subfolder = L"..\\..\\x";
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out\\.._.._x"));   // never up out of the folder
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out\\.._.._x")));   // never up out of the folder
 
         // collision_* (Review Focus 2): the folder is a real one.
         QTemporaryDir tmp;
@@ -491,9 +504,9 @@ int main() {
         }
         // fix round 1 (minor 7): a drive letter or an absolute path as the sub-folder never leaves the folder
         es.subfolder = L"C:\\Windows";
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out\\C__Windows"));
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out\\C__Windows")));
         es.subfolder = L"/etc/x";
-        CHECK(export_folder(es, "E:\\P\\RAW\\a.ARW") == path("D:\\Out\\_etc_x"));
+        CHECK(export_folder(es, here("E:\\P\\RAW\\a.ARW")) == path(here("D:\\Out\\_etc_x")));
 
         // megapixels_*, percent_*, dimensions_*, mp_cap_refused (Review Focus 5)
         using Sz = std::pair<int, int>;

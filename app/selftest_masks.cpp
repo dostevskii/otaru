@@ -518,7 +518,7 @@ int selftest_masks(const Options& o) {
             Why why;
             set_masks({});
             wait_idle();
-            const double peak_before = peak_working_set_mib();
+            double peak_before = peak_working_set_mib();
             key(QKeyCombination(Qt::Key_K));
             const QSize f = w->shown_size();
             for (int i = 0; i < 200; ++i) {   // one stroke each: six moves along a row, rows from the top to the bottom and again
@@ -528,6 +528,10 @@ int selftest_masks(const Options& o) {
                 for (int k = 1; k <= 6; ++k) send_mouse(QEvent::MouseMove, p + (q - p) * (k / 6.0));
                 send_mouse(QEvent::MouseButtonRelease, q);
                 if (i % 20 == 19) settle(60);
+                if (kMac && i == 19) {   // the card's memory is the process's own there: the planes the first strokes make are not growth
+                    wait_idle();
+                    peak_before = peak_working_set_mib();
+                }
             }
             wait_idle();
             const auto& ms = w->settings().masks;
@@ -2585,7 +2589,7 @@ int selftest_masks(const Options& o) {
                         Name n;
                         const std::string s = f.filename().string();
                         char tag[40] = {};
-                        if (s.size() > 34 && std::sscanf(s.c_str() + 17, "%16[0-9a-f]_%dx%d_%dx%d.jxl", tag, &n.iw, &n.ih, &n.pw, &n.ph) == 5) n.tag = tag;
+                        if (s.size() > 34 && std::sscanf(s.c_str() + 17, "%16[0-9a-f]_%dx%d_%dx%d.otp", tag, &n.iw, &n.ih, &n.pw, &n.ph) == 5) n.tag = tag;
                         return n;
                     };
                     const auto wait_file = [&]() -> fs::path {   // the photo's file with the tag of what is on screen now

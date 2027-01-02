@@ -24,6 +24,7 @@
 #include <system_error>
 
 #include "app/info.hpp"
+#include "app/library.hpp"
 #include "app/qtr.hpp"
 #include "app/style.hpp"
 #include "app/theme.hpp"
@@ -52,10 +53,10 @@ fs::path path_of(const QString& q) { return fs::path(q.toStdWString()).make_pref
 // prefix test is "inside or equal" and `D:\Trip` is not a prefix of `D:\Trip2`.
 std::wstring path_key(const fs::path& p) {
     std::error_code ec;
-    fs::path c = fs::weakly_canonical(p, ec);
+    fs::path c = network_path(p) ? normal_path(p) : fs::weakly_canonical(p, ec);   // libstdc++ resolves no share path
     if (ec) c = p;
-    std::wstring s = QString::fromStdWString(c.lexically_normal().make_preferred().wstring()).toLower().toStdWString();
-    if (s.empty() || s.back() != L'\\') s += L'\\';
+    std::wstring s = QString::fromStdWString((network_path(c) ? c : c.lexically_normal().make_preferred()).wstring()).toLower().toStdWString();
+    if (s.empty() || s.back() != kSlash) s += kSlash;
     return s;
 }
 
@@ -495,9 +496,7 @@ std::optional<uint64_t> ImportDialog::free_of(const fs::path& dest) const {
         if (up == at) break;
         at = up;
     }
-    const fs::space_info s = fs::space(at, ec);
-    if (ec) return std::nullopt;
-    return uint64_t(s.available);
+    return free_bytes(at);
 }
 
 std::wstring ImportDialog::problem() const { return problem_for(mode_ == ImportMode::Copy && !dest_path_.empty() ? free_of(dest_path_) : std::nullopt); }

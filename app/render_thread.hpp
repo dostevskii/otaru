@@ -25,6 +25,7 @@
 #include "app/export_write.hpp"   // ExportDone, ExportPixels
 #include "app/schedule.hpp"
 #include "app/scopes.hpp"
+#include "app/view.hpp"
 #include "display/canvas.hpp"
 #include "display/display_color.hpp"
 #include "display/scopes.hpp"
@@ -78,6 +79,7 @@ struct FrameTimes {
     // first draw with the split on, or after the photo, those settings, the gamut or the preview size changed. A Drag never.
     bool before_rendered = false;
     bool split = false;   // the before / after split was drawn in this frame (the "before" picture to the left of the middle)
+    bool wipe = false;    // Image Wipe: the second picture was drawn over this frame's
     bool lens_src_built = false;   // plan 21 task 4b: this Drag frame built lens_src_ (a photo's first warp Drag before the idle step did)
     bool part = false;   // 0.1.1: a Drag at 100 % that made only the part of the full render on screen; the scopes were not counted
 };
@@ -133,6 +135,19 @@ struct Overlay {
     uint64_t generation = 0;
 };
 
+// The RGB readout's answer (spec item 144): the shown picture's value (output-encoded, 0..1) where set_probe pointed; none: no render of
+// that photo is on screen.
+struct ProbeValue {
+    uint64_t generation = 0;
+    std::optional<Vec3> rgb;
+};
+
+// Image Wipe (owner 2027-01-01): photo B's whole render, 8 bits a channel, drawn by the canvas pass as the open photo is.
+struct WipePicture {
+    int w = 0, h = 0;
+    std::vector<uint32_t> bgra;   // w * h, B,G,R,A (A = 255), sRGB-encoded, before the monitor LUT
+};
+
 // What the GPU thread (and its export writer thread) reports. Called on those threads; each must return at once (the
 // MainWindow queues the value to the UI thread, P7-R3). All nine are set.
 struct RenderEvents {
@@ -148,6 +163,7 @@ struct RenderEvents {
     std::function<void(const CardImage&)> card;          // after each Card job (P11-R11)
     std::function<void(const ThumbImage&)> thumb;        // after each Thumb job (P14b-R3)
     std::function<void(const LutDone&)> lut_done;        // a Lut job finished (written or failed); may be empty
+    std::function<void(const ProbeValue&)> probe;   // set_probe's answers; may be empty
     std::function<void(SnapImage&&)> snap;   // every taken Snap job gets exactly one, 0x0 when not taken (plan 22); may be empty; the receiver may keep it
 };
 
@@ -349,6 +365,12 @@ public:
         std::lock_guard lk(mu_);
         border_ = std::move(ring);
     }
+    // Any thread: ViewMarks::wipe's picture B (null: none, its GPU memory goes at the next frame); no redraw of its own. Drawn over the open photo's
+    // render (never its embedded preview, nor in crop mode or with the Guided tool)
+    void set_wipe_picture(std::shared_ptr<const WipePicture> p) {
+        std::lock_guard lk(mu_);
+        wipe_ = std::move(p);
+    }
     // Any thread (P8-R29, P11-R13): the screen's draws of its generation's picture carry the slot's from the next frame on
     // (uploaded once per call; no redraw of its own); the Navigator pass never does.
     void set_overlay(OverlaySlot slot, Overlay o) {
@@ -404,6 +426,10 @@ public:
     // (so not while a Release is pending after a drag; it can still be served between two frames of a drag, whose Release
     // is not made yet). Blocks the caller until then: call it from a click handler, never during a drag.
     std::optional<Vec3> pixel_at(uint64_t generation, int width, int height, int x, int y);
+    // Any thread (the RGB readout, spec item 144): the place of the photo of `generation` to read, until the next call; none: nothing. Never
+    // blocks: RenderEvents::probe gets the mean of the shown render's pixels in it (left of the before / after split: the before picture's)
+    // between two jobs, now and again after each job that may have changed the picture. Only the newest place is read.
+    void set_probe(uint64_t generation, const std::optional<PictureArea>& at);
     // Self-tests (window pictures, P8-R11): after the next View frame is presented, its canvas pixels (the presented
     // extent, B,G,R,A as a NavImage of that frame's generation) go to `done` on the GPU thread. Any thread; one at a
     // time.
@@ -461,12 +487,14 @@ private:
     };
     std::optional<PixelRequest> take_pixel_request();   // under mu_
     void serve_pixel(PixelRequest& r);
+    void serve_probe(uint64_t generation, const PictureArea& at);
     void end_pixel_requests();   // stop_ set, every waiting request answered with nullopt
     void guarded(const std::function<void()>& work);
     void run_job(Job& job);   // not const: a Batch lets go of its photo before it answers
     bool export_photo(const Job& job);   // true when the full pipeline rendered (show the screen again)
     void render_full(const RenderSettings& s);   // with the photo's stamp text
     void render_full(const RenderSettings& s, const MarksInputs& stamp);   // an Export's own
+    bool preview_too_small();   // drag_needs_full for the canvas now: a Drag is the full render
     void render_visible();   // settings_, only where the canvas shows the photo
     void whole_full();
     // a Drag's render (drag: the approximation on, P18-R13), and the warm-up's: the preview pipeline, not shown. lens_input: the preview
@@ -523,6 +551,12 @@ private:
     // The border's pieces and the overlay slots of generation `shown` on the GPU (made again after a set_overlay, another `shown` or
     // another border); nullptr: none
     const gpu::Buffer* upload_overlay(uint64_t shown, const std::shared_ptr<const BorderRing>& ring);
+    bool film_wipe_on() const { return view_.marks.wipe && view_.marks.wipe->film && settings_.has_film(); }
+    // Image Wipe of the photo against itself without its film: the full pipeline's film None output copied on the GPU, made again when the settings,
+    // the gamut or the size changed; a Drag keeps the last one. The film render may have gone for it: peeking_ is then on, and show() makes it again.
+    // false: none yet, or no room (said on the status line once)
+    bool film_wipe(FrameTimes& f);
+    bool upload_wipe();   // wipe_ is in Gpu::wipe; false: none, or no room (said on the status line once)
     bool ensure_before(FrameTimes& f);   // P11-R16: before_ holds the split's left side; false: no split this frame
     RenderSettings peek_settings() const;   // the screen's settings with film None
     bool peeking_ = false;       // the full pipeline holds the `\` picture (film None), not the screen's settings
@@ -564,10 +598,12 @@ private:
     const RenderEvents events_;
     const bool validate_;
 
-    std::mutex mu_;   // guards schedule_, monitor_req_, batch_free_, stop_, canvas_card_, inset_, overlay_, overlay_set_, capture_
+    std::mutex mu_;   // guards schedule_, monitor_req_, batch_free_, stop_, canvas_card_, inset_, overlay_, overlay_set_, wipe_, capture_, probe_, probe_due_
     std::condition_variable cv_;
     Schedule schedule_;
     std::deque<PixelRequest> pixel_requests_;   // pixel_at's, in order (guarded by mu_ as the rest)
+    std::optional<std::pair<uint64_t, PictureArea>> probe_;   // set_probe's
+    bool probe_due_ = false;   // it is to be read
     bool monitor_req_ = false;
     bool batch_free_ = false;   // drop_batches: the run's pipeline is to be freed
     bool lend_ = false;         // lend_screen
@@ -577,6 +613,7 @@ private:
     Overlay overlay_[2];         // by OverlaySlot
     uint64_t overlay_set_ = 0;   // set_overlay calls so far
     std::shared_ptr<const BorderRing> border_;   // set_border's, under mu_
+    std::shared_ptr<const WipePicture> wipe_;    // set_wipe_picture's, under mu_
     std::function<void(const NavImage&)> capture_;
     std::atomic<std::chrono::steady_clock::time_point> touched_{};   // touched()'s last
     std::atomic<bool> ready_{false}, finished_{false};
@@ -635,6 +672,8 @@ private:
         friend bool operator==(const BeforeKey&, const BeforeKey&) = default;
     };
     std::optional<BeforeKey> before_key_;
+    std::optional<BeforeKey> film_wipe_key_;   // what Gpu::film_wipe holds (that null: no room for it)
+    bool split_drawn_ = false;   // the last frame showed before_ left of the middle
     display::ScopePass last_scope_ = display::ScopePass::None;   // the last scope step's request
     ScopeEnds ends_;                            // P8-R32: the print's ends of ends_key_
     // the settings ends_ were measured for; empty: none (or a Load or a gamut change since)

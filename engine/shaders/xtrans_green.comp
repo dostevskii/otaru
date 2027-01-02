@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "xtrans.glsl"
+void main() {   // copy the tile and interpolate green in four directions
+    where();
+    if (row >= mrow || col >= mcol) return;
+    int o = row * p.W + col;
+    ivec3 v = un(image[o]);
+    int g[4] = int[4](v.g, v.g, v.g, v.g);
+    int f = fcol(row, col);
+    if (f != 1) {
+        int h = (row % 3 * 3 + col % 3) * 8;
+        #define G(k) un(image[o + (k)]).g
+        #define F(k) un(image[o + (k)])[f]
+        int c0 = 174 * (G(hexi[h + 1]) + G(hexi[h])) - 46 * (G(2 * hexi[h + 1]) + G(2 * hexi[h]));
+        int c1 = 223 * G(hexi[h + 3]) + G(hexi[h + 2]) * 33 + 92 * (v[f] - F(-hexi[h + 2]));
+        int c2 = 164 * G(hexi[h + 4]) + 92 * G(-2 * hexi[h + 4]) + 33 * (2 * v[f] - F(3 * hexi[h + 4]) - F(-3 * hexi[h + 4]));
+        int c3 = 164 * G(hexi[h + 5]) + 92 * G(-2 * hexi[h + 5]) + 33 * (2 * v[f] - F(3 * hexi[h + 5]) - F(-3 * hexi[h + 5]));
+        int hi = int(image[o].y >> 16), e = (row - p.sgrow) % 3 == 0 ? 1 : 0;
+        g[0 ^ e] = lim(c0 >> 8, v.g, hi); g[1 ^ e] = lim(c1 >> 8, v.g, hi); g[2 ^ e] = lim(c2 >> 8, v.g, hi); g[3 ^ e] = lim(c3 >> 8, v.g, hi);
+    }
+    for (int d = 0; d < 4; d++) rgb[at(d)] = pk(ivec3(v.r, g[d], v.b));
+}

@@ -106,6 +106,42 @@ int main() {
                 p.read_output(got);
                 CHECK(differ({0, 0, kW, kH}).first == 0 && !p.area_used());
             }
+            {   // the camera mist's result is kept through an area drag (KM): the frames after the first run no mist, the bits stay the fresh
+                // render's; what comes before the mist makes it again; the Release uses it and frees it
+                RenderSettings s;
+                s.auto_exposure = false;
+                s.mist.active = true;
+                Pipeline p(ctx, baked);
+                p.configure(s);
+                p.set_input(in, kW, kH);
+                p.render_gpu(kPx);
+                const auto frame = [&](const char* name, std::optional<Rect> area, bool mist_runs) {
+                    fresh(s);
+                    p.configure(s);
+                    p.set_drag_area(area);
+                    ctx.set_profiling(true);
+                    ctx.take_profile();
+                    p.render_gpu(kPx);
+                    bool mist = false;
+                    for (const auto& r : ctx.take_profile()) mist = mist || r.label.starts_with("expose/mist");
+                    ctx.set_profiling(false);
+                    p.read_output(got);
+                    const size_t bad = differ(area.value_or(Rect{0, 0, kW, kH})).first;
+                    std::printf("keeps the mist: %-28s mist %d differ inside %zu device bytes %llu\n", name, mist, bad,
+                                static_cast<unsigned long long>(ctx.counters().device_bytes));
+                    CHECK_EQ(bad, size_t(0));
+                    CHECK(mist == mist_runs);
+                };
+                s.halation_amount = 0.9, frame("first frame", areas[0], true);
+                s.halation_amount = 0.8, frame("halation", areas[0], false);
+                s.halation_spatial_scale = 1.2, frame("halation size, another area", areas[1], false);
+                s.mist.strength = 0.8, frame("mist strength", areas[1], true);
+                s.halation_amount = 0.6, frame("halation again", areas[1], false);
+                const uint64_t held = ctx.counters().device_bytes;
+                s.halation_amount = 0.5, frame("Release", std::nullopt, false);
+                CHECK_EQ(ctx.counters().device_bytes, held - uint64_t(kW) * kH * 12);
+                s.halation_amount = 0.4, frame("a whole render after it", std::nullopt, true);
+            }
         }
         CHECK_EQ(ctx.validation_errors(), 0u);
     } catch (const std::exception& e) {

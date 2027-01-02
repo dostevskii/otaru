@@ -22,7 +22,7 @@
  This file is LibRaw 0.22.0's src/demosaic/xtrans_demosaic.cpp (SHA-256
  5e9be038347f61f4d29c81ab2e2c76854797a51e3ef9d856b0fa2ba441edbea7), modified by
  OTARU and still under LibRaw's licences above (LGPL-2.1 or CDDL-1.0).
- cmake/LibRaw.cmake builds this copy in place of the original. Three changes:
+ cmake/LibRaw.cmake builds this copy in place of the original. Four changes:
  1. The include below names "internal/dcraw_defs.h" from LibRaw's root (this
     copy lives outside LibRaw's tree), and <vector> is included.
  2. xtrans_interpolate runs its tiles in a fixed order (see "OTARU" below), so
@@ -35,7 +35,10 @@
     expressions; buffers are per tile of a wave, not per thread, with one
     CIELab plane per direction. Still bit-identical, and faster than the
     original's parallel bands.
+ 4. 2026-12-30 (plan 37 task 4): the tiles are first offered to the graphics card
+    (engine/xtrans.cpp, the same bits); the CPU does them when it says no.
 */
+#include "../../engine/xtrans.hpp"
 #include "internal/dcraw_defs.h"
 #include <vector>
 
@@ -220,6 +223,16 @@ void LibRaw::xtrans_interpolate(int passes)
       if (wave - 2 * band >= 0 && wave - 2 * band < ncols)
         k++;
     maxk = MAX(maxk, k);
+  }
+  if (passes == 3 && otaru::xtrans_card)
+  {
+    const otaru::XtransJob job = {image, width, height, sgrow, sgcol, nbands, ncols, maxk, &allhex[0][0][0][0],
+                                  &xtrans[0][0], &tls->ahd_data.xyz_cam[0][0], tls->ahd_data.cbrt};
+    if (otaru::xtrans_card(job))
+    {
+      border_interpolate(8);
+      return;
+    }
   }
   const size_t T2 = size_t(LIBRAW_AHD_TILE) * LIBRAW_AHD_TILE;
   /* per tile of a wave: rgb (ndir * 6), CIELab per direction (ndir * 6), drv (ndir * 4), homo (ndir) */

@@ -1,9 +1,14 @@
 // app_view: panning the 100 % view (plan 7 task 3), the Navigator's visible rectangle and click (task 8, P7-R14), the
 // image point under the mouse and the canvas cursor (plan 8 task 7, P8-R9), click to zoom anchored under the mouse
 // (task 12, P8-R20), 300 % (plan 8 task 16, P8-R28). Pure: an image of 4256x2848 on a 2000x1200 canvas (device px).
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <iterator>
 #include <optional>
+#include <utility>
 
+#include "app/marks.hpp"
 #include "app/view.hpp"
 #include "display/canvas.hpp"
 #include "tests/check.hpp"
@@ -158,6 +163,42 @@ int main() {
     const ViewState e3 = centre_on(f3, 10, 10, 4256, 2848, 2000, 1200);   // the top-left end at 300 %
     CHECK(e3.zoom == 3 && std::abs(e3.centre_x - 1000.0 / 3) <= 1e-9 && std::abs(e3.centre_y - 200) <= 1e-9);
 
+    // Spec item 154: the menu's levels by their percent and back; under 100 % the photo is made smaller, and one the canvas is larger than is centred.
+    for (const ZoomLevel& l : kZoomLevels) CHECK(zoom_percent(l.zoom) == l.percent && zoom_level(l.percent) == l.zoom);
+    CHECK(std::size(kZoomLevels) == 12 && !zoom_level(250) && !zoom_level(0) && zoom_percent(0.456) == 46);
+    {
+        ViewState v;
+        v.zoom = *zoom_level(6);
+        v = centre_on(v, 100, 100, 4256, 2848, 2000, 1200);
+        const otaru::display::CanvasView six = otaru::display::one_to_one_view(4256, 2848, 2000, 1200, v.centre_x, v.centre_y, v.zoom);
+        CHECK(six.scale == 16 && six.ox == (4256 - 2000 * 16) / 2.0 && six.oy == (2848 - 1200 * 16) / 2.0);
+        check_rect(visible_rect(v, 4256, 2848, 2000, 1200), 0, 0, 4256, 2848);
+        const std::optional<ImagePoint> mid = image_at(v, 1000, 600, 4256, 2848, 2000, 1200);
+        CHECK(mid && mid->x == 2128 && mid->y == 1424 && !image_at(v, 860, 600, 4256, 2848, 2000, 1200));   // 266 device px wide
+    }
+    // Fill: the picture covers the canvas on both axes and just fits on one, wider and higher than it, the centre kept and clamped.
+    for (const auto& [w, h] : {std::pair{4256, 2848}, std::pair{2848, 4256}, std::pair{300, 200}}) {
+        ViewState v;
+        v.centre_x = w, v.centre_y = h / 2.0;
+        v = fill_view(v, w, h, 2000, 1200);
+        CHECK(v.one_to_one && v.fill && std::abs(std::min(w * v.zoom - 2000, h * v.zoom - 1200)) <= 1e-9);
+        const ImageRect r = visible_rect(v, w, h, 2000, 1200);
+        CHECK(std::abs(r.w * v.zoom - 2000) <= 1e-6 && std::abs(r.h * v.zoom - 1200) <= 1e-6 && r.x + r.w <= w + 1e-9);
+        for (const auto& [x, y] : {std::pair{0, 0}, std::pair{1999, 1199}, std::pair{0, 1199}, std::pair{1999, 0}})
+            CHECK(image_at(v, x, y, w, h, 2000, 1200).has_value());   // no letterbox at any corner
+    }
+    CHECK(!fill_view({}, 0, 0, 2000, 1200).one_to_one && !fill_view({}, 4256, 2848, 0, 0).one_to_one);
+    // A drag is the full render only where the 3000 px preview would be enlarged.
+    {
+        ViewState v;
+        CHECK(!drag_needs_full(v, 6000, 3000));   // fitted
+        v.one_to_one = true;
+        for (const auto& [zoom, full] : {std::pair{1.0 / 16, false}, std::pair{0.5, false}, std::pair{2.0 / 3, true}, std::pair{1.0, true}, std::pair{3.0, true}}) {
+            v.zoom = zoom;
+            CHECK(drag_needs_full(v, 6000, 3000) == full);
+        }
+    }
+
     // 12.7's cursor table: fitted, the magnifier over the image and the arrow off it; at 100 % the hand, closed while
     // dragging.
     CHECK(canvas_cursor(false, true, false) == CanvasCursor::ZoomIn);
@@ -200,8 +241,57 @@ int main() {
         CHECK(!pick_pixel(fit, 5, 600, iw, ih, cw, ch, 0, iw, ih));
         CHECK(!pick_pixel(fit, 1000, 5, iw, ih, cw, ch, 13, iw, ih));
         CHECK(!pick_pixel(fit, 1000, 600, iw, ih, cw, ch, 0, 0, 100));
+        // the RGB readout: the image pixels one device pixel covers: at 100 % the one under it, at 300 % too, fitted as many as the scale
+        CHECK((pixels_in(0.25, 0.75, 4) == std::array{1, 3}));
+        CHECK((pixels_in(0.30, 0.31, 10) == std::array{3, 4}));   // no centre inside: the pixel that holds it
+        CHECK((pixels_in(0.999, 1.001, 10) == std::array{9, 10}));
+        for (const ViewState& v : {z1, z3}) {
+            const std::optional<ImagePoint> under = image_at(v, 1000.5, 600.5, iw, ih, cw, ch, 0);
+            const std::optional<PictureArea> area = area_at(v, 1000.7, 600.2, iw, ih, cw, ch, 0);
+            CHECK(under && area && (pixels_in(area->x0, area->x1, iw) == std::array{int(under->x), int(under->x) + 1}) &&
+                  (pixels_in(area->y0, area->y1, ih) == std::array{int(under->y), int(under->y) + 1}));
+        }
+        const std::optional<PictureArea> wide = area_at(fit, 1000, 600, iw, ih, cw, ch, 13);
+        const double scale = otaru::display::fit_view(iw, ih, cw, ch, 13).scale;
+        CHECK(wide && std::abs((wide->x1 - wide->x0) * iw - scale) < 1e-9 && std::abs((wide->y1 - wide->y0) * ih - scale) < 1e-9);
+        CHECK(!area_at(fit, 1000, 5, iw, ih, cw, ch, 13));
         const std::optional<PickPixel> edge = pick_pixel(z3, 1999, 1199, iw, ih, cw, ch, 0, iw / 2, ih / 2);
         CHECK(edge && edge->x < iw / 2 && edge->y < ih / 2);
+    }
+    // Image Wipe (owner 2027-01-01): the line goes with the hand, past the edge it comes in again with A and B changed, without a jump
+    {
+        const otaru::display::CanvasRect area{100, 50, 800, 400};
+        const auto b_at = [&](const Wipe& w, double x, double y) {   // B's share of the pixel
+            const std::array<float, 3> s = wipe_share(w, area);
+            return std::clamp(s[0] * x + s[1] * y + s[2], 0.0, 1.0);
+        };
+        Wipe w;
+        CHECK(b_at(w, 499, 200) == 0 && b_at(w, 501, 200) == 1);   // A left of the middle, B right of it
+        w.pos = wipe_drag(w, 200, 999, area);                      // 200 px to the right, whatever up or down
+        CHECK_EQ(w.pos, 0.75);
+        CHECK(b_at(w, 699, 200) == 0 && b_at(w, 701, 200) == 1);
+        w.pos = wipe_drag(w, 400, 0, area);                        // over the right edge: in again from the left, B before it
+        CHECK_EQ(w.pos, 1.25);
+        CHECK(b_at(w, 299, 200) == 1 && b_at(w, 301, 200) == 0);
+        CHECK_EQ(wipe_drag(w, 1600, 0, area), 1.25);               // once round
+        CHECK_EQ(wipe_drag(Wipe{WipeKind::Horizontal, 0.25}, -400, 0, area), 1.75);
+        for (const WipeKind k : {WipeKind::Horizontal, WipeKind::Vertical, WipeKind::Diagonal, WipeKind::Mix})
+            for (const double edge : {1.0, 2.0})   // the same picture on both sides of the turn
+                for (const double x : {110.5, 480.5, 889.5})
+                    for (const double y : {60.5, 250.5, 439.5})
+                        CHECK(std::abs(b_at({k, edge - 1e-9}, x, y) - b_at({k, edge == 2 ? 0.0 : 1.0}, x, y)) < 1e-3);
+        const Wipe down{WipeKind::Vertical, 0.5}, slant{WipeKind::Diagonal, 0.5}, mix{WipeKind::Mix, 0.25};
+        CHECK(b_at(down, 300, 249) == 0 && b_at(down, 300, 251) == 1);
+        CHECK_EQ(wipe_drag(down, 999, 100, area), 0.75);
+        CHECK(b_at(slant, 300, 449 - 3) == 0 && b_at(slant, 300, 450 + 3) == 1 && b_at(slant, 503, 250) == 1 && b_at(slant, 497, 250) == 0);
+        CHECK_EQ(b_at(mix, 300, 300), 0.75);
+        // B of another shape is fitted for itself and the area holds both; zoomed, the same share of it is in the middle
+        ViewState v;
+        const otaru::display::CanvasRect both = wipe_area(v, 3000, 2000, 2000, 3000, 1200, 800, {});
+        CHECK(both.x == 0 && both.y == 0 && both.w == 1200 && both.h == 800);
+        v.one_to_one = true, v.centre_x = 750, v.centre_y = 1500;
+        const ViewState bv = wipe_view(v, 3000, 2000, 2000, 3000);
+        CHECK(bv.centre_x == 500 && bv.centre_y == 2250 && bv.zoom == v.zoom);
     }
     return check_result();
 }

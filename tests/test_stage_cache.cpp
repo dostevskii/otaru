@@ -6,7 +6,7 @@
 // research's table 6.2 lists without CPU work and as a push or per-render constant records no GPU work. The exception
 // in that table is grain_uniformity_offset (StochasticDigest::uniformity): it lives in the grain table, which configure() uploads (step 22, grain_uniformity_offset_change).
 // Plan 15 task 4 (P15-R7): the light leak and the date stamp (and its text, set_stamp_text) are in K1's key; an exposure
-// change with the light on still goes from K1. The light's table is uploaded by the render when it changes (one more submit).
+// change with the leak on still goes from K1 (with the date on it restarts: the date does not follow the exposure). The light's table is uploaded by the render when it changes (one more submit).
 // Oracle-free.
 #include "check.hpp"
 #include "scene.hpp"
@@ -98,7 +98,7 @@ int main() {
                 // does a changed light table (P15-R7)
                 // (P23b-R4: each full-size mist is its own submit too)
                 const uint64_t mists = uint64_t(s.mist.active) + uint64_t(s.enlarger_mist.active);
-                CHECK(mist_build || submits == 1 ||
+                CHECK(kMac || mist_build || submits == 1 ||   // a profiled Mac submits every command
                       (submits <= 1 + mists + uint64_t(s.boost_ev != 0 || light_upload) && submits >= 2));
                 pipe.read_output(out);
                 const uint64_t got = fnv1a64(out);
@@ -210,7 +210,7 @@ int main() {
             run("leak amount 2", [](RenderSettings& r) { r.marks.leak.amount = 2; }, Path::Full, true);
             run("stamp on, no text", [](RenderSettings& r) { r.marks.stamp.active = true; }, Path::K2, true);
             run("stamp text", [&](RenderSettings&) { stamp = "'26 11 29"; }, Path::Full, true);
-            run("stamp then exposure", [](RenderSettings& r) { r.exposure_ev = 0.45; }, Path::K1, true);
+            run("stamp then exposure", [](RenderSettings& r) { r.exposure_ev = 0.45; }, Path::Full, true);   // the date does not follow the exposure
             run("stamp text again", keep, Path::K2, true);
             run("marks off", [](RenderSettings& r) { r.marks = {}; }, Path::Full, true);
             // plan 10's inputs (plan 10 final review, Important 1); the Tone Curve stays on from here
@@ -297,7 +297,10 @@ int main() {
                     return submits;
                 };
                 km("km_fill", [](RenderSettings& r) { r.halation_amount = 0.5; }, true);
-                CHECK(km("km_hit_halation", [](RenderSettings& r) { r.halation_amount = 0.7; }, false) == 1);
+                {
+                    const uint64_t n = km("km_hit_halation", [](RenderSettings& r) { r.halation_amount = 0.7; }, false);
+                    CHECK(kMac || n == 1);
+                }
                 km("km_hit_lens_blur", [](RenderSettings& r) { r.lens_blur_um = 5; }, false);
                 km("km_miss_wb_temperature_k", [](RenderSettings& r) {
                     r.wb_custom = true;
@@ -305,7 +308,7 @@ int main() {
                 }, true);
                 km("km_miss_mist_strength", [](RenderSettings& r) { r.mist.strength = 0.6; }, true);
                 km("km_miss_film", [](RenderSettings& r) { r.film = "kodak_gold_200"; }, true);
-                km("km_miss_leak", [](RenderSettings& r) { r.marks.leak = {true, "auto", 1.0, 1.0, 9}; }, true);
+                km("km_hit_leak", [](RenderSettings& r) { r.marks.leak = {true, "auto", 1.0, 1.0, 9}; }, false);   // the light comes after the mist (spec item 158)
                 km("km_miss_input", [&](RenderSettings&) {
                     qin = &b;
                     q.set_input(b, kW, kH, xy);

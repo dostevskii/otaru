@@ -1527,8 +1527,13 @@ int selftest_transform(const Options& o) {
         if (again.empty()) {
             if (w->photo() != PA.path) open_at(ia);
             loaded();
-            const std::optional<Full> after_open = next_full(fulls_at_close, JobKind::Load);
+            std::optional<Full> after_open = next_full(fulls_at_close, JobKind::Load);
             wait_idle();
+            {   // the last Load: the window may have opened and rendered b first (a Mac does)
+                std::lock_guard lk(mu);
+                for (size_t i = fulls_at_close; i < fulls.size(); ++i)
+                    if (fulls[i].kind == JobKind::Load) after_open = fulls[i];
+            }
             bool same = H().steps() == final_steps.size() && H().position() == final_pos;
             for (size_t k = 0; same && k < final_steps.size(); ++k)
                 same = H().step(k).settings == final_steps[k] && H().step(k).control == final_controls[k] && w->history_list()->text(k + 1) == final_rows[k];

@@ -36,6 +36,7 @@
 #include "app/strings.hpp"   // narrow
 #include "engine/settings_json.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -59,7 +60,7 @@ Json json_of(const fs::path& f) { return Json::parse(bytes_of(f)); }
 std::map<std::wstring, std::string> catalog_files(const fs::path& d) {
     std::map<std::wstring, std::string> out;
     for (const auto& e : fs::recursive_directory_iterator(d))
-        if (e.is_regular_file() && e.path().extension() != L".lock") out[fs::relative(e.path(), d).native()] = bytes_of(e.path());
+        if (e.is_regular_file() && e.path().extension() != L".lock") out[e.path().lexically_relative(d).wstring()] = bytes_of(e.path());
     return out;
 }
 // The photo folder: every entry (files and folders), a file's bytes and write time
@@ -67,8 +68,8 @@ std::map<std::wstring, std::string> photo_tree(const fs::path& d) {
     std::map<std::wstring, std::string> out;
     for (const auto& e : fs::recursive_directory_iterator(d)) {
         std::string v = "dir";
-        if (e.is_regular_file()) v = bytes_of(e.path()) + "|" + std::to_string(fs::last_write_time(e.path()).time_since_epoch().count());
-        out[fs::relative(e.path(), d).native()] = v;
+        if (e.is_regular_file()) v = bytes_of(e.path()) + "|" + std::to_string(static_cast<long long>(fs::last_write_time(e.path()).time_since_epoch().count()));
+        out[e.path().lexically_relative(d).wstring()] = v;
     }
     return out;
 }
@@ -340,7 +341,7 @@ void test_metadata_rekey(const fs::path& root) {
     PhotoMetadata m;
     m.keywords = {L"Kyoto"};
     m.fields[size_t(MetaField::Title)] = L"Gate";
-    const fs::path a = L"C:\\x\\A\\m.ARW", b = L"C:\\x\\B\\m.ARW", c = L"C:\\x\\A\\n.ARW";
+    const fs::path a = here(L"C:\\x\\A\\m.ARW"), b = here(L"C:\\x\\B\\m.ARW"), c = here(L"C:\\x\\A\\n.ARW");
     s.set({{a, m}, {c, m}});
     s.rekey({{a, b}});
     CHECK(s.get(b) == m);
@@ -368,7 +369,7 @@ void test_metadata_rekey(const fs::path& root) {
 void test_collections_rekey(const fs::path& root) {
     const fs::path file = root / L"collections" / L"collections.json";
     CollectionStore s(file);
-    const PhotoRef a{L"C:\\x\\A\\c.ARW", 1, 1}, d{L"C:\\x\\A\\d.ARW", 1, 1}, b{L"C:\\x\\B\\c.ARW", 1, 1};
+    const PhotoRef a{here(L"C:\\x\\A\\c.ARW"), 1, 1}, d{here(L"C:\\x\\A\\d.ARW"), 1, 1}, b{here(L"C:\\x\\B\\c.ARW"), 1, 1};
     const uint64_t plain = s.create(L"Trip", {member_path(d), member_path(a), member_path(copy_of(a, 2))});
     SmartRules rules;
     rules.rules.push_back(SmartRule{RuleField::Keyword, RuleOp::Contains, L"Kyoto"});
@@ -394,7 +395,7 @@ void test_collections_rekey(const fs::path& root) {
 
 void test_last_import_rekey(const fs::path& root) {
     const fs::path file = root / L"last_import" / L"last_import.json";
-    const PhotoRef a{L"C:\\x\\A\\i.ARW", 1, 1}, d{L"C:\\x\\A\\k.ARW", 1, 1}, b{L"C:\\x\\B\\i.ARW", 1, 1};
+    const PhotoRef a{here(L"C:\\x\\A\\i.ARW"), 1, 1}, d{here(L"C:\\x\\A\\k.ARW"), 1, 1}, b{here(L"C:\\x\\B\\i.ARW"), 1, 1};
     write_last_import(file, {a, copy_of(a, 1), d});
     rekey_last_import(file, {{member_path(a), member_path(b)}, {member_path(copy_of(a, 1)), member_path(copy_of(b, 1))}});
     CHECK(read_last_import(file) == (std::vector<fs::path>{member_path(b), member_path(copy_of(b, 1)), member_path(d)}));
@@ -617,8 +618,8 @@ void test_check_preconditions(const fs::path& root) {
     std::vector<RelinkMatch> matches;
     std::map<std::wstring, PhotoRef> to;
     for (const PhotoRef& a : {ok, rec, listed, md, col, gone, unlisted}) {
-        to[a.path.filename().native()] = f.move(a, L"B");
-        matches.push_back({a, to[a.path.filename().native()], false});
+        to[a.path.filename().wstring()] = f.move(a, L"B");
+        matches.push_back({a, to[a.path.filename().wstring()], false});
     }
     f.edits->save(record(to[L"rec.ARW"]));
     f.edits->flush();
@@ -883,7 +884,7 @@ void test_caches_rename(const fs::path& root) {
     const fs::path outside = root / L"caches" / L"outside.jpg";
     put(previews / L"aa" / L"1111.jpg", "thumb");
     put(previews / L"film" / L"cc" / L"2222.jpg", "film");
-    put(previews / L"standard" / L"dd" / L"3333_x.jxl", "standard");
+    put(previews / L"standard" / L"dd" / L"3333_x.otp", "standard");
     put(previews / L"aa" / L"4444.jpg", "old");
     put(previews / L"bb" / L"5555.jpg", "there already");
     put(previews / L"aa" / L"6666.jpg", "stays");
@@ -891,7 +892,7 @@ void test_caches_rename(const fs::path& root) {
     const size_t n = rename_caches(previews, {
         {previews / L"aa" / L"1111.jpg", previews / L"ee" / L"9999.jpg"},   // C6: a 2-character folder that is not there yet
         {previews / L"film" / L"cc" / L"2222.jpg", previews / L"film" / L"ff" / L"8888.jpg"},
-        {previews / L"standard" / L"dd" / L"3333_x.jxl", previews / L"standard" / L"dd" / L"7777_y.jxl"},
+        {previews / L"standard" / L"dd" / L"3333_x.otp", previews / L"standard" / L"dd" / L"7777_y.otp"},
         {previews / L"aa" / L"4444.jpg", previews / L"bb" / L"5555.jpg"},   // the new name is there: skipped
         {previews / L"aa" / L"0000.jpg", previews / L"aa" / L"0001.jpg"},   // no old file
         {outside, previews / L"aa" / L"out.jpg"},                           // outside previews
@@ -901,7 +902,7 @@ void test_caches_rename(const fs::path& root) {
     CHECK(n == 3);
     CHECK(bytes_of(previews / L"ee" / L"9999.jpg") == "thumb" && !fs::exists(previews / L"aa" / L"1111.jpg"));
     CHECK(bytes_of(previews / L"film" / L"ff" / L"8888.jpg") == "film");
-    CHECK(bytes_of(previews / L"standard" / L"dd" / L"7777_y.jxl") == "standard");
+    CHECK(bytes_of(previews / L"standard" / L"dd" / L"7777_y.otp") == "standard");
     CHECK(bytes_of(previews / L"aa" / L"4444.jpg") == "old" && bytes_of(previews / L"bb" / L"5555.jpg") == "there already");
     CHECK(bytes_of(outside) == "outside" && !fs::exists(previews / L"aa" / L"out.jpg"));
     CHECK(bytes_of(previews / L"aa" / L"6666.jpg") == "stays");
@@ -1434,17 +1435,17 @@ void test_cache_moves_rules(const fs::path& root) {
     };
     put(previews / (photo_key(from) + ".jpg"), "thumb");
     put(film_file(from), "film");
-    put(standard_file(from, photo_id(from), "_800x600_400x300.jxl"), "standard");
-    put(standard_file(from, photo_id(from) + 1, "_800x600_400x300.jxl"), "another tag");   // another tag: stays (the prune removes it)
+    put(standard_file(from, photo_id(from), "_800x600_400x300.otp"), "standard");
+    put(standard_file(from, photo_id(from) + 1, "_800x600_400x300.otp"), "another tag");   // another tag: stays (the prune removes it)
     // size and time equal, a record: the thumbnail, the film thumbnail and the one Standard Preview of the right tag
     auto moves = cache_moves({from, to, false}, previews, rec, false, OutputGamut::Oklch, stamp);
     CHECK(moves.size() == 3);
     CHECK(rename_caches(previews, moves) == 3);
     CHECK(bytes_of(previews / (photo_key(to) + ".jpg")) == "thumb" && !fs::exists(previews / (photo_key(from) + ".jpg")));
     CHECK(bytes_of(film_file(to)) == "film" && !fs::exists(film_file(from)));
-    CHECK(bytes_of(standard_file(to, photo_id(to), "_800x600_400x300.jxl")) == "standard");   // named for the new photo and its own tag
-    CHECK(!fs::exists(standard_file(from, photo_id(from), "_800x600_400x300.jxl")));
-    CHECK(bytes_of(standard_file(from, photo_id(from) + 1, "_800x600_400x300.jxl")) == "another tag");
+    CHECK(bytes_of(standard_file(to, photo_id(to), "_800x600_400x300.otp")) == "standard");   // named for the new photo and its own tag
+    CHECK(!fs::exists(standard_file(from, photo_id(from), "_800x600_400x300.otp")));
+    CHECK(bytes_of(standard_file(from, photo_id(from) + 1, "_800x600_400x300.otp")) == "another tag");
     // no record: the grid thumbnail only (N4)
     const PhotoRef from2{L"C:\\x\\A\\k2.ARW", 1000, 1700000000000}, to2{L"C:\\x\\B\\k2.ARW", 1000, 1700000000000};
     moves = cache_moves({from2, to2, false}, previews, std::nullopt, false, OutputGamut::Oklch, stamp);

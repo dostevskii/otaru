@@ -23,6 +23,7 @@
 #include "app/film_key.hpp"
 #include "app/film_store.hpp"
 #include "app/library.hpp"
+#include "app/preview_codec.hpp"
 #include "app/standard_store.hpp"
 #include "tests/check.hpp"
 
@@ -85,7 +86,7 @@ void test_roundtrip(const fs::path& dir) {
         CHECK(wait_written(st, id, tag));
         const fs::path f = st.find(id);
         CHECK_EQ(f.parent_path().filename().string(), std::string("ab"));
-        CHECK_EQ(f.filename().string(), std::string("ab12cd34ef567890_1122334455667788_1040x730_1000x700.jxl"));
+        CHECK_EQ(f.filename().string(), std::string("ab12cd34ef567890_1122334455667788_1040x730_1000x700.otp"));
         CHECK(st.bytes() > 0);
         const auto out = st.read(id, tag, 1000, 700);
         CHECK(out.has_value());
@@ -112,7 +113,7 @@ void test_roundtrip(const fs::path& dir) {
             }
         }
     }
-    for (const auto& f : all_files(dir)) CHECK_EQ(f.extension().string(), std::string(".jxl"));   // no temp left
+    for (const auto& f : all_files(dir)) CHECK_EQ(f.extension().string(), std::string(".otp"));   // no temp left
 }
 
 void test_key_changes() {
@@ -280,10 +281,14 @@ void test_junction_not_entered(const fs::path& dir) {
     const fs::path cache = dir / "cache", other = dir / "other", link = cache / "60";
     fs::create_directories(cache / "61");
     fs::create_directories(other);
-    for (const char* n : {"mine.png", "mine.tmp", "mine.jxl"}) std::ofstream(other / n) << std::string(5000, 'x');
+    for (const char* n : {"mine.png", "mine.tmp", "mine.jxl", "mine.otp"}) std::ofstream(other / n) << std::string(5000, 'x');
     std::ofstream(cache / "61" / "old.png") << "x";
+#ifdef _WIN32
     const auto native = [](const fs::path& p) { return QDir::toNativeSeparators(QString::fromStdWString(p.wstring())); };
     CHECK(QProcess::execute(QStringLiteral("cmd.exe"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), native(link), native(other)}) == 0);
+#else
+    fs::create_directory_symlink(other, link);
+#endif
     CHECK(is_link(link) && !is_link(cache / "61"));
     {
         StandardStore st(cache, 1000);   // the folder behind the link alone is over this limit
@@ -291,7 +296,7 @@ void test_junction_not_entered(const fs::path& dir) {
         for (int i = 0; i < 1000 && fs::exists(cache / "61" / "old.png"); ++i) std::this_thread::sleep_for(10ms);
     }
     CHECK(!fs::exists(cache / "61" / "old.png"));
-    for (const char* n : {"mine.png", "mine.tmp", "mine.jxl"}) CHECK(fs::exists(other / n));
+    for (const char* n : {"mine.png", "mine.tmp", "mine.jxl", "mine.otp"}) CHECK(fs::exists(other / n));
     std::error_code ec;
     fs::remove(link, ec);   // the junction itself
     CHECK(!fs::exists(link) && fs::exists(other));
@@ -311,7 +316,7 @@ void test_async_latest(const fs::path& dir) {
 
 // plan 22c (R1, Review Focus 1): every pixel comes back as it went: random noise over the whole byte range at a Fit size, a smooth gradient,
 // 1 x 1 and an odd width
-void test_jxl_roundtrip_exact(const fs::path& dir) {
+void test_roundtrip_exact(const fs::path& dir) {
     const auto make = [](int w, int h, bool noise) {
         StandardPicture p;
         p.width = w;
@@ -351,14 +356,14 @@ void test_jxl_roundtrip_exact(const fs::path& dir) {
             CHECK_EQ(out->img_h, c.h * 2);
             CHECK(out->bgra == in.bgra);   // alpha too: 255 in, 255 out
         }
-        std::fprintf(stderr, "jxl_roundtrip_exact: %dx%d %s file %llu bytes, write %.0f ms (with the wait), read %.0f ms\n", c.w, c.h, c.noise ? "noise" : "gradient",
+        std::fprintf(stderr, "roundtrip_exact: %dx%d %s file %llu bytes, write %.0f ms (with the wait), read %.0f ms\n", c.w, c.h, c.noise ? "noise" : "gradient",
                      static_cast<unsigned long long>(st.find(id).empty() ? 0 : fs::file_size(st.find(id))), write_ms, read_ms);
         ++id;
     }
 }
 
-// R1: a .jxl cut by a few bytes or to a third is refused and deleted
-void test_truncated_jxl_dropped(const fs::path& dir) {
+// R1: a file cut by a few bytes or to a third is refused and deleted
+void test_truncated_dropped(const fs::path& dir) {
     StandardStore st(dir);
     for (const int cut : {8, 3}) {   // 8: the last 8 bytes off; 3: a third left
         const uint64_t id = 0x7100000000000000ull + uint64_t(cut), tag = 9;
@@ -373,6 +378,30 @@ void test_truncated_jxl_dropped(const fs::path& dir) {
     }
 }
 
+// plan 37: a file with changed bytes is refused or gives some picture of the right size; it never reads or writes outside
+void test_changed_bytes() {
+    const StandardPicture in = picture(301, 130, 3);
+    const std::vector<uint8_t> good = encode_preview(in.bgra, 301, 130);
+    CHECK(decode_preview(good, 301, 130) == in.bgra);
+    uint32_t r = 24680u;
+    const auto next = [&] { return (r = r * 1664525u + 1013904223u) >> 8; };
+    int refused = 0;
+    for (int i = 0; i < 3000; ++i) {
+        std::vector<uint8_t> bad = good;
+        const size_t range = i % 3 == 0 ? 60 : bad.size();   // the header and the lengths, or anywhere
+        if (i % 7 == 0) std::fill(bad.begin() + std::ptrdiff_t(next() % bad.size()), bad.end(), uint8_t(i % 2 ? 0 : 255));   // endless zeros or ones
+        else for (int n = 1 + i % 4; n > 0; --n) bad[next() % range] ^= uint8_t(1 + next() % 255);
+        if (i % 11 == 0) bad.resize(next() % bad.size());
+        try {
+            CHECK_EQ(decode_preview(std::move(bad), 301, 130).size(), in.bgra.size());
+        } catch (const std::runtime_error&) {
+            ++refused;
+        }
+    }
+    std::fprintf(stderr, "changed_bytes: %d of 3000 refused\n", refused);
+    CHECK(refused > 1000);
+}
+
 // R1: the decoded size must be the size in the file's name; a file whose name says another size is refused and deleted
 void test_size_mismatch_dropped(const fs::path& dir) {
     const uint64_t id = 0x7200000000000001ull, tag = 4;
@@ -381,14 +410,14 @@ void test_size_mismatch_dropped(const fs::path& dir) {
     CHECK(wait_written(st, id, tag));
     const fs::path f = st.find(id);
     const std::string name = f.filename().string();
-    const fs::path lying = f.parent_path() / (name.substr(0, name.size() - std::string("300x200.jxl").size()) + "301x200.jxl");
+    const fs::path lying = f.parent_path() / (name.substr(0, name.size() - std::string("300x200.otp").size()) + "301x200.otp");
     fs::rename(f, lying);
     CHECK(!st.read(id, tag, 301, 200));
     CHECK(!fs::exists(lying));
     CHECK(st.find(id).empty());
 }
 
-// R2: the writer's start takes away the PNG files of plan 22 and stale temp files; the .jxl files stay
+// R2: the writer's start takes away the older versions' PNG and JPEG XL files and stale temp files; the .otp files stay
 void test_png_swept_at_start(const fs::path& dir) {
     const uint64_t id = 0x7300000000000001ull;
     {
@@ -398,18 +427,19 @@ void test_png_swept_at_start(const fs::path& dir) {
     }
     const fs::path png = dir / "73" / "7300000000000002_0000000000000002_104x78_64x48.png";
     std::ofstream(png, std::ios::binary) << "not really a png";
+    std::ofstream(dir / "73" / "7300000000000004_0000000000000002_104x78_64x48.jxl", std::ios::binary) << "an older version's";
     std::ofstream(dir / "73" / "7300000000000003.4.tmp") << "stale";
     CHECK(fs::exists(png));
     StandardStore st(dir);
     bool left = true;
     for (int i = 0; i < 1000 && left; ++i) {
         left = false;
-        for (const auto& f : all_files(dir)) left = left || f.extension() != ".jxl";
+        for (const auto& f : all_files(dir)) left = left || f.extension() != ".otp";
         if (left) std::this_thread::sleep_for(10ms);
     }
     CHECK(!left);
     CHECK(!fs::exists(png));
-    CHECK(st.read(id, 2, 64, 48));   // the .jxl stays
+    CHECK(st.read(id, 2, 64, 48));   // the .otp stays
     CHECK(st.find(0x7300000000000002ull).empty());
 }
 
@@ -466,8 +496,9 @@ int main(int argc, char** argv) {
     test_prune_on_start(t / "start");
     test_junction_not_entered(t / "junction");
     test_async_latest(t / "latest");
-    test_jxl_roundtrip_exact(t / "exact");
-    test_truncated_jxl_dropped(t / "truncated");
+    test_roundtrip_exact(t / "exact");
+    test_truncated_dropped(t / "truncated");
+    test_changed_bytes();
     test_size_mismatch_dropped(t / "mismatch");
     test_png_swept_at_start(t / "pngsweep");
     test_set_limit_prunes(t / "setlimit");

@@ -24,7 +24,11 @@ namespace otaru::app::style {
 
 // P8-R16: the Qt platform plugin and its font engine. main puts it in QT_QPA_PLATFORM before QApplication when that
 // variable is empty; a variable already set wins and stderr says so in one line.
+#ifdef __APPLE__
+inline constexpr const char* kPlatformOption = "cocoa:fontengine=freetype";
+#else
 inline constexpr const char* kPlatformOption = "windows:fontengine=freetype";
+#endif
 
 // 0xRRGGBB at alpha. P9-R28: through display::to_monitor with set_ui_monitor's matrix while there is one (the alpha
 // as it is). Colours mixed from tokens are mixed in sRGB first and then passed here once (Figma converts the final
@@ -50,20 +54,20 @@ const theme::Colours& ui();   // the current theme's colours: every widget reads
 QPalette palette();
 // The UI fonts (owner decisions 2026-11-15, spec 6-35, 6-36): Pretendard (Regular, Medium, SemiBold = Normal, Medium,
 // DemiBold; P9-R25: Light; all four the release's TrueType files, 2026-11-19) inside the exe as
-// :/fonts/Pretendard-*.ttf; when it cannot be had, Inter for Latin and Noto Sans KR for Hangul from
-// <exe>/fonts/<set>/; Martian Mono Regular, the info overlay's (P8-R29, owner 2026-11-17), and Light (P9-R25), inside
+// :/fonts/Pretendard-*.ttf; when it cannot be had, Inter for Latin and Pretendard JP for Hangul from
+// <exe>/fonts/<set>/; Pretendard JP also draws kana's and kanji's missing glyphs (owner 2026-12-30, spec item 143); Martian Mono Regular, the info overlay's (P8-R29, owner 2026-11-17), and Light (P9-R25), inside
 // the exe as :/fonts/MartianMono-*.ttf. load_fonts (apply()
 // calls it) registers all twelve; the files that did not load go to stderr in one line. With none of them the system's
 // default font is the last resort. In those four families OTARU's files replace each style Windows has installed with
 // the same weight, style, stretch and style name (P8-R16; how, and the limits: load_fonts).
 void load_fonts();
-// load_fonts' twelve files in order (Pretendard Regular, Medium, SemiBold, Inter ×3, Noto Sans KR Regular, Medium,
-// Bold, Martian Mono Regular, then P9-R25's Pretendard Light and Martian Mono Light): the resource paths, then the
+// load_fonts' twelve files in order (Pretendard Regular, Medium, SemiBold, Inter ×3, Pretendard JP Regular, Medium,
+// SemiBold, Martian Mono Regular, then P9-R25's Pretendard Light and Martian Mono Light): the resource paths, then the
 // paths beside the exe.
 QStringList font_files();
 // Each of those files' registered family, empty where it failed.
 QStringList loaded_font_families();
-QStringList font_families();          // Pretendard, Inter, Noto Sans KR: what font() asks for, in that order
+QStringList font_families();          // Pretendard, Inter, Pretendard JP: what font() asks for, in that order
 // font_families() (QFont::setFamilies), so a glyph comes from the first of them that is there and has it; px is the
 // design number (P8-R36), drawn at setPixelSize(theme::type_px(px)): px × kTypeScale rounded to a whole logical px, as
 // Qt would round any size (1.5 × that physical px at 150 %; P9-R24: kTypeScale 1, px logical px). P8-R16:

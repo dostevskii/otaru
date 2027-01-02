@@ -12,8 +12,12 @@
 
 #include <zlib.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
+#else
+#include "picture_mac.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -107,6 +111,7 @@ Bytes with_orientation(Bytes b, int v) {
 
 // ---- WIC, directly (the exporter writes none of these) ----------------------------------------------------------------------
 
+#ifdef _WIN32
 struct Rel {
     void operator()(IUnknown* p) const { p->Release(); }
 };
@@ -157,6 +162,25 @@ bool wic_write(const fs::path& path, const GUID& container, const GUID& fmt, int
     if (!ok) fs::remove(path, ec);
     return ok;
 }
+#else   // the same files made by ImageIO, under WIC's names
+using UINT = unsigned;
+using WICColor = uint32_t;
+struct Format {
+    size_t bits, channels;
+    uint32_t info;
+};
+constexpr Format GUID_WICPixelFormat16bppGray{16, 1, uint32_t(kCGImageAlphaNone) | uint32_t(kCGImageByteOrder16Little)}, GUID_WICPixelFormat8bppGray{8, 1, kCGImageAlphaNone},
+    GUID_WICPixelFormat64bppRGBA{16, 4, uint32_t(kCGImageAlphaLast) | uint32_t(kCGImageByteOrder16Little)}, GUID_WICPixelFormat8bppIndexed{8, 1, kCGImageAlphaNone},
+    GUID_WICPixelFormat32bppBGRA{8, 4, uint32_t(kCGImageAlphaFirst) | uint32_t(kCGImageByteOrder32Little)}, GUID_WICPixelFormat24bppBGR{8, 3, kCGImageAlphaNone},
+    GUID_WICPixelFormat32bppCMYK{8, 4, kCGImageAlphaNone};
+const CFStringRef GUID_ContainerFormatPng = CFSTR("public.png"), GUID_ContainerFormatJpeg = CFSTR("public.jpeg"), GUID_ContainerFormatHeif = CFSTR("public.heic");
+bool wic_write(const fs::path& path, CFStringRef container, const Format& f, int w, int h, UINT stride, Bytes px, const std::vector<WICColor>* palette = nullptr) {
+    fs::remove(path);
+    if (f.channels == 3)
+        for (size_t i = 0; i + 2 < px.size(); i += 3) std::swap(px[i], px[i + 2]);   // CoreGraphics has no B G R
+    return picture::write(path, container, w, h, f.bits, f.channels, stride, CGBitmapInfo(f.info), px, palette);
+}
+#endif
 
 // A TIFF block (II, little endian) with Orientation `orientation`, ISO 400 and a DateTimeOriginal, as the payload of a PNG eXIf chunk.
 Bytes exif_block(int orientation) {
@@ -825,10 +849,15 @@ int main(int argc, char** argv) {
         const fs::path half = out / "half.jpg";
         spit(half, Bytes(jpeg1.begin(), jpeg1.begin() + long(jpeg1.size() / 2)));
         {
+#ifdef _WIN32
+            const char* says = "HRESULT";
+#else
+            const char* says = "half.jpg: ";   // and what libjpeg says
+#endif
             const std::string m = refused([&] { decode_image_codes(half); });
             std::printf("half JPEG: %s\n", m.c_str());
-            CHECK(has(m, "HRESULT") && has(m, "half.jpg"));
-            CHECK(has(refused([&] { read_thumbnail(half, 32); }), "HRESULT"));
+            CHECK(has(m, says) && has(m, "half.jpg"));
+            CHECK(has(refused([&] { read_thumbnail(half, 32); }), says));
         }
         // a zero-byte .heic
         const fs::path zero = out / "zero.heic";
@@ -966,6 +995,7 @@ int main(int argc, char** argv) {
 
     // ---- heic (P17-R10) ----------------------------------------------------------------------------------------------------------------
     {
+#ifdef _WIN32
         const char* store = "HEIC needs the HEIF Image Extensions and HEVC Video Extensions from the Microsoft Store";
         CHECK(has(hr_message("a.heic", "x", long(0x88982F50)), store));
         CHECK(has(hr_message("a.HEIF", "x", long(0xC00D5212)), store));
@@ -980,6 +1010,10 @@ int main(int argc, char** argv) {
             const HRESULT hr = factory->CreateEncoder(GUID_ContainerFormatHeif, nullptr, &e);
             if (SUCCEEDED(hr)) {
                 Ptr<IWICBitmapEncoder> enc(e);
+#else
+        {   // a Mac has the decoder and the encoder
+            if (const long hr = 0; hr == 0) {
+#endif
                 Bytes bgr(size_t(W) * H * 3);
                 for (int y = 0; y < H; ++y)
                     for (int x = 0; x < W; ++x) {

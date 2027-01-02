@@ -75,7 +75,7 @@ int selftest_start(const Options& o) {
         return 1;
     }
     const fs::path b = parent / (a.stem().wstring() + L"-b.otaru"), own = parent / (a.stem().wstring() + L"-photos");
-    if (const std::string why = catalog_dir_refusal(b, root, args); !why.empty() || !own.native().starts_with(root.native())) {
+    if (const std::string why = catalog_dir_refusal(b, root, args); !why.empty() || !wide(own).starts_with(wide(root))) {
         print_line("selftest-start: data-dir refused: " + (why.empty() ? u8(own) + " is not under the build tree" : why), o.report);
         return 1;
     }

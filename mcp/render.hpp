@@ -30,7 +30,7 @@ public:
     Turn& operator=(const Turn&) = delete;
 
 private:
-    void* mutex_;
+    void* held_;
 };
 
 // The hidden window and the render thread, made by the first run() and kept.

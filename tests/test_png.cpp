@@ -2,8 +2,13 @@
 #include "check.hpp"
 #include "export/png.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
+#else
+#include "picture_mac.hpp"
+using UINT = unsigned;
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -16,6 +21,7 @@ namespace fs = std::filesystem;
 // Reads a PNG back as 24bpp RGB (R,G,B per pixel). The test owns its COM apartment.
 static std::vector<uint8_t> read_rgb(const fs::path& p, UINT& w, UINT& h) {
     std::vector<uint8_t> rgb;
+#ifdef _WIN32
     IWICImagingFactory* f = nullptr;
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* fr = nullptr;
@@ -30,11 +36,19 @@ static std::vector<uint8_t> read_rgb(const fs::path& p, UINT& w, UINT& h) {
     CHECK(SUCCEEDED(conv->CopyPixels(nullptr, w * 3, UINT(rgb.size()), rgb.data())));
     for (IUnknown* o : {(IUnknown*)conv, (IUnknown*)fr, (IUnknown*)dec, (IUnknown*)f})
         if (o) o->Release();
+#else
+    const picture::Codes c = picture::read(p);
+    CHECK_EQ(c.bits, 8);
+    w = UINT(c.w), h = UINT(c.h);
+    for (size_t i = 0; i < c.px.size(); i += 3) rgb.insert(rgb.end(), {c.px[i + 2], c.px[i + 1], c.px[i]});
+#endif
     return rgb;
 }
 
 int main() {
+#ifdef _WIN32
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));   // standalone: the writer must work inside and outside this
+#endif
     const fs::path dir = fs::temp_directory_path() / u8"otaru png 한글";
     fs::remove_all(dir);
     fs::create_directories(dir);
@@ -99,7 +113,9 @@ int main() {
     CHECK(threw);
     CHECK(!fs::exists(dir / "bad.png"));
 
+#ifdef _WIN32
     CoUninitialize();
+#endif
     fs::remove_all(dir);
     return check_result();
 }

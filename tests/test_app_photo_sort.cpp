@@ -28,7 +28,7 @@ std::vector<int> numbers(const std::vector<PhotoRef>& v) {
     return out;
 }
 
-using Times = std::map<std::wstring, int64_t>;
+using Times = std::map<std::filesystem::path::string_type, int64_t>;
 std::function<int64_t(const PhotoRef&)> from(const Times& t) {
     return [&t](const PhotoRef& p) {
         const auto it = t.find(p.path.native());

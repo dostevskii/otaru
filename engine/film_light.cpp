@@ -234,7 +234,10 @@ StampMask turned(const StampMask& m, int turn) {
     return r;
 }
 
-int stamp_turn(const StampSettings& s, int photo_turn) { return s.corner == "camera" && photo_turn % 2 ? photo_turn % 4 : 0; }
+int stamp_turn(const StampSettings& s, int photo_turn) {
+    const bool flip = s.corner == "flip";
+    return photo_turn % 2 ? (flip ? 1 : 3) : flip ? 2 : 0;
+}
 
 std::pair<int, int> stamp_segment_probe(const StampCamera& cam, int digit_height_px, int seg) {
     const Lcd& lcd = lcd_of(cam);
@@ -274,13 +277,13 @@ int stamp_digit_height(const StampCamera& cam, int w, int h, double size) {
     return std::max(3, int(std::lround(cam.height * size * std::min(w, h))));
 }
 
-std::pair<int, int> stamp_origin(const Rect& inner, const StampMask& m, const StampCamera& cam, std::string_view corner, int turn) {
+std::pair<int, int> stamp_origin(const Rect& inner, const StampMask& m, const StampCamera& cam, int turn) {
     const int side = std::min(inner.x1 - inner.x0, inner.y1 - inner.y0);
     const int along = int(std::lround(cam.right * side)) - m.pad, across = int(std::lround(cam.bottom * side)) - m.pad;
     if (turn == 3) return {inner.x1 - across - m.w, inner.y0 + along};   // the film's right edge is the picture's top, its bottom the right
     if (turn == 1) return {inner.x0 + across, inner.y1 - along - m.h};
-    const bool right = corner == "camera" || corner == "br" || corner == "tr", bottom = corner == "camera" || corner == "br" || corner == "bl";
-    return {right ? inner.x1 - along - m.w : inner.x0 + along, bottom ? inner.y1 - across - m.h : inner.y0 + across};
+    if (turn == 2) return {inner.x0 + along, inner.y0 + across};
+    return {inner.x1 - along - m.w, inner.y1 - across - m.h};
 }
 
 }  // namespace otaru

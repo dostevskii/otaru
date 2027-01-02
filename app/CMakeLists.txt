@@ -7,32 +7,42 @@
 add_library(otaru_app_core STATIC options.cpp schedule.cpp controls.cpp export_ui.cpp strings.cpp app_config.cpp history.cpp
             view.cpp info.cpp scopes.cpp curve_edit.cpp ends.cpp library.cpp thumbs.cpp data_guard.cpp thumb_layout.cpp catalog.cpp
             edits.cpp save_file.cpp auto_exposure.cpp cards.cpp guides.cpp marks.cpp crop_tool.cpp guide_tool.cpp mask_tool.cpp grade_math.cpp copy_settings.cpp library_steps.cpp library_worker.cpp presets.cpp collections.cpp metadata_store.cpp
-            selection.cpp edited_marks.cpp reduce.cpp film_key.cpp film_store.cpp standard_store.cpp film_thumbs.cpp photo_meta.cpp photo_filter.cpp photo_sort.cpp folder_index.cpp compare_pair.cpp watermark.cpp import_copy.cpp free_name.cpp relink.cpp export_presets.cpp export_meta.cpp export_batch.cpp export_write.cpp batch_run.cpp setting_changes.cpp film_border.cpp border_screen.cpp)   # export_write.cpp (batch_run.cpp uses it) calls platform_win.cpp's replace_file: who uses it brings that file
+            selection.cpp edited_marks.cpp reduce.cpp film_key.cpp film_store.cpp standard_store.cpp preview_codec.cpp film_thumbs.cpp photo_meta.cpp photo_filter.cpp photo_sort.cpp folder_index.cpp watermark.cpp import_copy.cpp free_name.cpp relink.cpp export_presets.cpp export_meta.cpp export_batch.cpp export_write.cpp batch_run.cpp setting_changes.cpp film_border.cpp border_screen.cpp files_${OTARU_OS}.cpp)   # export_write.cpp (batch_run.cpp uses it) calls platform_win.cpp's replace_file: who uses it brings that file
 target_include_directories(otaru_app_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_include_directories(otaru_app_core PRIVATE ${CMAKE_SOURCE_DIR}/third_party)   # app_config, catalog, edits: nlohmann
-target_compile_definitions(otaru_app_core PUBLIC _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000F)
-target_compile_definitions(otaru_app_core PRIVATE "OTARU_VERSION=\"${PROJECT_VERSION}\"")   # About (strings.cpp)
+if(WIN32)
+    target_compile_definitions(otaru_app_core PUBLIC _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000F)
+endif()
+target_compile_definitions(otaru_app_core PRIVATE "OTARU_VERSION=\"${PROJECT_VERSION}\"" "OTARU_SHOWN_VERSION=\"${OTARU_SHOWN_VERSION}\"")   # the second: About (strings.cpp)
 target_link_libraries(otaru_app_core PUBLIC otaru_display otaru_engine Qt6::Core Qt6::Gui)   # RenderSettings, kPreviewMinLongSide
-target_link_libraries(otaru_app_core PRIVATE otaru_raw otaru_export otaru_jxl)   # standard_store.cpp: lossless JPEG XL (plan 22c)
-target_link_libraries(otaru_app_core PRIVATE gomp)   # batch_run.cpp: its decoders' OpenMP threads (the LibRaw target brings the same library)
-set_source_files_properties(batch_run.cpp PROPERTIES COMPILE_OPTIONS -fopenmp)
+target_link_libraries(otaru_app_core PRIVATE otaru_raw otaru_export)
+# batch_run.cpp: its decoders' OpenMP threads (the LibRaw target brings the same library)
+if(APPLE)
+    target_link_libraries(otaru_app_core PRIVATE ${OTARU_OMP})
+    set_source_files_properties(batch_run.cpp PROPERTIES COMPILE_OPTIONS "-Xpreprocessor;-fopenmp;-isystem;${OTARU_OMP_DIR}/include")
+else()
+    target_link_libraries(otaru_app_core PRIVATE gomp)
+    set_source_files_properties(batch_run.cpp PROPERTIES COMPILE_OPTIONS -fopenmp)
+endif()
 otaru_warnings(otaru_app_core)
 
 # Manifest resource. windres splits paths at spaces (this repo lives in "Spektrafilm Local App"), so it runs inside the
 # source folder on the bare file name: no -I, no absolute input path.
-find_program(OTARU_WINDRES windres REQUIRED)
-set(otaru_rc_object ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o)
-add_custom_command(OUTPUT ${otaru_rc_object}
-    COMMAND ${OTARU_WINDRES} -O coff -i app.rc -o ${otaru_rc_object}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    DEPENDS app.rc app.manifest otaru.ico version.rci)
+if(WIN32)
+    find_program(OTARU_WINDRES windres REQUIRED)
+    set(otaru_rc_object ${CMAKE_CURRENT_BINARY_DIR}/app_rc.o)
+    add_custom_command(OUTPUT ${otaru_rc_object}
+        COMMAND ${OTARU_WINDRES} ${OTARU_RC_VERSION} -O coff -i app.rc -o ${otaru_rc_object}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        DEPENDS app.rc app.manifest otaru.ico version.rci)
+endif()
 
 # WIN32: -mwindows; Qt's entry point calls main(). platform_win.cpp (P7-R7) reads DWM's dark frame flag (dwmapi) and
 # reads exports back with WIC (windowscodecs, ole32) and finds the Documents folder (shell32, uuid: FOLDERID_Documents).
-add_executable(otaru WIN32 main.cpp main_window.cpp canvas_widget.cpp panel.cpp slider_row.cpp curve_editor.cpp hsl_panel.cpp crop_panel.cpp point_color_panel.cpp mask_panel.cpp selftest_masks.cpp color_wheel.cpp grading_panel.cpp export_dialog.cpp export_progress.cpp selftest_export_batch.cpp copy_dialog.cpp lut_dialog.cpp
+add_executable(otaru WIN32 main.cpp main_window.cpp canvas_widget.cpp panel.cpp slider_row.cpp curve_editor.cpp hsl_panel.cpp crop_panel.cpp point_color_panel.cpp mask_panel.cpp selftest_masks.cpp color_wheel.cpp grading_panel.cpp export_dialog.cpp export_progress.cpp selftest_export_batch.cpp copy_dialog.cpp ai_catalogs_dialog.cpp lut_dialog.cpp
                navigator.cpp style.cpp widgets.cpp grid_header.cpp info_panel.cpp metadata_panel.cpp smart_dialog.cpp import_dialog.cpp relink_dialog.cpp selftest.cpp selftest_util.cpp selftest_open.cpp selftest_shell.cpp selftest_drag.cpp
                selftest_undo.cpp selftest_export.cpp selftest_zoom.cpp selftest_mist.cpp selftest_browse.cpp
-               selftest_folder.cpp selftest_thumbfill.cpp selftest_catalog.cpp selftest_edits.cpp selftest_ae.cpp selftest_curves.cpp selftest_edit.cpp selftest_bw.cpp selftest_bw_more.cpp selftest_cards.cpp selftest_overlays.cpp selftest_none.cpp selftest_library.cpp selftest_film.cpp selftest_rating.cpp selftest_lib14c.cpp selftest_vcopy.cpp selftest_remove.cpp selftest_relink.cpp selftest_search.cpp selftest_import.cpp selftest_metadata.cpp selftest_wbpick.cpp selftest_m7j.cpp selftest_crop.cpp selftest_scene.cpp selftest_ux3.cpp selftest_sharpen.cpp selftest_lens.cpp selftest_lens20b.cpp selftest_lensjump.cpp selftest_transform.cpp selftest_upright.cpp selftest_m7k2.cpp selftest_export_dialog.cpp selftest_m7b2.cpp selftest_start.cpp selftest_compare.cpp selftest_preview.cpp selftest_ai.cpp ai_channel.cpp pipe_peer.cpp thumb_strip.cpp compare_view.cpp card_strip.cpp render_thread.cpp loader.cpp platform_win.cpp
+               selftest_folder.cpp selftest_thumbfill.cpp selftest_catalog.cpp selftest_edits.cpp selftest_ae.cpp selftest_curves.cpp selftest_edit.cpp selftest_bw.cpp selftest_bw_more.cpp selftest_cards.cpp selftest_overlays.cpp selftest_none.cpp selftest_library.cpp selftest_film.cpp selftest_rating.cpp selftest_lib14c.cpp selftest_vcopy.cpp selftest_remove.cpp selftest_relink.cpp selftest_search.cpp selftest_import.cpp selftest_metadata.cpp selftest_wbpick.cpp selftest_m7j.cpp selftest_crop.cpp selftest_scene.cpp selftest_ux3.cpp selftest_sharpen.cpp selftest_lens.cpp selftest_lens20b.cpp selftest_lensjump.cpp selftest_transform.cpp selftest_upright.cpp selftest_m7k2.cpp selftest_export_dialog.cpp selftest_m7b2.cpp selftest_start.cpp selftest_compare.cpp selftest_preview.cpp selftest_ai.cpp ai_channel.cpp pipe_peer.cpp pipe_peer_${OTARU_OS}.cpp thumb_strip.cpp compare_view.cpp card_strip.cpp render_thread.cpp loader.cpp ${OTARU_PLATFORM}
                ${otaru_rc_object})
 otaru_qt_executable(otaru)
 # plan 26 task 5: main_window.cpp's debug object passed the 32768 sections of a plain COFF object ("too many sections"; release is smaller); the MinGW assembler's big
@@ -68,8 +78,10 @@ function(otaru_app_resources target)
     qt_add_resources(${target} "icons" PREFIX "/icons" BASE ${CMAKE_SOURCE_DIR}/app/icons FILES ${icons})
 endfunction()
 otaru_app_resources(otaru)
-target_link_libraries(otaru PRIVATE otaru_app_core Qt6::Widgets Qt6::Network otaru_display otaru_engine otaru_raw otaru_export
-                      dwmapi windowscodecs ole32 shell32 uuid)
+if(APPLE)   # selftest_export_batch.cpp: omp.h
+    target_include_directories(otaru SYSTEM PRIVATE ${OTARU_OMP_DIR}/include)
+endif()
+target_link_libraries(otaru PRIVATE otaru_app_core Qt6::Widgets Qt6::Network otaru_display otaru_engine otaru_raw otaru_export ${OTARU_PLATFORM_LIBS})
 # The ICC profiles' licences (P10-R24): the profiles an export embeds come from data/spektrafilm/icc (bin/data); their
 # licence texts travel beside the exe in bin/licenses/icc/, as the font licences do (cmake/Qt.cmake).
 set(otaru_icc_licences)
@@ -97,17 +109,6 @@ add_custom_target(otaru_libraw_licences ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/third_party/libraw/LICENSE.CDDL ${CMAKE_BINARY_DIR}/bin/licenses/libraw/LICENSE.CDDL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/third_party/libraw/LICENSE.LGPL ${CMAKE_BINARY_DIR}/bin/licenses/libraw/LICENSE.LGPL)
 add_dependencies(otaru otaru_libraw_licences)
-# libjxl, highway, brotli and skcms (the Standard Preview store, plan 22c): their licence texts beside the exe, bin/licenses/libjxl/
-# (third_party/libjxl, copies of the files in the git-ignored libjxl-0.13.0 download)
-set(otaru_jxl_licences)
-foreach(f LICENSE PATENTS LICENSE.highway LICENSE-BSD3.highway LICENSE.brotli LICENSE.skcms)
-    list(APPEND otaru_jxl_licences COMMAND ${CMAKE_COMMAND} -E copy_if_different
-         ${CMAKE_SOURCE_DIR}/third_party/libjxl/${f} ${CMAKE_BINARY_DIR}/bin/licenses/libjxl/${f})
-endforeach()
-add_custom_target(otaru_jxl_licences ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/bin/licenses/libjxl
-    ${otaru_jxl_licences})
-add_dependencies(otaru otaru_jxl_licences)
 # selftest_undo.cpp's press_down sets the left-button state a real press holds (QGuiApplicationPrivate::mouse_buttons;
 # no public API sets it): Qt's private headers, for that self-test only (final fix wave F1). The exe is built against
 # this exact Qt (6.11.3, ours), so the configure-time private-module warning is switched off.

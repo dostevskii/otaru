@@ -11,6 +11,7 @@
 
 #include <cmath>
 
+#include "app/platform.hpp"
 #include "app/style.hpp"
 
 namespace otaru::app {
@@ -50,7 +51,12 @@ QSize CanvasWidget::device_size() const {
     return {qRound(width() * r), qRound(height() * r)};
 }
 
-void CanvasWidget::resizeEvent(QResizeEvent*) { redraw(); }
+uintptr_t CanvasWidget::native() const { return canvas_surface(uintptr_t(winId())); }
+
+void CanvasWidget::resizeEvent(QResizeEvent*) {
+    fit_canvas_surface(uintptr_t(winId()));
+    redraw();
+}
 
 void CanvasWidget::paintEvent(QPaintEvent*) { redraw(); }
 
@@ -115,6 +121,7 @@ void CanvasWidget::end_press() {
 
 bool CanvasWidget::event(QEvent* e) {
     if (e->type() == QEvent::WindowDeactivate) end_press();
+    if (e->type() == QEvent::DevicePixelRatioChange) fit_canvas_surface(uintptr_t(winId()));
     return QWidget::event(e);
 }
 

@@ -101,6 +101,45 @@ void basic(Context& ctx) {
         CHECK_EQ(kept, n / 3);
         CHECK_EQ(copied, n / 3);
     }
+    {   // gaussian_add with its blend, and 1 or 2 channels in memory: the same bits as the plain passes
+        const int W = 131, H = 77;
+        const size_t N = size_t(W) * H, bytes = N * 3 * sizeof(float);
+        std::vector<float> v(N * 3), u(N * 3);
+        for (size_t i = 0; i < N * 3; ++i) v[i] = float((i * 7919) % 1009) / 1009.0f, u[i] = float((i * 104729) % 997) / 997.0f;
+        otaru::Blur blur(ctx);
+        Buffer in(ctx, bytes, Memory::Device), with(ctx, bytes, Memory::Device), sum(ctx, bytes, Memory::Device), work(ctx, bytes, Memory::Device);
+        upload(ctx, with, u);
+        for (const Vec3& s2 : {Vec3{4, 9, 20}, Vec3{1, 4, 9}}) {
+            const Vec3 s1{3.5, 6, 11}, one{1, 1, 1}, w1{0.3, 0.3, 0.3}, w2{0.7, 0.7, 0.7};
+            upload(ctx, in, v);
+            blur.gaussian(in, work, W, H, s1);
+            blur.axpby(work, work, sum, W, H, w1, {0, 0, 0});
+            blur.gaussian(in, work, W, H, s2);
+            blur.axpby(sum, work, sum, W, H, one, w2);
+            blur.axpby(with, sum, sum, W, H, a, b);
+            const std::vector<float> want = download(ctx, sum, N * 3);
+            const otaru::Blur::Blend mix{with, a, b};
+            blur.gaussian_add(in, sum, work, W, H, s1, 0.3, true);
+            blur.gaussian_add(in, sum, work, W, H, s2, 0.7, false, &mix);
+            CHECK(download(ctx, sum, N * 3) == want);
+        }
+        const Vec3 s{8, 8, 8};
+        upload(ctx, in, v);
+        blur.gaussian(in, sum, W, H, s);
+        const std::vector<float> want = download(ctx, sum, N * 3);
+        for (size_t nc : {size_t(1), size_t(2)}) {
+            std::vector<float> t(N * 3, 0.0f);
+            for (size_t i = 0; i < N; ++i)
+                for (size_t c = 0; c < nc; ++c) t[i * nc + c] = v[i * 3 + c];
+            upload(ctx, in, t);
+            blur.gaussian(in, sum, W, H, s, int(nc));
+            const std::vector<float> got = download(ctx, sum, N * 3);
+            size_t bad = 0;
+            for (size_t i = 0; i < N; ++i)
+                for (size_t c = 0; c < nc; ++c) bad += got[i * nc + c] != want[i * 3 + c];
+            CHECK_EQ(bad, size_t(0));
+        }
+    }
 }
 
 constexpr double kExpFit[3][2] = {{0.1633, 0.5360}, {0.6496, 1.5236}, {0.1870, 2.7684}};   // research C.4

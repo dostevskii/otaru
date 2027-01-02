@@ -186,7 +186,7 @@ struct ComApartment {
     ComApartment& operator=(const ComApartment&) = delete;
 
 private:
-    bool owned_ = false;
+    [[maybe_unused]] bool owned_ = false;   // Windows only
 };
 
 }  // namespace otaru::raw

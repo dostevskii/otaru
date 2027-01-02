@@ -4,8 +4,12 @@
 //   test_convert_bench --make <dir> <N>   the data only
 //   test_convert_bench --run <dir>        one measured run over it (a process of its own, so the peak memory is the conversion's)
 // The new catalog is deleted after each run; the data is in a folder of the caller's and is the caller's to delete.
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -69,7 +73,7 @@ void make(const fs::path& dir, int n) {
     b.exec("COMMIT");
 }
 
-double mib(SIZE_T bytes) { return double(bytes) / (1024.0 * 1024.0); }
+double mib(size_t bytes) { return double(bytes) / (1024.0 * 1024.0); }
 
 void run(const fs::path& dir) {
     const fs::path documents = dir / L"documents";
@@ -107,8 +111,14 @@ void run(const fs::path& dir) {
     CHECK_EQ(w.pages()->currentIndex(), 1);
     const qint64 wrote = drive("write", [&] { w.start(); });
     CHECK_EQ(w.pages()->currentIndex(), 3);
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS memory{};
     GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof memory);
+#else
+    rusage used{};
+    getrusage(RUSAGE_SELF, &used);
+    const struct { size_t PeakWorkingSetSize, PeakPagefileUsage; } memory{size_t(used.ru_maxrss), size_t(used.ru_maxrss)};   // bytes on a Mac
+#endif
     for (const auto& [stage, at] : first) std::printf("  stage at %8.1f s  %s\n", double(at) / 1000.0, narrow(tr(stage)).c_str());
     std::printf("K1 total %.1f s (read %.1f, write %.1f)\n", double(read + wrote) / 1000.0, double(read) / 1000.0, double(wrote) / 1000.0);
     std::printf("K2 peak working set %.0f MiB, peak commit %.0f MiB\n", mib(memory.PeakWorkingSetSize), mib(memory.PeakPagefileUsage));

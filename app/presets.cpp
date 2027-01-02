@@ -1,7 +1,6 @@
 #include "app/presets.hpp"
 
 #include <algorithm>
-#include <cwctype>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -14,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "app/controls.hpp"
+#include "app/qt_text.hpp"
 #include "app/save_file.hpp"
 #include "app/strings.hpp"   // narrow, widen
 #include "engine/settings_json.hpp"
@@ -27,16 +27,6 @@ namespace {
 
 constexpr int kVersion = 1;
 
-QString qpath(const fs::path& p) { return QString::fromStdWString(p.wstring()); }
-
-std::wstring trimmed(const std::wstring& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::iswspace(wint_t(s[a]))) ++a;
-    while (b > a && std::iswspace(wint_t(s[b - 1]))) --b;
-    return s.substr(a, b - a);
-}
-
-QString folded(const std::wstring& s) { return QString::fromStdWString(s).toCaseFolded(); }
 
 // P15c-R9: a preset neither holds nor applies the crop (Lightroom); a "crop" id read from presets.json is left out like an unknown one.
 // P24-R9: nor the masks (their coordinates are the photo's own, and their strokes are not a preset's to hold).

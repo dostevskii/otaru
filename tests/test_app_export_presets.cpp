@@ -1,7 +1,9 @@
 // app_export_presets (plan 30 task 1, R2, R3, R13): ExportSettings as JSON, the three built-in presets and export-presets.json (ExportPresetStore).
 // Pure, no window. argv[1] is a scratch folder under the build folder: the user's export-presets.json is never touched.
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -19,6 +21,7 @@
 #include "app/export_presets.hpp"
 #include "app/strings.hpp"
 #include "tests/check.hpp"
+#include "tests/os.hpp"
 
 using namespace otaru;
 using namespace otaru::app;
@@ -290,14 +293,22 @@ void test_write_fails_rolls_back() {
     const ExportPreset b = st.add(L"B", all_changed());
     const std::vector<ExportPreset> before = st.list();
     const std::string bytes = slurp(f);
+#ifdef _WIN32
     CHECK(SetFileAttributesW(f.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+#else
+    std::optional<NoReplace> read_only(std::in_place, f);   // a Mac replaces a read-only file by rename: the folder refuses instead
+#endif
     CHECK(throws_as<std::runtime_error>([&] { st.add(L"C", ExportSettings{}); }));
     CHECK(st.list() == before);
     CHECK(throws_as<std::runtime_error>([&] { st.update(a.id, all_changed()); }));
     CHECK(st.list() == before);
     CHECK(throws_as<std::runtime_error>([&] { st.remove(b.id); }));
     CHECK(st.list() == before);
+#ifdef _WIN32
     SetFileAttributesW(f.c_str(), FILE_ATTRIBUTE_NORMAL);
+#else
+    read_only.reset();
+#endif
     CHECK(slurp(f) == bytes);
     st.remove(b.id);   // writable again: the same store carries on
     CHECK(st.list().size() == 1 && ExportPresetStore(f).list() == st.list());
